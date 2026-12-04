@@ -561,6 +561,19 @@ public static class MajorRivers
     private const double NavigableWidth = 5.0;
 
     /// <summary>
+    /// How much wider a channel opens where it meets water, bank to bank in world units, and over how
+    /// many units of course before the end the flare eases in. Every course ends in the sea or a lake
+    /// (and a lake outlet starts in one), and the coast pass after the carve gives every water pixel
+    /// that touches land, diagonally included, the shelf's dry top. Where a narrow channel opens into
+    /// the sea its banks meet the coast at corners, so that ring ate the opening: on a 5-6 unit river
+    /// the water reached the sea through a single diagonal pixel, which the game draws as a bar of
+    /// land across the mouth (reported from 1.21 beta games, 2026-11-30, on narrow rivers and on
+    /// Azgaar maps). An estuary that opens by three units leaves the mouth wider than the river.
+    /// </summary>
+    private const double MouthFlareWidth = 3.0;
+    private const double MouthFlareLength = 8.0;
+
+    /// <summary>
     /// Carves every major river into the heightmap: a channel at sea level with a sheer bank, a
     /// flood plain either side, and valley walls rising back to the land.
     ///
@@ -690,6 +703,15 @@ public static class MajorRivers
             var hx = new float[count];
             var hy = new float[count];
 
+            // Course length to each point, for the flare where the course meets water.
+            var along = new float[count];
+            for (int i = 1; i < count; i++)
+            {
+                float sx = pts[i].X - pts[i - 1].X, sy = pts[i].Y - pts[i - 1].Y;
+                along[i] = along[i - 1] + MathF.Sqrt(sx * sx + sy * sy);
+            }
+            float courseLength = along[count - 1];
+
             for (int i = 0; i < count; i++)
             {
                 hx[i] = pts[i].X * scaleX;
@@ -715,6 +737,16 @@ public static class MajorRivers
                     double wobble = 1.0 + variation * wobbleField.Noise2D(arc / variationScale, lane);
                     radius = Math.Max(floorRadius,
                         radius * Math.Clamp(wobble, 1.0 - variation, 1.0 + variation));
+                }
+
+                // The estuary: wider where the course meets water, at its mouth always and at its
+                // head when it leaves a lake. See MouthFlareWidth.
+                double toWater = courseLength - along[i];
+                if (path.SourceIsWater) toWater = Math.Min(toWater, along[i]);
+                if (toWater < MouthFlareLength)
+                {
+                    double s = 1.0 - toWater / MouthFlareLength;
+                    radius += MouthFlareWidth * 0.5 * scaleX * s * s * (3.0 - 2.0 * s);
                 }
 
                 float r = (float)radius * taper;

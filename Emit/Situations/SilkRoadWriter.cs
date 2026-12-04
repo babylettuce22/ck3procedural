@@ -288,6 +288,9 @@ public static class SilkRoadWriter
         foreach (var s in road.Stops)
         {
             string tier2 = s.Market[..^2] + "02";
+            // CK3 1.21 reads a building's name from its bare key; building_<key> was 1.20's.
+            loc.Add(s.Market, $"Bazaar of {s.County.Name}");
+            loc.Add(tier2, $"Great Bazaar of {s.County.Name}");
             loc.Add($"building_{s.Market}", $"Bazaar of {s.County.Name}");
             loc.Add($"building_{tier2}", $"Great Bazaar of {s.County.Name}");
         }

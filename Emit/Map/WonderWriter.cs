@@ -404,6 +404,11 @@ public static class WonderWriter
             {
                 string key = wonder.TierKey(tier);
 
+                // CK3 1.21 names a building by its bare key (vanilla's castle_01, castle_01_desc);
+                // building_<key> is what 1.20 read and what the wonder index still shows.
+                loc.AddBuilt(key, wonder.Name);
+                loc.AddBuilt($"{key}_desc", wonder.Description);
+
                 loc.AddBuilt($"building_{key}", wonder.Name);
                 loc.AddBuilt($"building_{key}_desc", wonder.Description);
 
