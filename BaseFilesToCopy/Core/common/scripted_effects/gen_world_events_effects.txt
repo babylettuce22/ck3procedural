@@ -1,19 +1,67 @@
 ﻿# Global scope: one O(realms) census per year, not one per player or character.
 gen_world_war_census_effect = {
+	# Last year's count, kept for the year-on-year comparison.
+	if = {
+		limit = { has_global_variable = gen_world_realm_count }
+		set_global_variable = { name = gen_world_prev_realm_count value = global_var:gen_world_realm_count }
+	}
 	set_global_variable = { name = gen_world_realm_count value = 0 }
 	set_global_variable = { name = gen_world_warring_realm_count value = 0 }
 	set_global_variable = { name = gen_world_war_percent value = 0 }
+	set_global_variable = { name = gen_world_realm_size_total value = 0 }
+	set_global_variable = { name = gen_world_largest_realm_size value = 0 }
+	set_global_variable = { name = gen_world_largest_share value = 0 }
+	set_global_variable = { name = gen_world_child_realm_count value = 0 }
+	set_global_variable = { name = gen_world_child_percent value = 0 }
+	set_global_variable = { name = gen_world_new_realms value = 0 }
+	set_global_variable = { name = gen_world_realm_growth_percent value = 0 }
 	every_independent_ruler = {
 		limit = { gen_world_census_realm_trigger = yes }
 		change_global_variable = { name = gen_world_realm_count add = 1 }
+		change_global_variable = { name = gen_world_realm_size_total add = { value = realm_size } }
 		if = {
 			limit = { is_at_war = yes }
 			change_global_variable = { name = gen_world_warring_realm_count add = 1 }
 		}
+		if = {
+			limit = { age < 16 }
+			change_global_variable = { name = gen_world_child_realm_count add = 1 }
+		}
+	}
+	# The largest realm, by counties. Kept until the next census overwrites it.
+	ordered_independent_ruler = {
+		limit = { gen_world_census_realm_trigger = yes }
+		order_by = realm_size
+		check_range_bounds = no
+		set_global_variable = { name = gen_world_largest_ruler value = this }
+		set_global_variable = { name = gen_world_largest_realm_size value = { value = realm_size } }
 	}
 	if = {
 		limit = { global_var:gen_world_realm_count > 0 }
 		set_global_variable = { name = gen_world_war_percent value = gen_world_war_percent_value }
+		set_global_variable = { name = gen_world_child_percent value = gen_world_child_percent_value }
+	}
+	if = {
+		limit = { global_var:gen_world_realm_size_total > 0 }
+		set_global_variable = { name = gen_world_largest_share value = gen_world_largest_share_value }
+	}
+	if = {
+		limit = {
+			has_global_variable = gen_world_prev_realm_count
+			global_var:gen_world_prev_realm_count > 0
+		}
+		set_global_variable = { name = gen_world_new_realms value = gen_world_new_realms_value }
+		set_global_variable = { name = gen_world_realm_growth_percent value = gen_world_realm_growth_percent_value }
+	}
+	# The high-water mark The Map Redrawn measures against. That event lowers it again when it fires.
+	if = {
+		limit = {
+			OR = {
+				NOT = { has_global_variable = gen_world_realm_peak }
+				global_var:gen_world_realm_count > global_var:gen_world_realm_peak
+			}
+		}
+		set_global_variable = { name = gen_world_realm_peak value = global_var:gen_world_realm_count }
 	}
 	# How many census years in a row have been quiet. Reset by any year that is not, so it
 	# measures an unbroken stretch rather than a total.
@@ -32,7 +80,7 @@ gen_world_war_census_effect = {
 		set_global_variable = { name = gen_world_quiet_years value = 0 }
 	}
 	# Debug-mode telemetry lets observed campaigns establish whether 50% occurs.
-	debug_log = "GEN_WORLD_WAR year=[GetCurrentDate.GetYear] realms=[GetGlobalVariable('gen_world_realm_count').GetValue] warring=[GetGlobalVariable('gen_world_warring_realm_count').GetValue] percent=[GetGlobalVariable('gen_world_war_percent').GetValue] quiet_years=[GetGlobalVariable('gen_world_quiet_years').GetValue]"
+	debug_log = "GEN_WORLD_WAR year=[GetCurrentDate.GetYear] realms=[GetGlobalVariable('gen_world_realm_count').GetValue] warring=[GetGlobalVariable('gen_world_warring_realm_count').GetValue] percent=[GetGlobalVariable('gen_world_war_percent').GetValue] quiet_years=[GetGlobalVariable('gen_world_quiet_years').GetValue] new_realms=[GetGlobalVariable('gen_world_new_realms').GetValue] growth=[GetGlobalVariable('gen_world_realm_growth_percent').GetValue] peak=[GetGlobalVariable('gen_world_realm_peak').GetValue] largest_share=[GetGlobalVariable('gen_world_largest_share').GetValue] child_realms=[GetGlobalVariable('gen_world_child_realm_count').GetValue]"
 }
 
 gen_world_buy_medical_supplies_effect = {
@@ -57,4 +105,73 @@ gen_world_quiet_drill_effect = {
 gen_world_quiet_feast_effect = {
 	remove_short_term_gold = tiny_gold_value
 	add_stress = minor_stress_impact_loss
+}
+
+# The Breaking of Realms
+gen_world_shatter_envoys_effect = {
+	remove_short_term_gold = tiny_gold_value
+	add_character_modifier = { modifier = gen_world_envoys_modifier years = 5 }
+}
+
+gen_world_shatter_host_effect = {
+	add_character_modifier = { modifier = gen_world_ready_host_modifier years = 5 }
+}
+
+gen_world_shatter_refugees_effect = {
+	remove_short_term_gold = minor_gold_value
+	add_character_modifier = { modifier = gen_world_refugees_modifier years = 5 }
+}
+
+# The Map Redrawn
+gen_world_redrawn_walls_effect = {
+	remove_short_term_gold = minor_gold_value
+	add_character_modifier = { modifier = gen_world_walls_modifier years = 10 }
+}
+
+gen_world_redrawn_vassals_effect = {
+	add_prestige = minor_prestige_loss
+	add_character_modifier = { modifier = gen_world_bound_vassals_modifier years = 5 }
+}
+
+gen_world_redrawn_ambition_effect = {
+	add_character_modifier = { modifier = gen_world_ambition_modifier years = 10 }
+}
+
+# The Great Realm
+gen_world_great_realm_triumph_effect = {
+	remove_short_term_gold = minor_gold_value
+	add_prestige = medium_prestige_gain
+}
+
+gen_world_great_realm_assurances_effect = {
+	add_prestige = minor_prestige_loss
+	add_character_modifier = { modifier = gen_world_assurances_modifier years = 10 }
+}
+
+# Needs scope:gen_world_hegemon.
+gen_world_great_realm_gifts_effect = {
+	remove_short_term_gold = minor_gold_value
+	scope:gen_world_hegemon = {
+		add_opinion = { target = root modifier = grateful_opinion opinion = 20 }
+	}
+}
+
+# Crowns Too Heavy
+gen_world_child_tutors_effect = {
+	remove_short_term_gold = tiny_gold_value
+	add_piety = minor_piety_gain
+	add_character_modifier = { modifier = gen_world_envoys_modifier years = 5 }
+}
+
+gen_world_child_menace_effect = {
+	add_dread = medium_dread_gain
+	add_character_modifier = { modifier = gen_world_menacing_neighbour_modifier years = 5 }
+}
+
+gen_world_child_heir_effect = {
+	remove_short_term_gold = tiny_gold_value
+	add_stress = minor_stress_impact_loss
+	primary_heir = {
+		add_opinion = { target = root modifier = grateful_opinion opinion = 20 }
+	}
 }

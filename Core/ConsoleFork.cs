@@ -103,6 +103,75 @@ public static class ConsoleFork
     }
 
     /// <summary>
+    /// Work running in the background whose output belongs *here* in the log, with everything the
+    /// starting thread prints afterwards held back until it has been joined.
+    ///
+    /// For a step that is slow, that nothing downstream waits on, and that used to print in the
+    /// middle of the run — the thumbnail. A <see cref="Branch"/> alone cannot keep its place: by
+    /// the time it is joined the main thread has printed past it. So the main thread's own output
+    /// is collected from the moment the work starts, and <see cref="Join"/> writes the work's
+    /// lines first and the held ones after, which is the order a sequential run printed them in.
+    /// </summary>
+    public sealed class Aside : IDisposable
+    {
+        private readonly Task _work;
+        private readonly StringWriter _own;
+        private readonly StringWriter _held = new();
+        private readonly StringWriter? _previous;
+        private bool _done;
+
+        internal Aside(Action work)
+        {
+            _own = new StringWriter();
+            var own = _own;
+            _work = Task.Run(() =>
+            {
+                Diverted.Value = own;
+                try { work(); }
+                finally { Diverted.Value = null; }
+            });
+
+            // After the task is started, so the task does not inherit the hold; it sets its own
+            // buffer anyway. Set from a synchronous method, so the caller's context keeps it.
+            _previous = Diverted.Value;
+            Diverted.Value = _held;
+        }
+
+        /// <summary>
+        /// Waits for the work, then releases its output and everything held behind it. Call on the
+        /// thread that started it. Faults are rethrown after both have been written.
+        /// </summary>
+        public void Join()
+        {
+            if (_done) return;
+            _done = true;
+
+            Diverted.Value = _previous;
+            try { _work.GetAwaiter().GetResult(); }
+            finally
+            {
+                Console.Write(_own.ToString());
+                Console.Write(_held.ToString());
+            }
+        }
+
+        /// <summary>
+        /// The join for the way out of a failed run: a no-op after <see cref="Join"/>, and otherwise
+        /// waits without throwing, because an exception is already in flight and a second one from
+        /// here would replace it.
+        /// </summary>
+        public void Dispose()
+        {
+            try { Join(); }
+            catch { /* the run is already failing with the exception that matters */ }
+        }
+    }
+
+    /// <summary>Starts <paramref name="work"/> in the background, holding this thread's output
+    /// behind it until <see cref="Aside.Join"/>.</summary>
+    public static Aside StartAside(Action work) => new(work);
+
+    /// <summary>
     /// Runs <paramref name="work"/> here and now with its output collected into
     /// <paramref name="buffer"/>. The caller decides when that reaches the console — which is the
     /// whole point, since the branch running on this thread is usually not the one whose lines came

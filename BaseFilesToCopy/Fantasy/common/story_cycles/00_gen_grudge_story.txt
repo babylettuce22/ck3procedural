@@ -1,0 +1,136 @@
+﻿# One entry in a dwarven house's Book of Wrongs, as a story cycle owned by the house head. A story is
+# the only script object that can carry several values, belong to a character and outlive them, which
+# is what a ledger entry needs. Not shown in the story panel: the book window is its face
+# (gui/gen_grudge_book.gui). See 00_gen_grudge_triggers.txt for the map and the variable list.
+
+story_gen_grudge = {
+
+	# gen_gr_enter_effect left the particulars on the keeper.
+	on_setup = {
+		set_variable = { name = gr_offender value = story_owner.var:gen_gr_setup_offender }
+		set_variable = { name = gr_victim value = story_owner.var:gen_gr_setup_victim }
+		set_variable = { name = gr_kind value = story_owner.var:gen_gr_setup_kind }
+		set_variable = { name = gr_year value = current_year }
+		set_variable = { name = gr_age value = 0 }
+		set_variable = { name = gr_weight value = 1 }
+		save_scope_as = gen_gr_new_story
+		var:gr_offender = {
+			add_to_variable_list = { name = gen_gr_named_in target = scope:gen_gr_new_story }
+		}
+		story_owner = {
+			remove_variable = gen_gr_setup_offender
+			remove_variable = gen_gr_setup_victim
+			remove_variable = gen_gr_setup_kind
+			if = {
+				limit = { NOT = { has_variable = gen_gr_entries } }
+				set_variable = { name = gen_gr_entries value = 0 }
+			}
+			change_variable = { name = gen_gr_entries add = 1 }
+		}
+		set_variable = { name = gr_seq value = story_owner.var:gen_gr_entries }
+	}
+
+	on_end = {
+	}
+
+	# The keeper died. The book goes to the house's new head. If the house has not named one yet it
+	# waits with the heir or any living member, and on_became_house_head gathers it up
+	# (gen_gr_collect_effect). A house with nobody left takes its book with it.
+	on_owner_death = {
+		save_scope_as = gen_gr_orphan_story
+		story_owner = { save_scope_as = gen_gr_dead_keeper }
+		if = {
+			limit = {
+				exists = scope:gen_gr_dead_keeper.house
+				exists = scope:gen_gr_dead_keeper.house.house_head
+				scope:gen_gr_dead_keeper.house.house_head = {
+					is_alive = yes
+					NOT = { this = scope:gen_gr_dead_keeper }
+				}
+			}
+			make_story_owner = scope:gen_gr_dead_keeper.house.house_head
+		}
+		else_if = {
+			limit = {
+				exists = scope:gen_gr_dead_keeper.house
+				exists = scope:gen_gr_dead_keeper.player_heir
+				scope:gen_gr_dead_keeper.player_heir = {
+					is_alive = yes
+					house ?= scope:gen_gr_dead_keeper.house
+				}
+			}
+			make_story_owner = scope:gen_gr_dead_keeper.player_heir
+		}
+		else_if = {
+			limit = {
+				exists = scope:gen_gr_dead_keeper.house
+				scope:gen_gr_dead_keeper.house = {
+					any_house_member = {
+						is_alive = yes
+						NOT = { this = scope:gen_gr_dead_keeper }
+					}
+				}
+			}
+			scope:gen_gr_dead_keeper.house = {
+				random_house_member = {
+					limit = {
+						is_alive = yes
+						NOT = { this = scope:gen_gr_dead_keeper }
+					}
+					save_scope_as = gen_gr_holder
+				}
+			}
+			make_story_owner = scope:gen_gr_holder
+		}
+		else = {
+			if = {
+				limit = { gen_gr_entry_offender_alive_trigger = yes }
+				var:gr_offender = {
+					remove_list_variable = { name = gen_gr_named_in target = scope:gen_gr_orphan_story }
+				}
+			}
+			end_story = yes
+		}
+	}
+
+	# An open entry grows a year older (gen_gr_yearly_effect).
+	effect_group = {
+		days = 365
+		trigger = {
+			gen_gr_entry_open_trigger = yes
+			story_owner = { is_alive = yes }
+		}
+		triggered_effect = {
+			trigger = { always = yes }
+			effect = {
+				gen_gr_yearly_effect = yes
+			}
+		}
+	}
+
+	# A struck-out entry stays in the book a generation, then its page is cut out.
+	effect_group = {
+		days = 365
+		trigger = {
+			exists = var:gr_settled
+			exists = var:gr_settled_year
+			story_owner = { is_alive = yes }
+		}
+		triggered_effect = {
+			trigger = {
+				current_year >= {
+					value = var:gr_settled_year
+					add = gen_gr_keep_settled_years_value
+				}
+			}
+			effect = {
+				story_owner = { save_scope_as = gen_gr_cut_keeper }
+				# Marked, renumbered, and only then ended: nothing after end_story runs (the game logged
+				# "Scoped object is not valid" and the book kept a blank page where this one was).
+				set_variable = { name = gr_cut value = yes }
+				scope:gen_gr_cut_keeper = { gen_gr_renumber_effect = yes }
+				end_story = yes
+			}
+		}
+	}
+}

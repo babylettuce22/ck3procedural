@@ -1,0 +1,180 @@
+﻿# The Book of Wrongs: every number worth tuning. See 00_gen_grudge_triggers.txt for the map.
+
+# A count needs a dynasty of at least this level of splendour to keep a book; dukes and above always may.
+gen_gr_dynasty_level_needed_value = 2
+
+# Open entries a book will hold. A wrong done while the book is full goes unwritten.
+gen_gr_max_open_value = 12
+
+# An entry this many years old starts to weigh on the keeper, and the keeper is asked to swear to it.
+gen_gr_old_age_value = 10
+
+# Years an oath on an entry allows.
+gen_gr_oath_years_value = 5
+
+# Years before the blood-price may be demanded again for the same entry.
+gen_gr_demand_cooldown_value = 10
+
+# Years a struck-out entry stays in the book before its page is cut out.
+gen_gr_keep_settled_years_value = 30
+
+# Yearly chances for an AI keeper, per open entry.
+gen_gr_ai_demand_chance_value = 15
+gen_gr_ai_swear_chance_value = 20
+# Yearly chance an AI keeper who can fight the offender starts a War of Reckoning over a grave entry,
+# and what an oath on the entry adds to it.
+gen_gr_ai_war_chance_value = 10
+gen_gr_ai_war_sworn_chance_value = 40
+# Yearly chance a sworn AI keeper who cannot fight the offender starts a murder scheme instead.
+gen_gr_ai_vendetta_chance_value = 40
+# Character scope: the strength an AI keeper needs before it will start a War of Reckoning on this
+# character. Below the offender's own: the keeper has the first move and a wrong to answer.
+gen_gr_war_strength_needed_value = {
+	# Was 0.75: the AI then lost 7 Wars of Reckoning out of 10 (150-year run, 12-07). 1.1 all but
+	# stopped the wars (1 in 150 years).
+	value = max_military_strength
+	multiply = 0.9
+}
+# Yearly, for a light entry ten years old whose offender has more than twice the keeper's strength.
+gen_gr_ai_forgive_chance_value = 25
+# Character scope: half this character's strength (an offender "far too strong" has this above the keeper's whole).
+gen_gr_half_strength_value = {
+	value = max_military_strength
+	divide = 2
+}
+
+# Story scope. The blood-price, in the OFFENDER's own money so a poor offender can pay and a rich one feels it.
+gen_gr_price_value = {
+	value = 0
+	var:gr_offender = {
+		if = {
+			limit = { prev.var:gr_weight >= 3 }
+			add = major_gold_value
+			multiply = 1.5
+		}
+		else_if = {
+			limit = { prev.var:gr_weight >= 2 }
+			add = major_gold_value
+		}
+		else = {
+			add = medium_gold_value
+		}
+	}
+	min = 25
+}
+
+# Story scope. How an AI offender weighs paying the blood-price against refusing it. Both the letter's
+# own ai_chance (gen_grudge.0100) and the odds the book shows the keeper read these, so the two cannot
+# drift apart.
+gen_gr_pay_weight_value = {
+	value = 50
+	if = {
+		limit = { story_owner.max_military_strength > var:gr_offender.max_military_strength }
+		add = 30
+	}
+	if = {
+		limit = { var:gr_weight >= 2 }
+		add = 20
+	}
+	var:gr_offender = {
+		if = { limit = { has_trait = just } add = 20 }
+		if = { limit = { has_trait = craven } add = 20 }
+		if = { limit = { has_trait = honest } add = 15 }
+		if = { limit = { has_trait = greedy } add = -30 }
+		if = { limit = { has_trait = arrogant } add = -25 }
+		if = { limit = { has_trait = stubborn } add = -15 }
+	}
+	min = 0
+}
+
+gen_gr_refuse_weight_value = {
+	value = 50
+	if = {
+		limit = { var:gr_offender.max_military_strength > story_owner.max_military_strength }
+		add = 30
+	}
+}
+
+# Story scope. The chance in a hundred that an AI offender who has the gold pays.
+gen_gr_pay_percent_value = {
+	value = gen_gr_pay_weight_value
+	multiply = 100
+	divide = {
+		value = gen_gr_pay_weight_value
+		add = gen_gr_refuse_weight_value
+	}
+}
+
+# Story scope. What the book tells the keeper before they ask: 0 the one named has not the gold (the
+# letter offers them no way to pay), 1 likely to refuse, 2 could go either way, 3 likely to pay.
+gen_gr_pay_odds_value = {
+	value = 2
+	if = {
+		limit = { var:gr_offender.gold < gen_gr_price_value }
+		value = 0
+	}
+	else_if = {
+		limit = { gen_gr_pay_percent_value >= 60 }
+		value = 3
+	}
+	else_if = {
+		limit = { gen_gr_pay_percent_value < 45 }
+		value = 1
+	}
+}
+
+# Story scope. Prestige for settling an entry: graver and older entries are worth more.
+#   weight 1/2/3 -> 100/200/300, times 1 at entry up to 2 at twenty years and beyond.
+gen_gr_relief_value = {
+	value = var:gr_weight
+	multiply = 100
+	# A wrong long borne is worth a little more to answer, but not so much that sitting on a page for
+	# twenty years is the best play: a quarter more at ten years, and no more after.
+	multiply = {
+		value = var:gr_age
+		divide = 40
+		add = 1
+		max = 1.25
+	}
+}
+gen_gr_relief_half_value = {
+	value = gen_gr_relief_value
+	divide = 2
+}
+gen_gr_relief_sword_value = {
+	value = gen_gr_relief_value
+	multiply = 1.5
+}
+
+# Story scope. The year an oath sworn today runs out.
+gen_gr_oath_deadline_value = {
+	value = current_year
+	add = gen_gr_oath_years_value
+}
+
+# Character scope: the window's page arithmetic. Entry 0 is the title page, so the left page of
+# spread p shows entry 2p and the right page entry 2p + 1.
+gen_gr_left_index_value = {
+	value = var:gen_gr_page
+	multiply = 2
+}
+gen_gr_right_index_value = {
+	value = var:gen_gr_page
+	multiply = 2
+	add = 1
+}
+# The last spread: entries 1..N need spreads 0..floor(N / 2).
+gen_gr_last_page_value = {
+	value = var:gen_gr_entries
+	divide = 2
+	floor = yes
+}
+# Shown in the corner of each page (1-based, the title page is page 1).
+gen_gr_left_folio_value = {
+	value = gen_gr_left_index_value
+	add = 1
+}
+gen_gr_right_folio_value = {
+	value = gen_gr_right_index_value
+	add = 1
+}

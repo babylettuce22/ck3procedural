@@ -203,9 +203,10 @@ internal sealed class RunProgress
         ("vanilla titulars", 42),
         ("locators", 5242),
         ("frontend", 5),
-        ("terrain textures", 7974),
+        // No terrain textures or masks: they run in the background beside the phases above
+        // (Stage.Background) and announce nothing, so a plan that listed them would wait for
+        // phases that never arrive.
         ("map graphics", 126),
-        ("terrain masks", 3859),
         ("trees", 2568),
         ("map table", 40),
         ("history and portraits", 37),

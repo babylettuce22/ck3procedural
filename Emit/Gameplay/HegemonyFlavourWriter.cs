@@ -102,11 +102,16 @@ public static class HegemonyFlavourWriter
 
     public static void WriteAll(string modDir, string gameDir, List<Title> empires)
     {
+        var hegemony = Titles.HegemonyOf(empires);
+
+        // Written with or without a hegemony: an independent celestial emperor is Huángdì too.
+        WriteRulerStyle(modDir, hegemony);
+
         // No hegemony means h_china is one of CompatibilityWriter's landless shims, held by
         // nobody. Every test below is about who holds it as a primary title, so none of them can
         // fire and there is nothing to strip — and no arms to write, since an unheld titular is
         // never drawn.
-        if (Titles.HegemonyOf(empires) is not { } hegemony)
+        if (hegemony is null)
         {
             Console.WriteLine("  hegemony flavour: SKIPPED (no hegemony on this map)");
             return;
@@ -114,6 +119,7 @@ public static class HegemonyFlavourWriter
 
         CoatOfArmsWriter.WriteHegemonyArms(modDir, hegemony);
         WriteArmsAssignment(modDir, hegemony);
+        WriteCycleArt(modDir, gameDir);
 
         foreach ((string label, string[] path, string[] tests) in Targets)
         {
@@ -124,6 +130,104 @@ public static class HegemonyFlavourWriter
 
             patch.Ship(modDir);
         }
+    }
+
+    /// <summary>
+    /// The Dynastic Cycle's three paintings, and the vanilla painting each is replaced with.
+    ///
+    /// Vanilla's are a Song court before a dragon throne, a magistrate's sedan chair in a
+    /// tiled-roof street, and a peasant rising in straw hats. All 3840x1252, as these are.
+    /// </summary>
+    private static readonly (string Cycle, string Neutral)[] CycleArt =
+    [
+        ("tgp_dynastic_cycle_stability", "fp4_legitimizing_legend"),   // a crowned ruler before the dynasty's tapestry
+        ("tgp_dynastic_cycle_corruption", "fp3_strength"),            // a public hanging in a market square
+        ("tgp_dynastic_cycle_consolidation", "fp2_hostility"),        // fighting in a city's streets
+    ];
+
+    /// <summary>
+    /// Ships neutral paintings under the Dynastic Cycle's own image paths.
+    ///
+    /// Replacing the files rather than the references: the same three images are named by the
+    /// situation's header, by each phase, and by the three <c>tgp_fullscreen_dynastic_cycle_*</c>
+    /// event backgrounds that some twenty events use, and one file at the vanilla path answers
+    /// all of them without copying the situation. Copied from the player's own installation, so
+    /// nothing of vanilla's is carried in this repo; a painting the installation lacks is left
+    /// as vanilla's.
+    /// </summary>
+    private static void WriteCycleArt(string modDir, string gameDir)
+    {
+        string[] folder = ["gfx", "interface", "illustrations", "event_story"];
+        string from = Path.Combine([gameDir, .. folder]);
+        string to = Path.Combine([modDir, .. folder]);
+
+        int shipped = 0;
+        foreach ((string cycle, string neutral) in CycleArt)
+        {
+            string source = Path.Combine(from, neutral + ".dds");
+            if (!File.Exists(source) || !File.Exists(Path.Combine(from, cycle + ".dds"))) continue;
+
+            Directory.CreateDirectory(to);
+            File.Copy(source, Path.Combine(to, cycle + ".dds"), overwrite: true);
+            shipped++;
+        }
+
+        Console.WriteLine($"  hegemony art: {shipped} of {CycleArt.Length} Dynastic Cycle paintings replaced");
+    }
+
+    /// <summary>
+    /// A hegemon's style: male, female, husband of a reigning woman, wife of a reigning man.
+    /// One is picked per world from the hegemony's name, the same seed the arms use, so a world
+    /// keeps its word across regenerations of the same map.
+    /// </summary>
+    private static readonly (string Male, string Female, string SpouseMale, string SpouseFemale)[] HegemonStyles =
+    [
+        ("Hegemon", "Hegemoness", "Hegemon Consort", "Hegemoness"),
+        ("Lord Paramount", "Lady Paramount", "Lord Paramount", "Lady Paramount"),
+        ("King of Kings", "Queen of Queens", "King of Kings", "Queen of Queens"),
+        ("High Sovereign", "High Sovereign", "Sovereign Consort", "Sovereign Consort"),
+    ];
+
+    /// <summary>
+    /// Replaces vanilla's Chinese ruler words on the two celestial flavorization entries that
+    /// match any culture.
+    ///
+    /// <c>11_tgp_china_flavorization.txt</c> gates almost everything on Chinese name lists, but
+    /// <c>hegemon_celestial_*_chinese</c> (priority 282) and
+    /// <c>emperor_celestial_*_chinese_independent</c> (199) test only the government — celestial
+    /// or steppe administrative. So the hegemon of every generated world was "Huángdì", married to
+    /// a "Húanghòu", and any independent celestial emperor whose culture drew the plain ladder was
+    /// too. Native rank titles (750+) and the culture ladders (700) already outrank both; this is
+    /// the floor under them.
+    ///
+    /// Rewriting the localisation rather than adding a higher-priority entry keeps vanilla's
+    /// <c>spouse_takes_title = no</c> and its spouse entries working exactly as written, and
+    /// <c>hegemon_male_chinese</c> and its siblings follow for free, being <c>$…$</c> aliases of
+    /// these keys. In <c>localization/replace</c> so it wins over vanilla regardless of order.
+    /// </summary>
+    private static void WriteRulerStyle(string modDir, Title? hegemony)
+    {
+        var style = HegemonStyles[hegemony is null
+            ? 0
+            : (int)(Core.Rng.StableHash(hegemony.Name) % (ulong)HegemonStyles.Length)];
+
+        var loc = new LocFile();
+        loc.AddBuilt("hegemon_celestial_male_chinese", style.Male);
+        loc.AddBuilt("hegemon_celestial_female_chinese", style.Female);
+        loc.AddBuilt("spouse_hegemon_celestial_male_chinese", style.SpouseMale);
+        loc.AddBuilt("spouse_hegemon_celestial_female_chinese", style.SpouseFemale);
+
+        // Vanilla's own empire-tier words: what a celestial emperor is called with no flavour.
+        loc.AddBuilt("emperor_celestial_male_chinese_independent", "Emperor");
+        loc.AddBuilt("emperor_celestial_female_chinese_independent", "Empress");
+        loc.AddBuilt("spouse_emperor_celestial_male_chinese_independent", "Emperor");
+        loc.AddBuilt("spouse_emperor_celestial_female_chinese_independent", "Empress");
+
+        string dir = Path.Combine(modDir, "localization", "replace", "english");
+        Directory.CreateDirectory(dir);
+        loc.Write(Path.Combine(dir, "zz_gen_hegemon_style_l_english.yml"));
+
+        Console.WriteLine($"  hegemon style: {style.Male} / {style.Female}");
     }
 
     /// <summary>

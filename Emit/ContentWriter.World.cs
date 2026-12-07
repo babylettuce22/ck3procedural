@@ -629,14 +629,15 @@ public static partial class ContentWriter
         // The carve reads nothing the sees decide, and its theocracies still count as settled land.
         // The start date for now: a bookmark sharing its map shares its seats, so its governments follow.
         var headPreferred = new Dictionary<MapGen.Faith, Title>();
-        var headCarved = MapGen.HeadSeats.Carve(faiths, realms, governments, wilderness, development, headPreferred);
+        var headCarved = MapGen.HeadSeats.Carve(faiths, realms, governments, wilderness, development, headPreferred,
+            enabled: cfg.LandedHeadsOfFaith);
         // Every other bookmark: its own map carved (preferring the start date's seat), or the start date's
         // seats where it shares the start map (BookmarkEras copies HeadSeats with it).
         foreach (var (year, eraGovernment) in (eraGovernments ?? []).OrderBy(kv => Math.Abs(kv.Key - cfg.StartYear)).ThenBy(kv => kv.Key))
         {
             if (EraMap(year) is { } eraMap)
                 MapGen.HeadSeats.Carve(faiths, eraMap, eraGovernment, eraMap.Wilderness ?? wilderness, development,
-                    headPreferred, isStartDate: false);
+                    headPreferred, isStartDate: false, enabled: cfg.LandedHeadsOfFaith);
             else
                 foreach (var county in headCarved) eraGovernment.Set(county, GovernmentMap.Theocracy);
         }
@@ -659,7 +660,7 @@ public static partial class ContentWriter
         // start date first and then outward, each preferring the counties the dates before it carved.
         var previous = new HashSet<Title>();
         var start = MapGen.PrinceBishops.Carve(faiths, realms, governments, wilderness, development, worldCenters,
-            cfg.EraYearAt(cfg.StartYear), s => s.Counties, previous);
+            cfg.EraYearAt(cfg.StartYear), s => s.Counties, previous, cfg.PrinceBishopScale);
         var tally = new List<string> { $"{start.Count} on the start date" };
 
         foreach (var (year, eraGovernment) in (eraGovernments ?? []).OrderBy(kv => Math.Abs(kv.Key - cfg.StartYear)).ThenBy(kv => kv.Key))
@@ -672,7 +673,8 @@ public static partial class ContentWriter
             }
 
             var carved = MapGen.PrinceBishops.Carve(faiths, map, eraGovernment, map.Wilderness ?? wilderness,
-                development, worldCenters, cfg.EraYearAt(year), s => s.Eras.GetValueOrDefault(year), previous);
+                development, worldCenters, cfg.EraYearAt(year), s => s.Eras.GetValueOrDefault(year), previous,
+                cfg.PrinceBishopScale);
             tally.Add($"{carved.Count} in {year}");
         }
 

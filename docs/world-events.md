@@ -59,6 +59,44 @@ in `common/script_values/gen_world_events_values.txt`.
 To force it: `effect set_global_variable = { name = gen_world_quiet_years value = 2 }`,
 then `event gen_world_events.0002` (disposable save: this marks it seen).
 
+## The recurring four — gen_world_events.0003 to .0006
+
+Added December 2026. Same census, same recipients. Unlike 0001 and 0002 these can
+happen more than once in a campaign. The yearly on_action decides when and sets the
+cooldown, so the events themselves only check the recipient; a year with no eligible
+player still uses the occurrence up. The census now skips the wilderness and ruins
+holders (`has_trait = wilderness`), which also takes them out of the war share.
+
+| ID | Title | Fires when | Again |
+| --- | --- | --- | --- |
+| 0003 | The Breaking of Realms | 10+ more realms than last year and 30%+ growth | 20-year cooldown |
+| 0004 | The Map Redrawn | realm count at or under 75% of its high point (20+) | after the count climbs and falls again |
+| 0005 | The Great Realm | the largest realm holds 40%+ of all realm counties | 50-year cooldown |
+| 0006 | Crowns Too Heavy | 10%+ of realms, and at least 4, ruled by a child under 16 | 30-year cooldown |
+
+0003 and 0004 are measured against four recorded campaigns (160 census years, Oct-Nov
+2026). Realm counts in these worlds are far from steady: one campaign went 19 -> 91 ->
+63 -> 160 in seventy years. The 0003 gate passed four times (33->79, 88->132, 39->58,
+29->39); 0004 passed once (91 -> 67 over eleven years). 0005 and 0006 are NOT measured
+over time: start-date worlds had a largest realm of 24-28% and 2-5% of rulers under 20,
+so both thresholds are guesses at "well past normal". The `GEN_WORLD_WAR` line now
+prints `new_realms`, `growth`, `peak`, `largest_share` and `child_realms` so a played
+campaign can settle them.
+
+0005 is told three ways: to the great ruler, to their vassals, and to everyone else.
+The great ruler chooses between a triumph (gold for prestige) and assurances (prestige
+for +15 independent ruler opinion, ten years); everyone else between gifts (gold for
++20 opinion from the great ruler) and walls (gold for +25% garrisons, ten years).
+
+The text of 0003, 0004 and 0006 prints the counted numbers through the
+`gen_world_text_*_value` script values. The fractions in 0005 and 0006 ("two counties
+in every five", "one court in ten") are written out: change them with the thresholds.
+
+To force one: `effect gen_world_war_census_effect = yes`, then `event
+gen_world_events.0003` (and so on). 0003 and 0004 print a "before" number of 0 unless
+`effect set_global_variable = { name = gen_world_text_courts_before value = 40 }` is
+run first.
+
 ## In-game checks
 
 Use a freshly generated world in debug mode. In a landed adult player's console:

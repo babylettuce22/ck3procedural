@@ -168,6 +168,31 @@ internal static class WorldEditorChecks
             Reject(() => Set(title, "Name", "bad\"name"), "Reject script injection");
             Reject(() => Set(ruler, "culture", "missing_culture"), "Reject dangling culture");
             Reject(() => Set(ruler, "martial", "-1"), "Reject invalid skill");
+            // What a regenerate can carry: the edits above, translated into the overlay's shapes.
+            var carry = view.Carry.Collect();
+            var carriedTitle = carry.Overlay.Titles["k_test"];
+            Check(carriedTitle.Name == "New Kingdom" && carriedTitle.Color is [110, 120, 130],"Carry records a renamed title");
+            Check(carry.Overlay.Titles["c_test"].Development == 7, "Carry records development");
+            Check(carry.Overlay.Titles["k_other"].Words?.Form == "Republic", "Carry records a title's own realm word");
+            var carriedCulture = carry.Overlay.Cultures["gen_culture_0"];
+            Check(carriedCulture.Generated == "Old Culture" && carriedCulture.RealmWords is { } carriedWords
+                && carriedWords["feudal"].King == "Tsar of Tsars" && carriedWords["clan"] == carriedWords["feudal"]
+                && carriedWords["tribal"].Kingdom == "Khanate" && carriedWords["tribal"].Emperor == "Emperor",
+                "Carry rebuilds culture realm words per government");
+            var carriedRuler = carry.Overlay.Rulers["gen_char_0"];
+            Check(carriedRuler.Generated == "Álvar" && carriedRuler.Name == "Élodie" && carriedRuler.Skills?["martial"] == 12
+                && carriedRuler.Gold == 99 && carriedRuler.Prestige == 80 && carriedRuler.Renown == 11
+                && carriedRuler.TraitsAdded is ["craven"] && carriedRuler.TraitsRemoved is ["brave"],
+                "Carry records a ruler's name, skill, purse and trait change");
+            Check(carry.Overlay.Houses["house_gen_0"] is { Generated: "Old House", Name: "New House" }, "Carry records a renamed house under its generated name");
+            Check(carry.Overlay.CoatParts["house_gen_0"].Color1 == "green" && !carry.Overlay.CoatParts.ContainsKey("gen_dynasty_0"), "Carry records the arms that changed");
+            Check(carry.Overlay.Provinces[1] is { Barony: "b_test", Culture: "gen_culture_1", SpecialSlot: null, Faith: null, Holding: null }, "Carry records a province's culture under its barony");
+            Check(carry.Left.ContainsKey("province special_district_slot") && carry.Left.ContainsKey("character perk points (diplomacy)"), "Carry names what a regenerate will not bring back");
+            Check(AppGUI.EditOverlay.Parse(carry.Overlay.ToJson()) is { } reread && reread.Count == carry.Overlay.Count
+                && reread.Rulers["gen_char_0"].TraitsAdded is ["craven"], "Carried overlay survives its JSON");
+            Check(view.Carry.Record() is null && !File.Exists(Path.Combine(mod, AppGUI.EditOverlay.FileName)), "A folder with no generation record gets no overlay");
+            Console.WriteLine("  carry: " + carry.Summary);
+
             Check(world.Save(Path.Combine(root, "backups")) == 7, "Only seven expected files changed");
             var saved = Snapshot(mod);
             Check(saved.Count == original.Count, "No new files in mod");

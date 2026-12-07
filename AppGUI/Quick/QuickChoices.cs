@@ -110,13 +110,32 @@ public sealed class QuickChoices
     /// </summary>
     public QuickInspiration? Inspiration { get; set; }
 
+    /// <summary>
+    /// How much of each government the world leans towards, or null for the generator's own. Set in
+    /// the Politics step's governments dialog; applied whatever the peoples, since governments are
+    /// decided for real CK3 cultures too.
+    /// </summary>
+    public QuickGovernments? Governments { get; set; }
+
+    /// <summary>
+    /// The shape of the world's faiths, or null for the generator's own. Set in the Cultures &amp;
+    /// faiths step's religion dialog; kept while the peoples are real CK3 ones, like the
+    /// inspiration, but only applied to invented ones; see <see cref="ReligionInWorld"/>.
+    /// </summary>
+    public QuickReligion? Religion { get; set; }
+
     public QuickChoices Clone()
     {
         var copy = (QuickChoices)MemberwiseClone();
         copy.Mix = Mix?.Clone();
         copy.Inspiration = Inspiration?.Clone();
+        copy.Governments = Governments?.Clone();
+        copy.Religion = Religion?.Clone();
         return copy;
     }
+
+    /// <summary>The religion choice the world is made with: none for real CK3 peoples, who keep vanilla's faiths.</summary>
+    public QuickReligion? ReligionInWorld => People == QuickPeople.Invented ? Religion : null;
 
     /// <summary>The mix the world is actually made with: none unless it has races.</summary>
     public QuickRaceMix? MixInWorld => FantasyInWorld == QuickFantasy.None ? null : Mix;
@@ -148,7 +167,9 @@ public sealed class QuickChoices
                      + $"faces {string.Join("+", inspiration.RegionSet)})" : "")
                + $", fantasy {FantasyInWorld}"
                + (MixInWorld is { } mix ? $" (custom mix: {mix.Describe(FantasyInWorld)})" : "")
-               + $", politics {Politics}, rulers {Rulers}, "
+               + $", politics {Politics}"
+               + (Governments is { } governments ? $" (governments: {governments.Describe()})" : "")
+               + $", rulers {Rulers}, "
                + $"wilderness {(Wilderness ? "on" : "off")}, wars {(Wars ? "on" : "off")}, "
                + $"native titles {(NativeTitles ? "on" : "off")}, native realms {(NativeRealms ? "on" : "off")}, "
                + $"paper map {(DetailedPaperMap ? "detailed" : "plain")}";
@@ -306,6 +327,10 @@ public sealed class QuickChoices
         cfg.StartingHegemony = Politics == QuickPolitics.Hegemony;
         cfg.Gender = Rulers;
 
+        // The government lean, onto the Rulers settings it stands for. Without one they stay as the
+        // reset left them, which is every Quick world made before the choice existed.
+        Governments?.ApplyTo(cfg);
+
         // Magic is not a finished feature yet, so a Quick world never ships it and the page does
         // not offer it. Complex still has the switch, for working on it.
         cfg.EnableMagic = false;
@@ -328,6 +353,9 @@ public sealed class QuickChoices
         // Where the invented peoples draw their culture and faces from. Without one both stay as
         // the reset left them, varied, which is every Quick world made before the choice existed.
         InspirationInWorld?.ApplyTo(cfg);
+
+        // And the shape of their faiths. Without one the faith settings stay as the reset left them.
+        ReligionInWorld?.ApplyTo(cfg);
 
         // The fantasy choice, which for now is the world's races. Low and High are the generator's
         // own two tunings; every other race setting (how many races, terrain, minorities) stays at

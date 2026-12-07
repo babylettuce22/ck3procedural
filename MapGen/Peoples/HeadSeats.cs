@@ -41,7 +41,7 @@ public static class HeadSeats
     /// <returns>Every county carved, seats and patrimony.</returns>
     public static List<Title> Carve(FaithMap faiths, RealmMap realms, GovernmentMap governments,
         WildernessMap wilderness, Dictionary<Title, int> development, Dictionary<Faith, Title> preferred,
-        bool isStartDate = true)
+        bool isStartDate = true, bool enabled = true)
     {
         var carved = new List<Title>();
         var seats = realms.HolderCounty.Values.ToHashSet();
@@ -55,6 +55,9 @@ public static class HeadSeats
         if (isStartDate)
             foreach (var f in faiths.Faiths)
                 if (f.Head is { } h) { h.LandedSeat = null; h.LandedOnSomeDate = false; }
+
+        // Landed heads of faith off (MapConfig.LandedHeadsOfFaith): every head stays a landless cleric.
+        if (!enabled) return carved;
 
         foreach (var faith in faiths.Faiths)
         {

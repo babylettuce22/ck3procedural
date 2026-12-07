@@ -100,12 +100,50 @@ public sealed class WorldEdits
     }
 
     /// <summary>A barony's special building slot and building, one row of the captured province history.</summary>
-    private sealed record ProvinceSnapshot(List<ContentWriter.ProvinceRow> Rows, int Index, ContentWriter.ProvinceRow Original) : ISnapshot
+    /// <remarks>
+    /// Also the barony's people and holding when a loaded-world edit was replayed onto it
+    /// (<see cref="SetProvinceIdentity"/>). The holding lives in <see cref="WrittenContent.Holdings"/>,
+    /// not on the row, so the table and its first value are held too; <paramref name="Carried"/> is
+    /// the edit as it arrived, kept for the guards it has to be saved with again.
+    /// </remarks>
+    private sealed record ProvinceSnapshot(List<ContentWriter.ProvinceRow> Rows, int Index, ContentWriter.ProvinceRow Original,
+        Dictionary<int, string>? Holdings = null, string? OriginalHolding = null, ProvinceEdit? Carried = null) : ISnapshot
     {
-        public bool Differs() => Rows[Index] != Original;
-        public void Restore() => Rows[Index] = Original;
+        private string? Holding => Holdings?.GetValueOrDefault(Original.ProvinceId);
+
+        public bool Differs() => Rows[Index] != Original || Holding != OriginalHolding;
+
+        public void Restore()
+        {
+            Rows[Index] = Original;
+            if (Holdings is not null && OriginalHolding is not null) Holdings[Original.ProvinceId] = OriginalHolding;
+        }
+
         public void Capture(EditOverlay into)
-            => into.Provinces[Original.ProvinceId] = new ProvinceEdit(Rows[Index].SpecialSlot ?? "", Rows[Index].SpecialBuilding ?? "");
+        {
+            var row = Rows[Index];
+
+            // Only when it moved. Recorded regardless, an untouched special slot would be saved as
+            // "clear this line" and take a wonder off the barony the next world puts one on.
+            bool special = row.SpecialSlot != Original.SpecialSlot || row.SpecialBuilding != Original.SpecialBuilding;
+            var edit = new ProvinceEdit(special ? row.SpecialSlot ?? "" : null, special ? row.SpecialBuilding ?? "" : null);
+
+            if (Carried is { } carried)
+            {
+                bool culture = row.Culture != Original.Culture, faith = row.Faith != Original.Faith;
+                edit = edit with
+                {
+                    Barony = carried.Barony,
+                    Culture = culture ? row.Culture : null,
+                    CultureName = culture ? carried.CultureName : null,
+                    Faith = faith ? row.Faith : null,
+                    FaithName = faith ? carried.FaithName : null,
+                    Holding = Holding != OriginalHolding ? Holding : null,
+                };
+            }
+
+            into.Provinces[Original.ProvinceId] = edit;
+        }
     }
     private sealed record ProvinceKey(int ProvinceId);
 
@@ -438,6 +476,9 @@ public sealed class WorldEdits
 
     public int EditedCount => _originals.Values.Count(s => s.Differs());
 
+    /// <summary>Whether there is anything to keep beside the mod: an edit to this world, or one waiting for another.</summary>
+    public bool HasEditsToKeep => EditedCount > 0 || _unmatched.Count > 0;
+
     // A culture carries two independent snapshots — its own fields, and the look the map points at
     // — so both of these have to ask about the second one as well, or a culture whose only change
     // is its ethnicity reads as unedited and offers no revert. A title does the same for the
@@ -478,6 +519,33 @@ public sealed class WorldEdits
             : null;
     }
 
+    // What the last Import could not place: the list says why, the overlay holds the edits
+    // themselves so that saving this world's edits does not throw them away. A world generated
+    // later, under other settings or another build, may have their objects again.
+    private readonly List<EditMiss> _missed = [];
+    private EditOverlay _unmatched = new();
+
+    /// <summary>The saved edits the last <see cref="Import"/> found nothing to land on, and why.</summary>
+    public IReadOnlyList<EditMiss> Unmatched => _missed;
+
+    /// <summary>
+    /// <see cref="Unmatched"/> as lines for the log, at most <paramref name="most"/> of them, or
+    /// none when everything landed.
+    /// </summary>
+    public IEnumerable<string> UnmatchedReport(int most = 20)
+    {
+        if (_missed.Count == 0) yield break;
+        foreach (var miss in _missed.Take(most)) yield return $"    not carried: {miss}";
+        if (_missed.Count > most) yield return $"    not carried: and {_missed.Count - most} more";
+        yield return $"    These stay in {EditOverlay.FileName} and are tried again on the next write; Revert all drops them.";
+    }
+
+    private void ForgetUnmatched()
+    {
+        _missed.Clear();
+        _unmatched = new EditOverlay();
+    }
+
     public void Attach(GenerationResult result, WrittenContent written, string modDir)
     {
         _result = result;
@@ -485,6 +553,7 @@ public sealed class WorldEdits
         _modDir = modDir;
 
         _originals.Clear();
+        ForgetUnmatched();
 
         // The write that just finished used exactly these values, so disk and memory agree.
         _pending = WorldAspect.None;
@@ -498,6 +567,7 @@ public sealed class WorldEdits
         _modDir = null;
 
         _originals.Clear();
+        ForgetUnmatched();
         _pending = WorldAspect.None;
         Changed?.Invoke(WorldAspect.None);
     }
@@ -799,6 +869,53 @@ public sealed class WorldEdits
         Apply(new ProvinceKey(barony.ProvinceId), () => new ProvinceSnapshot(rows, index, current), () => rows[index] = next, WorldAspect.Governments);
     }
 
+    /// <summary>
+    /// Lays a loaded-world edit to a barony's culture, faith or holding over the written world:
+    /// the province history's own lines, which is all that edit ever changed. Each part lands only
+    /// where its guard holds — the culture or faith is generated here under the name it had, the
+    /// holding is one a province can carry — and false means none did.
+    ///
+    /// A barony seated in a regional rite is moved to the new faith's main rite, which has the
+    /// faith's key: the rite outranks the faith in province history, so left alone it would keep
+    /// the barony in the old one.
+    /// </summary>
+    private bool SetProvinceIdentity(Title barony, ProvinceEdit edit)
+    {
+        if (_written is not { } written) return false;
+        int id = barony.ProvinceId;
+        var rows = written.ProvinceHistory;
+        int index = rows.FindIndex(r => r.ProvinceId == id);
+        if (index < 0) return false;
+
+        var current = rows[index];
+        var next = current;
+
+        if (edit.Culture is { } culture
+            && written.Cultures.Cultures.FirstOrDefault(c => c.Key == culture) is { } target
+            && (edit.CultureName is null || target.Name == edit.CultureName))
+            next = next with { Culture = culture };
+
+        if (edit.Faith is { } faith
+            && written.Faiths.Faiths.FirstOrDefault(f => f.Key == faith) is { } creed
+            && (edit.FaithName is null || creed.Name == edit.FaithName))
+            next = next with { Faith = faith, Rite = current.Rite is null ? null : faith };
+
+        string? was = written.Holdings.GetValueOrDefault(id);
+        string? holding = edit.Holding is { } h && was is not null && h != was && LoadedWorld.Holdings.Contains(h) ? h : null;
+
+        if (next == current && holding is null) return false;
+
+        Apply(new ProvinceKey(id),
+            () => new ProvinceSnapshot(rows, index, current, written.Holdings, was, edit),
+            () =>
+            {
+                rows[index] = next;
+                if (holding is not null) written.Holdings[id] = holding;
+            },
+            WorldAspect.Governments);
+        return true;
+    }
+
     public ContentWriter.ProvinceRow? ProvinceRow(Title barony)
         => _written?.ProvinceHistory.FirstOrDefault(r => r.ProvinceId == barony.ProvinceId);
 
@@ -947,6 +1064,7 @@ public sealed class WorldEdits
         var overlay = new EditOverlay { Heightmap = heightmap };
         foreach (var snapshot in _originals.Values)
             if (snapshot.Differs()) snapshot.Capture(overlay);
+        overlay.Fill(_unmatched);
         return overlay;
     }
 
@@ -958,14 +1076,19 @@ public sealed class WorldEdits
     /// </summary>
     public (int Applied, int Missed) Import(EditOverlay overlay)
     {
+        const string Gone = "nothing is generated under that key in this world";
+        const string Refused = "this build refused the saved value";
+
         if (!IsLoaded) return (0, overlay.Count);
 
         int applied = 0, missed = 0;
+        ForgetUnmatched();
 
         var titles = Titles.Flatten(_result!.Titles).GroupBy(t => t.Key).ToDictionary(g => g.Key, g => g.First());
         foreach (var (key, edit) in overlay.Titles)
         {
-            if (!titles.TryGetValue(key, out var title)) { missed++; continue; }
+            void No(string why) => Miss("title", key, edit.Name is { } to ? $"renamed \"{to}\"" : "", why, o => o.Titles[key] = edit);
+            if (!titles.TryGetValue(key, out var title)) { No(Gone); continue; }
             if (!Try(() =>
             {
                 if (edit.Name is { } name) Rename(title, name);
@@ -974,33 +1097,57 @@ public sealed class WorldEdits
                     EditTitleWords(title, t => { t.Form = w.Form; t.Holder = w.Holder; t.HolderFemale = w.HolderFemale; });
                 if (edit.Development is { } level) SetDevelopment(title, level);
                 if (edit.Capital is { } capital && titles.TryGetValue(capital, out var county)) SetCapital(title, county);
-            })) { missed++; continue; }
+            })) { No(Refused); continue; }
             applied++;
         }
 
         var prehistory = _written!.Prehistory;
         foreach (var (key, edit) in overlay.Dynasties)
         {
-            if (prehistory?.Dynasties.GetValueOrDefault(key) is not { } dynasty || dynasty.LocalizedName != edit.Generated) { missed++; continue; }
-            if (!Try(() => RenameDynasty(dynasty, edit.Name))) { missed++; continue; }
+            void No(string why) => Miss("dynasty", key, $"\"{edit.Generated}\" renamed \"{edit.Name}\"", why, o => o.Dynasties[key] = edit);
+            if (prehistory?.Dynasties.GetValueOrDefault(key) is not { } dynasty || dynasty.LocalizedName != edit.Generated)
+            {
+                No(Why(prehistory?.Dynasties.GetValueOrDefault(key)?.LocalizedName, edit.Generated));
+                continue;
+            }
+            if (!Try(() => RenameDynasty(dynasty, edit.Name))) { No(Refused); continue; }
             applied++;
         }
         foreach (var (key, edit) in overlay.Houses)
         {
-            if (prehistory?.Houses.GetValueOrDefault(key) is not { } house || house.LocalizedName != edit.Generated) { missed++; continue; }
-            if (!Try(() => RenameHouse(house, edit.Name))) { missed++; continue; }
+            void No(string why) => Miss("house", key, $"\"{edit.Generated}\" renamed \"{edit.Name}\"", why, o => o.Houses[key] = edit);
+            if (prehistory?.Houses.GetValueOrDefault(key) is not { } house || house.LocalizedName != edit.Generated)
+            {
+                No(Why(prehistory?.Houses.GetValueOrDefault(key)?.LocalizedName, edit.Generated));
+                continue;
+            }
+            if (!Try(() => RenameHouse(house, edit.Name))) { No(Refused); continue; }
             applied++;
         }
         foreach (var (id, edit) in overlay.Provinces)
         {
             var barony = titles.Values.FirstOrDefault(t => t.Tier == "b" && t.ProvinceId == id);
-            if (barony is null || ProvinceRow(barony) is null) { missed++; continue; }
-            SetSpecialBuilding(barony, edit.SpecialSlot, edit.SpecialBuilding);
-            applied++;
+            void No(string why) => Miss("province", id.ToString(), edit.Barony ?? "", why, o => o.Provinces[id] = edit);
+            if (barony is null || ProvinceRow(barony) is null) { No("this world has no settled barony on that province"); continue; }
+            if (edit.Barony is { } was && was != barony.Key) { No($"that province is {barony.Key} in this world"); continue; }
+
+            // Before the culture and faith edits further down, so the names the guards compare
+            // are still the generated ones. Identity first: it is what makes the snapshot that
+            // remembers the holding, and the special building then shares it.
+            bool landed = false;
+            if (edit.Culture is not null || edit.Faith is not null || edit.Holding is not null)
+                landed = SetProvinceIdentity(barony, edit);
+            if (edit.SpecialSlot is not null || edit.SpecialBuilding is not null)
+            {
+                SetSpecialBuilding(barony, edit.SpecialSlot, edit.SpecialBuilding);
+                landed = true;
+            }
+            if (landed) applied++;
+            else No("the culture, faith or holding it names is not the one this world generated under that key");
         }
         foreach (var (key, coat) in overlay.Coats)
         {
-            if (CoatOf(key) is null) { missed++; continue; }
+            if (CoatOf(key) is null) { Miss("coat of arms", key, "", Gone, o => o.Coats[key] = coat); continue; }
             EditCoat(key, _ => coat);
             applied++;
         }
@@ -1008,7 +1155,12 @@ public sealed class WorldEdits
         var cultures = _written!.Cultures.Cultures.ToDictionary(c => c.Key);
         foreach (var (key, edit) in overlay.Cultures)
         {
-            if (!cultures.TryGetValue(key, out var culture) || culture.Name != edit.Generated) { missed++; continue; }
+            void No(string why) => Miss("culture", key, $"\"{edit.Generated}\"", why, o => o.Cultures[key] = edit);
+            if (!cultures.TryGetValue(key, out var culture) || culture.Name != edit.Generated)
+            {
+                No(Why(cultures.GetValueOrDefault(key)?.Name, edit.Generated));
+                continue;
+            }
             if (!Try(() =>
             {
                 if (edit.Name is { } name) RenameCulture(culture, name);
@@ -1039,14 +1191,19 @@ public sealed class WorldEdits
                 // culture non-human, which is the right outcome — the race is the world's to
                 // decide and an overlay may not override it.
                 if (edit.Ethnicity is { } ethnicity) EditCultureEthnicity(culture, ethnicity);
-            })) { missed++; continue; }
+            })) { No(Refused); continue; }
             applied++;
         }
 
         var faiths = _written.Faiths.Faiths.ToDictionary(f => f.Key);
         foreach (var (key, edit) in overlay.Faiths)
         {
-            if (!faiths.TryGetValue(key, out var faith) || faith.Name != edit.Generated) { missed++; continue; }
+            void No(string why) => Miss("faith", key, $"\"{edit.Generated}\"", why, o => o.Faiths[key] = edit);
+            if (!faiths.TryGetValue(key, out var faith) || faith.Name != edit.Generated)
+            {
+                No(Why(faiths.GetValueOrDefault(key)?.Name, edit.Generated));
+                continue;
+            }
             if (!Try(() =>
             {
                 if (edit.Name is { } name) RenameFaith(faith, name);
@@ -1062,15 +1219,20 @@ public sealed class WorldEdits
                 if (edit.HolySites is { } sites)
                     for (int i = 0; i < sites.Count && i < faith.HolySites.Count; i++)
                         if (titles.TryGetValue(sites[i], out var county)) SetHolySite(faith, i, county);
-            })) { missed++; continue; }
+            })) { No(Refused); continue; }
             applied++;
         }
 
         var religions = _written.Faiths.Religions.ToDictionary(r => r.Key);
         foreach (var (key, edit) in overlay.Religions)
         {
-            if (!religions.TryGetValue(key, out var religion) || religion.Name != edit.Generated) { missed++; continue; }
-            if (edit.Name is { } name && !Try(() => RenameReligion(religion, name))) { missed++; continue; }
+            void No(string why) => Miss("religion", key, $"\"{edit.Generated}\"", why, o => o.Religions[key] = edit);
+            if (!religions.TryGetValue(key, out var religion) || religion.Name != edit.Generated)
+            {
+                No(Why(religions.GetValueOrDefault(key)?.Name, edit.Generated));
+                continue;
+            }
+            if (edit.Name is { } name && !Try(() => RenameReligion(religion, name))) { No(Refused); continue; }
 
             if (edit.Virtues is not null || edit.Sins is not null)
             {
@@ -1078,7 +1240,7 @@ public sealed class WorldEdits
                 {
                     if (edit.Virtues is { } virtues) { r.Virtues.Clear(); r.Virtues.AddRange(virtues); }
                     if (edit.Sins is { } sins) { r.Sins.Clear(); r.Sins.AddRange(sins); }
-                }))) { missed++; continue; }
+                }))) { No(Refused); continue; }
             }
 
             applied++;
@@ -1087,7 +1249,12 @@ public sealed class WorldEdits
         var rulers = (_written.Rulers?.All ?? []).ToDictionary(r => r.Id);
         foreach (var (key, edit) in overlay.Rulers)
         {
-            if (!rulers.TryGetValue(key, out var ruler) || ruler.Name != edit.Generated) { missed++; continue; }
+            void No(string why) => Miss("ruler", key, $"\"{edit.Generated}\"", why, o => o.Rulers[key] = edit);
+            if (!rulers.TryGetValue(key, out var ruler) || ruler.Name != edit.Generated)
+            {
+                No(Why(rulers.GetValueOrDefault(key)?.Name, edit.Generated));
+                continue;
+            }
             if (!Try(() =>
             {
                 if (edit.Name is { } name) RenameRuler(ruler, name);
@@ -1104,7 +1271,42 @@ public sealed class WorldEdits
                     });
                 }
                 if (edit.BirthYear is { } year) SetRulerBirthYear(ruler, year);
-            })) { missed++; continue; }
+
+                // The loaded-world editor's record: single values laid over whatever profile this
+                // world gave the ruler, after any whole profile above.
+                if (edit.Skills is not null || edit.TraitsAdded is not null || edit.TraitsRemoved is not null
+                    || edit.Dread is not null || edit.Legitimacy is not null)
+                    EditRuler(ruler, r => r.Profile = Overlaid(r.Profile, edit));
+            })) { No(Refused); continue; }
+            applied++;
+        }
+
+        // A holy site keeps its key when it moves, so the key finds it in whichever faith holds it.
+        foreach (var (site, countyKey) in overlay.HolySites)
+        {
+            bool landed = false;
+            if (titles.TryGetValue(countyKey, out var county) && county.Tier == "c")
+                foreach (var faith in _written.Faiths.Faiths)
+                    for (int i = 0; i < faith.HolySites.Count; i++)
+                        if (faith.HolySites[i].Key == site) { SetHolySite(faith, i, county); landed = true; }
+            if (landed) applied++;
+            else Miss("holy site", site, $"moved to {countyKey}",
+                titles.ContainsKey(countyKey) ? "no faith in this world has that holy site" : "the county it was moved to is not in this world",
+                o => o.HolySites[site] = countyKey);
+        }
+
+        foreach (var (key, part) in overlay.CoatParts)
+        {
+            if (CoatOf(key) is null) { Miss("coat of arms", key, "", Gone, o => o.CoatParts[key] = part); continue; }
+            EditCoat(key, coat =>
+            {
+                if (part.Pattern is { } pattern) coat = coat with { Pattern = pattern };
+                if (part.Color1 is { } color1) coat = coat with { Color1 = color1 };
+                if (part.Color2 is { } color2) coat = coat with { Color2 = color2 };
+                if (part.Emblem is { } emblem) coat = coat with { Emblem = emblem };
+                if (part.EmblemColor is { } emblemColor) coat = coat with { EmblemColor = emblemColor };
+                return coat;
+            });
             applied++;
         }
 
@@ -1116,23 +1318,37 @@ public sealed class WorldEdits
         {
             foreach (var (key, government) in overlay.Governments)
             {
+                void No(string why) => Miss("government", key, government, why, o => o.Governments[key] = government);
                 if (!titles.TryGetValue(key, out var seat) || seat.Tier != "c"
                     || !GovernmentMap.Assignable.Contains(government))
                 {
-                    missed++;
+                    No(!titles.ContainsKey(key) ? Gone : "that government cannot be assigned by this build, or the title is not a county");
                     continue;
                 }
 
                 var counties = graph.RealmCounties(seat);
-                if (counties.Count == 0) { missed++; continue; }
+                if (counties.Count == 0) { No("no realm is seated in that county in this world"); continue; }
 
                 SetGovernment(seat, graph.Primary(seat), counties, government);
                 applied++;
             }
         }
-        else missed += overlay.Governments.Count;
+        else
+            foreach (var (key, government) in overlay.Governments)
+                Miss("government", key, government, "this world's realms could not be read", o => o.Governments[key] = government);
 
         return (applied, missed);
+
+        // Counted, listed with its reason, and kept: see Unmatched.
+        void Miss(string kind, string key, string what, string why, Action<EditOverlay> keep)
+        {
+            missed++;
+            _missed.Add(new EditMiss(kind, key, what, why));
+            keep(_unmatched);
+        }
+
+        static string Why(string? now, string was)
+            => now is null ? Gone : $"that key is \"{now}\" in this world, and the edit was made to \"{was}\"";
 
         // A name that fails validation is the only way an edit can refuse; it was valid when typed,
         // so this guards against a hand-edited overlay file rather than anything the tool wrote.
@@ -1141,6 +1357,30 @@ public sealed class WorldEdits
             try { apply(); return true; }
             catch (ArgumentException) { return false; }
         }
+    }
+
+    /// <summary>A profile with the single values a loaded-world edit recorded laid over it.</summary>
+    private static RulerProfile Overlaid(RulerProfile profile, RulerEdit edit)
+    {
+        if (edit.Skills is { } skills)
+            foreach (var (skill, value) in skills)
+                profile = skill switch
+                {
+                    "martial" => profile with { Martial = value },
+                    "prowess" => profile with { Prowess = value },
+                    "diplomacy" => profile with { Diplomacy = value },
+                    "intrigue" => profile with { Intrigue = value },
+                    "stewardship" => profile with { Stewardship = value },
+                    "learning" => profile with { Learning = value },
+                    _ => profile,
+                };
+
+        if (edit.TraitsAdded is not null || edit.TraitsRemoved is not null)
+            profile = profile.WithTraits(edit.TraitsRemoved ?? [], edit.TraitsAdded ?? []);
+
+        if (edit.Dread is { } dread) profile = profile with { Dread = dread };
+        if (edit.Legitimacy is { } legitimacy) profile = profile with { Legitimacy = legitimacy };
+        return profile;
     }
 
     // --- Reverting ----------------------------------------------------------------------------
@@ -1182,6 +1422,7 @@ public sealed class WorldEdits
 
         _pending |= touched;
         _originals.Clear();
+        ForgetUnmatched();
         Changed?.Invoke(touched);
     }
 

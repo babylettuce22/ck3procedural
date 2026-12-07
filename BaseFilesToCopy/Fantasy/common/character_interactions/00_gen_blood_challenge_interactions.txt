@@ -248,6 +248,7 @@ gen_blood_challenge_interaction = {
 	}
 
 	on_decline = {
+		debug_log = "GEN_BC year=[GetCurrentDate.GetYear] challenge_refused"
 		scope:recipient = {
 			add_prestige = medium_prestige_loss
 			add_character_modifier = {
@@ -403,8 +404,12 @@ gen_blood_challenge_interaction = {
 	ai_targets = {
 		ai_recipients = scripted_relations
 	}
+	# The liege gets a block of their own so every check weighs them; sharing a block with the vassals
+	# and fellow vassals, the one liege was rarely drawn (3 seat challenges in ~50 observed AI fights).
 	ai_targets = {
 		ai_recipients = liege
+	}
+	ai_targets = {
 		ai_recipients = vassals
 		ai_recipients = peer_vassals
 	}
@@ -415,11 +420,13 @@ gen_blood_challenge_interaction = {
 
 	ai_frequency_by_tier = {
 		barony = 0
-		county = 60
-		duchy = 48
-		kingdom = 48
-		empire = 60
-		hegemony = 60
+		# Twice as often as first built, and base -10 below (was -20): the observed 150-year run saw
+		# three challenges in all with orcs holding 45% of the map (12-07).
+		county = 30
+		duchy = 24
+		kingdom = 24
+		empire = 30
+		hegemony = 30
 	}
 
 	# Prowess weighs on every challenge but decides none alone: each point of edge counts for it, each
@@ -429,7 +436,7 @@ gen_blood_challenge_interaction = {
 	# Only a hopeless mismatch — eight or more behind — is off the table, and even that not for the
 	# truly reckless. Friends, kin and spouses are never called out.
 	ai_will_do = {
-		base = -20
+		base = -10
 
 		# Cravens never go looking for a fight; weak arms rarely do.
 		modifier = {
@@ -490,6 +497,15 @@ gen_blood_challenge_interaction = {
 			add = 15
 			gen_bc_is_upward_trigger = yes
 			scope:actor = { ai_greed > 0 }
+		}
+		# A seat within reach is worth a fight in itself, ambitious or not.
+		modifier = {
+			add = 10
+			gen_bc_is_upward_trigger = yes
+			exists = scope:recipient
+			scope:recipient = {
+				any_held_title = { gen_bc_claimable_title_trigger = { CLAIMANT = scope:actor } }
+			}
 		}
 		# A liege thinks twice before calling out a loyal vassal (tyranny) or risking a claim on the
 		# seat; the cruel and the proud think less.

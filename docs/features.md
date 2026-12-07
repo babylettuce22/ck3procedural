@@ -80,6 +80,35 @@ are updated when a character is renamed. **Save edits** writes changed files and
 the originals under `%LOCALAPPDATA%\Ck3MapGen\WorldBackups`. It refuses to save if a loaded
 file has changed externally; reopen the world to load those changes.
 
+Saving also records the edits in `proctool_edits.json` beside the mod, the same file a
+generating session keeps, so writing that mod again (from the window or the command line) lays
+them back over the new world. This covers title names, colours, capitals, development and realm
+words; culture and faith names, colours and properties; religion names; a ruler's name, skills,
+traits, gold, prestige, dread and legitimacy; dynasty and house names and arms; moved holy
+sites; and a province's culture, faith and holding. The log names anything saved that is not
+covered, such as a special district slot or a character who holds no title. Each edit is matched by key and generated name, so
+it only lands where the same title, culture, faith or ruler is generated again. An edit that
+finds nothing to land on is listed in the log with the reason (the key is gone, or it now belongs
+to something generated under another name) and stays in `proctool_edits.json`, so it is tried
+again on the next write; **Revert all** discards those along with the rest.
+
+Files changed by hand are kept the same way. Every write records what it wrote
+(`proctool_manifest.json`), so the next write can tell which files were changed, added or deleted
+since. Those are copied to `%LOCALAPPDATA%\Ck3MapGen\WorldBackups` and put back over the new
+world, unless the generator now writes that file differently; then the new file stays, the log
+says so, and the hand-edited copy is in the backup.
+
+**Update an old world…** on the start page offers two things for a world an older version wrote.
+*Update its files* copies in this version's hand-written content and interface patches and leaves
+everything generated alone. *Regenerate it* (`--regenerate-world <mod folder>`) writes the whole
+world again from its own record: the same heightmap, seed and settings, with saved edits and
+hand-edited files carried across. Before clearing anything it checks that this version still cuts
+the same counties from the map and stops if it does not (`--force` writes anyway), and it backs up
+everything except `gfx` first. Afterwards it reports how many titles, cultures, faiths and rulers
+came back under the same key and name. A world whose heightmap came from the Forge or a noise
+source has no file path on record, so it is regenerated from the window instead: load the same
+source and Write mod onto the same folder.
+
 This is an editor for the generator's output layout, not an arbitrary CK3 mod or save-game
 editor. Opening a world requires `descriptor.mod`, `map_data/provinces.png`, and
 `common/landed_titles/00_landed_titles.txt`. Only map layers recoverable from the exported

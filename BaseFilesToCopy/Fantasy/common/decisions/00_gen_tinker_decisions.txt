@@ -60,5 +60,10 @@ gen_tinker_start_project_decision = {
 			factor = 0
 			gold < medium_gold_value
 		}
+		# Savers wait until they can pay for the waterworks or the engine they have in mind.
+		modifier = {
+			factor = 0
+			gen_tk_ai_still_saving_trigger = yes
+		}
 	}
 }

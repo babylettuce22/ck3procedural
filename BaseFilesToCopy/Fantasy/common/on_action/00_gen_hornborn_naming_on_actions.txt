@@ -21,6 +21,7 @@ gen_hornborn_birth_on_action = {
 					real_father ?= { has_trait = phenotype_horned }
 				}
 			}
+			debug_log = "GEN_HB year=[GetCurrentDate.GetYear] birth_candidate"
 			trigger_event = { id = gen_hornborn.0001 days = 7 }
 		}
 	}

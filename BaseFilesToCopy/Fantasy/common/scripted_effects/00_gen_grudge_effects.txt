@@ -1,0 +1,764 @@
+﻿# The Book of Wrongs: what changes an entry. See 00_gen_grudge_triggers.txt for the map and the
+# list of an entry's variables.
+
+# ---------------------------------------------------------------- Writing an entry
+
+# Keeper scope. Enters a wrong of kind $KIND$ (war / blood / chains / feud) done by $OFFENDER$ to
+# $VICTIM$. The same offender and kind again deepens the entry there is. A full book takes nothing.
+gen_gr_enter_effect = {
+	$OFFENDER$ = { save_scope_as = gen_gr_offender }
+	$VICTIM$ = { save_scope_as = gen_gr_victim }
+	save_scope_as = gen_gr_keeper
+	save_scope_value_as = { name = gen_gr_kind value = flag:$KIND$ }
+	if = {
+		limit = {
+			any_owned_story = {
+				story_type = story_gen_grudge
+				gen_gr_entry_open_trigger = yes
+				exists = var:gr_offender
+				var:gr_offender = scope:gen_gr_offender
+				var:gr_kind = flag:$KIND$
+			}
+		}
+		random_owned_story = {
+			limit = {
+				story_type = story_gen_grudge
+				gen_gr_entry_open_trigger = yes
+				exists = var:gr_offender
+				var:gr_offender = scope:gen_gr_offender
+				var:gr_kind = flag:$KIND$
+			}
+			if = {
+				limit = { var:gr_weight < 3 }
+				change_variable = { name = gr_weight add = 1 }
+			}
+		}
+		debug_log = "GEN_GRUDGE year=[GetCurrentDate.GetYear] deepened $KIND$"
+		if = {
+			limit = { is_ai = no }
+			send_interface_toast = {
+				type = event_toast_effect_bad
+				title = gen_gr_deepened.t
+				left_icon = scope:gen_gr_offender
+				custom_tooltip = gen_gr_deepened.tt
+			}
+		}
+	}
+	else_if = {
+		limit = {
+			any_owned_story = {
+				count < gen_gr_max_open_value
+				story_type = story_gen_grudge
+				gen_gr_entry_open_trigger = yes
+			}
+		}
+		set_variable = { name = gen_gr_setup_offender value = scope:gen_gr_offender }
+		set_variable = { name = gen_gr_setup_victim value = scope:gen_gr_victim }
+		set_variable = { name = gen_gr_setup_kind value = flag:$KIND$ }
+		create_story = story_gen_grudge
+		debug_log = "GEN_GRUDGE year=[GetCurrentDate.GetYear] entered $KIND$"
+		add_opinion = {
+			target = scope:gen_gr_offender
+			modifier = gen_gr_in_the_book_opinion
+		}
+		# Wronged by one's own ally.
+		if = {
+			limit = { is_allied_to = scope:gen_gr_offender }
+			gen_gr_ally_named_effect = { ALLY = scope:gen_gr_offender }
+		}
+		if = {
+			limit = { is_ai = no }
+			trigger_event = gen_grudge.0001
+		}
+		scope:gen_gr_offender = {
+			if = {
+				limit = { is_ai = no }
+				trigger_event = gen_grudge.0002
+			}
+		}
+	}
+	else = {
+		debug_log = "GEN_GRUDGE year=[GetCurrentDate.GetYear] dropped_book_full $KIND$"
+	}
+}
+
+# ---------------------------------------------------------------- Settling an entry
+
+# Story scope. Strikes the entry out; $HOW$ is paid / sword / blood / forgiven / grave / mended (a feud
+# whose rivalry ended: no gain, no cost). Does nothing to
+# an entry already struck out, so two routes landing on one day cannot both pay.
+gen_gr_settle_effect = {
+	if = {
+		limit = { gen_gr_entry_open_trigger = yes }
+		# The branches below ask the saved value, not var:gr_settled: a tooltip never sets a variable, so
+		# reading one set a line earlier fails there (the game logged it "while building tooltip").
+		save_scope_value_as = { name = gen_gr_how value = flag:$HOW$ }
+		set_variable = { name = gr_settled value = flag:$HOW$ }
+		debug_log = "GEN_GRUDGE year=[GetCurrentDate.GetYear] settled $HOW$"
+		set_variable = { name = gr_settled_year value = current_year }
+		save_scope_as = gen_gr_done_story
+		var:gr_offender ?= {
+			save_scope_as = gen_gr_done_offender
+			# A dead offender's list goes with them (and may be the list being walked right now).
+			if = {
+				limit = { is_alive = yes }
+				remove_list_variable = { name = gen_gr_named_in target = scope:gen_gr_done_story }
+			}
+		}
+		story_owner = {
+			if = {
+				limit = { exists = scope:gen_gr_done_offender }
+				remove_opinion = {
+					target = scope:gen_gr_done_offender
+					modifier = gen_gr_in_the_book_opinion
+				}
+			}
+			house ?= {
+				if = {
+					limit = { NOT = { has_variable = gen_gr_settled_count } }
+					set_variable = { name = gen_gr_settled_count value = 0 }
+				}
+				change_variable = { name = gen_gr_settled_count add = 1 }
+			}
+			send_interface_toast = {
+				type = event_toast_effect_good
+				title = gen_gr_settled_$HOW$.t
+				left_icon = scope:gen_gr_done_offender
+				if = {
+					limit = { scope:gen_gr_how = flag:sword }
+					add_prestige = scope:gen_gr_done_story.gen_gr_relief_sword_value
+				}
+				else_if = {
+					limit = {
+						OR = {
+							scope:gen_gr_how = flag:paid
+							scope:gen_gr_how = flag:blood
+						}
+					}
+					add_prestige = scope:gen_gr_done_story.gen_gr_relief_value
+				}
+				else_if = {
+					limit = { scope:gen_gr_how = flag:grave }
+					add_prestige = scope:gen_gr_done_story.gen_gr_relief_half_value
+				}
+				else_if = {
+					limit = { scope:gen_gr_how = flag:mended }
+					custom_tooltip = gen_gr_settled_mended.tt
+				}
+				else = {
+					custom_tooltip = gen_gr_settled_forgiven.tt
+				}
+				# An oath kept. Death and forgiveness release an oath without honouring it.
+				if = {
+					limit = {
+						exists = scope:gen_gr_done_story.var:gr_sworn
+						OR = {
+							scope:gen_gr_how = flag:sword
+							scope:gen_gr_how = flag:paid
+							scope:gen_gr_how = flag:blood
+						}
+					}
+					add_character_modifier = { modifier = gen_gr_oath_kept_modifier years = 10 }
+					add_prestige = medium_prestige_gain
+				}
+			}
+		}
+		if = {
+			limit = { exists = var:gr_sworn }
+			remove_variable = gr_sworn
+		}
+		story_owner = { gen_gr_refresh_burden_effect = yes }
+	}
+}
+
+# Story scope. The offender is dead: the debt passes to $HEIR$.
+gen_gr_pass_effect = {
+	save_scope_as = gen_gr_pass_story
+	debug_log = "GEN_GRUDGE year=[GetCurrentDate.GetYear] passed_to_heir"
+	$HEIR$ = { save_scope_as = gen_gr_pass_heir }
+	var:gr_offender = { save_scope_as = gen_gr_pass_dead }
+	if = {
+		limit = { NOT = { exists = var:gr_first_offender } }
+		set_variable = { name = gr_first_offender value = var:gr_offender }
+	}
+	set_variable = { name = gr_offender value = scope:gen_gr_pass_heir }
+	if = {
+		limit = { exists = var:gr_asked }
+		remove_variable = gr_asked
+	}
+	scope:gen_gr_pass_heir = {
+		add_to_variable_list = { name = gen_gr_named_in target = scope:gen_gr_pass_story }
+	}
+	story_owner = {
+		remove_opinion = {
+			target = scope:gen_gr_pass_dead
+			modifier = gen_gr_in_the_book_opinion
+		}
+		add_opinion = {
+			target = scope:gen_gr_pass_heir
+			modifier = gen_gr_in_the_book_opinion
+		}
+		if = {
+			limit = { is_ai = no }
+			send_interface_toast = {
+				type = event_toast_effect_neutral
+				title = gen_gr_passed.t
+				left_icon = scope:gen_gr_pass_heir
+				custom_tooltip = gen_gr_passed.tt
+			}
+		}
+	}
+	scope:gen_gr_pass_heir = {
+		if = {
+			limit = { is_ai = no }
+			send_interface_toast = {
+				type = event_toast_effect_bad
+				title = gen_gr_inherited_debt.t
+				left_icon = scope:gen_gr_pass_story.story_owner
+				custom_tooltip = gen_gr_inherited_debt.tt
+			}
+		}
+	}
+}
+
+# Story scope. $DEAD$ owed this entry and has died some way that did not settle it: their heir takes
+# the debt, unless there is none, or the heir is of the keeper's own house.
+gen_gr_heir_or_grave_effect = {
+	if = {
+		limit = {
+			exists = $DEAD$.player_heir
+			$DEAD$.player_heir = {
+				is_alive = yes
+				NOT = { this = prev.story_owner }
+				NOT = { house ?= prev.story_owner.house }
+			}
+		}
+		gen_gr_pass_effect = { HEIR = $DEAD$.player_heir }
+	}
+	else = {
+		gen_gr_settle_effect = { HOW = grave }
+	}
+}
+
+# ---------------------------------------------------------------- What the keeper may do with an entry
+
+# Story scope. Sends the offender the demand (gen_grudge.0100).
+gen_gr_demand_effect = {
+	set_variable = { name = gr_asked value = yes years = gen_gr_demand_cooldown_value }
+	set_variable = { name = gr_price value = gen_gr_price_value }
+	debug_log = "GEN_GRUDGE year=[GetCurrentDate.GetYear] demand"
+	save_scope_as = gen_gr_story
+	story_owner = { save_scope_as = gen_gr_keeper }
+	var:gr_offender = {
+		save_scope_as = gen_gr_offender
+		trigger_event = gen_grudge.0100
+	}
+}
+
+# Story scope. The keeper swears to settle it within gen_gr_oath_years_value years.
+gen_gr_swear_effect = {
+	set_variable = { name = gr_sworn value = gen_gr_oath_deadline_value }
+	debug_log = "GEN_GRUDGE year=[GetCurrentDate.GetYear] sworn"
+	save_scope_as = gen_gr_sworn_story
+	story_owner = {
+		send_interface_toast = {
+			type = event_toast_effect_neutral
+			title = gen_gr_sworn.t
+			left_icon = scope:gen_gr_sworn_story.var:gr_offender
+			custom_tooltip = gen_gr_sworn.tt
+		}
+	}
+}
+
+# Story scope. The keeper strikes the entry out unavenged.
+gen_gr_forgive_effect = {
+	# The graver the wrong, the more it costs to let it go.
+	story_owner = {
+		if = {
+			limit = { prev.var:gr_weight >= 3 }
+			add_prestige = massive_prestige_loss
+			add_character_modifier = { modifier = gen_gr_struck_unavenged_modifier years = 15 }
+		}
+		else_if = {
+			limit = { prev.var:gr_weight >= 2 }
+			add_prestige = major_prestige_loss
+			add_character_modifier = { modifier = gen_gr_struck_unavenged_modifier years = 10 }
+		}
+		else = {
+			add_prestige = medium_prestige_loss
+			add_character_modifier = { modifier = gen_gr_struck_unavenged_modifier years = 5 }
+		}
+		if = {
+			limit = { has_trait = vengeful }
+			add_stress = medium_stress_impact_gain
+		}
+		else_if = {
+			limit = { has_trait = forgiving }
+			add_stress = medium_stress_impact_loss
+		}
+	}
+	if = {
+		limit = { gen_gr_entry_offender_alive_trigger = yes }
+		var:gr_offender = {
+			add_opinion = { target = prev.story_owner modifier = grateful_opinion opinion = 20 }
+		}
+	}
+	gen_gr_settle_effect = { HOW = forgiven }
+}
+
+# Story scope. The oath's years ran out with the entry still open.
+gen_gr_oath_broken_effect = {
+	remove_variable = gr_sworn
+	debug_log = "GEN_GRUDGE year=[GetCurrentDate.GetYear] oath_broken"
+	save_scope_as = gen_gr_broken_story
+	story_owner = {
+		send_interface_toast = {
+			type = event_toast_effect_bad
+			title = gen_gr_oath_broken.t
+			left_icon = scope:gen_gr_broken_story.var:gr_offender
+			add_prestige = medium_prestige_loss
+			add_character_modifier = { modifier = gen_gr_oathbreaker_modifier years = 10 }
+		}
+	}
+}
+
+# ---------------------------------------------------------------- The years
+
+# Story scope, once a year for each open entry (the story's effect_group).
+gen_gr_yearly_effect = {
+	change_variable = { name = gr_age add = 1 }
+	save_scope_as = gen_gr_story
+	if = {
+		# The safety net: on_death normally deals with a dead offender on the day.
+		limit = { NOT = { gen_gr_entry_offender_alive_trigger = yes } }
+		if = {
+			limit = { exists = var:gr_offender }
+			gen_gr_heir_or_grave_effect = { DEAD = var:gr_offender }
+		}
+		else = {
+			gen_gr_settle_effect = { HOW = grave }
+		}
+	}
+	else = {
+		var:gr_offender = { save_scope_as = gen_gr_offender }
+		story_owner = { save_scope_as = gen_gr_keeper }
+		if = {
+			limit = {
+				exists = var:gr_sworn
+				current_year > var:gr_sworn
+				# The term waits while the keeper is acting on the oath: at war with the one named, or with
+				# a knife already sent. Losing that war or failing that plot still breaks it the year after.
+				story_owner = {
+					NOR = {
+						is_at_war_with = scope:gen_gr_offender
+						is_scheming_against = { target = scope:gen_gr_offender type = murder }
+					}
+				}
+			}
+			gen_gr_oath_broken_effect = yes
+		}
+		# Ten years old: the keeper is asked what they mean to do about it.
+		if = {
+			limit = {
+				var:gr_age = gen_gr_old_age_value
+				NOT = { exists = var:gr_sworn }
+			}
+			if = {
+				limit = { story_owner = { is_ai = no } }
+				story_owner = { trigger_event = gen_grudge.0200 }
+			}
+			# The AI swears only to what it has a way of keeping: a war it could fight, or a knife it
+			# could send. In the observed runs it swore blind and broke five oaths in six.
+			else_if = {
+				limit = {
+					story_owner = {
+						OR = {
+							gen_gr_can_war_on_trigger = { TARGET = scope:gen_gr_offender }
+							# The knife is a poor way to keep an oath (3 of 20 plots landed in the 150-year
+							# run), so only a practised plotter swears on it.
+							AND = {
+								intrigue >= 12
+								can_start_scheme = { type = murder target_character = scope:gen_gr_offender }
+							}
+						}
+					}
+				}
+				random = {
+					chance = gen_gr_ai_swear_chance_value
+					debug_log = "GEN_GRUDGE year=[GetCurrentDate.GetYear] sworn"
+					set_variable = { name = gr_sworn value = gen_gr_oath_deadline_value }
+				}
+			}
+		}
+		# A sworn AI keeper who cannot bring the offender to battle (a courtier, another lord's vassal, a
+		# stronger realm) sends the knife instead. A killing by the keeper's house settles the entry in blood.
+		if = {
+			limit = {
+				exists = var:gr_sworn
+				gen_gr_entry_offender_alive_trigger = yes
+				story_owner = {
+					is_ai = yes
+					is_imprisoned = no
+					NOT = { gen_gr_can_war_on_trigger = { TARGET = scope:gen_gr_offender } }
+					NOT = { is_scheming_against = { target = scope:gen_gr_offender type = murder } }
+					can_start_scheme = { type = murder target_character = scope:gen_gr_offender }
+				}
+			}
+			random = {
+				chance = gen_gr_ai_vendetta_chance_value
+				debug_log = "GEN_GRUDGE year=[GetCurrentDate.GetYear] vendetta_scheme"
+				story_owner = {
+					start_scheme = { type = murder target_character = scope:gen_gr_offender }
+				}
+			}
+		}
+		# An AI keeper goes to war over it. Left to its own war planning the AI never picked the casus belli
+		# (0 wars in a 40-year observed run, 7 of 9 oaths broken), so the ledger starts the war itself:
+		# often for a sworn entry, now and then for a grave one. Only between rulers who could fight an
+		# ordinary war: both independent or both under one liege, in range, no truce, the keeper no weaker.
+		if = {
+			limit = {
+				gen_gr_entry_offender_alive_trigger = yes
+				OR = {
+					exists = var:gr_sworn
+					var:gr_weight >= 2
+				}
+				story_owner = {
+					is_ai = yes
+					is_at_war = no
+					is_imprisoned = no
+					gen_gr_can_war_on_trigger = { TARGET = scope:gen_gr_offender }
+				}
+			}
+			random = {
+				chance = {
+					value = gen_gr_ai_war_chance_value
+					if = {
+						limit = { exists = var:gr_sworn }
+						add = gen_gr_ai_war_sworn_chance_value
+					}
+				}
+				story_owner = {
+					start_war = {
+						cb = gen_gr_reckoning_cb
+						target = scope:gen_gr_offender
+					}
+				}
+			}
+		}
+		# An AI keeper lets a light, old wrong go when the one named is far too strong to bring to account,
+		# so the burden stays on the stubborn and the unlucky rather than on every dwarven head alive.
+		if = {
+			limit = {
+				var:gr_age >= gen_gr_old_age_value
+				var:gr_weight <= 1
+				gen_gr_entry_can_forgive_trigger = yes
+				story_owner = {
+					is_ai = yes
+					NOR = {
+						has_trait = vengeful
+						has_trait = stubborn
+					}
+					max_military_strength < scope:gen_gr_offender.gen_gr_half_strength_value
+				}
+			}
+			random = {
+				chance = gen_gr_ai_forgive_chance_value
+				gen_gr_forgive_effect = yes
+			}
+		}
+		# An AI keeper asks for the blood-price now and then. War it weighs by the casus belli.
+		if = {
+			limit = {
+				story_owner = { is_ai = yes }
+				gen_gr_entry_can_demand_trigger = yes
+			}
+			random = {
+				chance = gen_gr_ai_demand_chance_value
+				gen_gr_demand_effect = yes
+			}
+		}
+	}
+	story_owner = { gen_gr_refresh_burden_effect = yes }
+}
+
+# Keeper scope. How heavily the old entries lie on the keeper: none, or one of three steps.
+gen_gr_refresh_burden_effect = {
+	hidden_effect = {
+		if = {
+			limit = { has_character_modifier = gen_gr_burden_1_modifier }
+			remove_character_modifier = gen_gr_burden_1_modifier
+		}
+		if = {
+			limit = { has_character_modifier = gen_gr_burden_2_modifier }
+			remove_character_modifier = gen_gr_burden_2_modifier
+		}
+		if = {
+			limit = { has_character_modifier = gen_gr_burden_3_modifier }
+			remove_character_modifier = gen_gr_burden_3_modifier
+		}
+		if = {
+			limit = {
+				any_owned_story = {
+					count >= 5
+					story_type = story_gen_grudge
+					gen_gr_entry_open_trigger = yes
+					var:gr_age >= gen_gr_old_age_value
+				}
+			}
+			add_character_modifier = gen_gr_burden_3_modifier
+		}
+		else_if = {
+			limit = {
+				any_owned_story = {
+					count >= 3
+					story_type = story_gen_grudge
+					gen_gr_entry_open_trigger = yes
+					var:gr_age >= gen_gr_old_age_value
+				}
+			}
+			add_character_modifier = gen_gr_burden_2_modifier
+		}
+		else_if = {
+			limit = {
+				any_owned_story = {
+					story_type = story_gen_grudge
+					gen_gr_entry_open_trigger = yes
+					var:gr_age >= gen_gr_old_age_value
+				}
+			}
+			add_character_modifier = gen_gr_burden_1_modifier
+		}
+	}
+}
+
+# Keeper scope. Numbers the pages again, 1..N in the order they stood, after a page is cut out or
+# two heads' entries are brought together.
+gen_gr_renumber_effect = {
+	set_variable = { name = gen_gr_entries value = 0 }
+	ordered_owned_story = {
+		limit = {
+			story_type = story_gen_grudge
+			NOT = { exists = var:gr_cut }
+		}
+		order_by = {
+			value = 0
+			subtract = var:gr_seq
+		}
+		max = 200
+		check_range_bounds = no
+		story_owner = {
+			change_variable = { name = gen_gr_entries add = 1 }
+		}
+		set_variable = { name = gr_seq value = story_owner.var:gen_gr_entries }
+	}
+}
+
+# Keeper scope, the new head of $HOUSE$: gathers every entry the house's members hold. A story can
+# only pass to a living character on the day its owner dies, and the new head may not be known yet,
+# so entries can wait a day with another member of the house.
+gen_gr_collect_effect = {
+	save_scope_as = gen_gr_new_keeper
+	$HOUSE$ = {
+		every_house_member = {
+			limit = {
+				NOT = { this = scope:gen_gr_new_keeper }
+				gen_gr_has_book_trigger = yes
+			}
+			# The old holder's burden goes with the book.
+			every_owned_story = {
+				limit = { story_type = story_gen_grudge }
+				make_story_owner = scope:gen_gr_new_keeper
+			}
+			gen_gr_refresh_burden_effect = yes
+		}
+	}
+	if = {
+		limit = { gen_gr_has_book_trigger = yes }
+		gen_gr_renumber_effect = yes
+		gen_gr_refresh_burden_effect = yes
+		# The opinion follows the book.
+		every_owned_story = {
+			limit = {
+				story_type = story_gen_grudge
+				gen_gr_entry_open_trigger = yes
+				gen_gr_entry_offender_alive_trigger = yes
+			}
+			var:gr_offender = { save_scope_as = gen_gr_collect_offender }
+			story_owner = {
+				if = {
+					limit = {
+						NOT = {
+							has_opinion_modifier = {
+								target = scope:gen_gr_collect_offender
+								modifier = gen_gr_in_the_book_opinion
+							}
+						}
+					}
+					add_opinion = {
+						target = scope:gen_gr_collect_offender
+						modifier = gen_gr_in_the_book_opinion
+					}
+				}
+			}
+		}
+		if = {
+			limit = { is_ai = no }
+			trigger_event = { id = gen_grudge.0010 days = 1 }
+		}
+	}
+}
+
+# ---------------------------------------------------------------- The window
+
+# Keeper scope. Removes a variable only if it is there.
+gen_gr_clear_var_effect = {
+	if = {
+		limit = { has_variable = $NAME$ }
+		remove_variable = $NAME$
+	}
+}
+
+# Keeper scope. Copies what the open spread shows onto the keeper, where the window can read it
+# (gui/gen_grudge_book.gui). Run when the window opens and after every click in it.
+gen_gr_gather_effect = {
+	if = {
+		limit = { NOT = { has_variable = gen_gr_page } }
+		set_variable = { name = gen_gr_page value = 0 }
+	}
+	if = {
+		limit = { NOT = { has_variable = gen_gr_entries } }
+		set_variable = { name = gen_gr_entries value = 0 }
+	}
+	if = {
+		limit = { var:gen_gr_page > gen_gr_last_page_value }
+		set_variable = { name = gen_gr_page value = gen_gr_last_page_value }
+	}
+	set_variable = { name = gen_gr_l_index value = gen_gr_left_index_value }
+	set_variable = { name = gen_gr_r_index value = gen_gr_right_index_value }
+	set_variable = { name = gen_gr_l_folio value = gen_gr_left_folio_value }
+	set_variable = { name = gen_gr_r_folio value = gen_gr_right_folio_value }
+	gen_gr_fill_slot_effect = { SLOT = l }
+	gen_gr_fill_slot_effect = { SLOT = r }
+	# The title page's tallies.
+	set_variable = { name = gen_gr_open_n value = 0 }
+	set_variable = { name = gen_gr_struck_n value = 0 }
+	every_owned_story = {
+		limit = { story_type = story_gen_grudge }
+		if = {
+			limit = { gen_gr_entry_open_trigger = yes }
+			story_owner = { change_variable = { name = gen_gr_open_n add = 1 } }
+		}
+		else = {
+			story_owner = { change_variable = { name = gen_gr_struck_n add = 1 } }
+		}
+	}
+}
+
+# Keeper scope. One page ($SLOT$ = l or r): the entry whose page number is gen_gr_$SLOT$_index.
+gen_gr_fill_slot_effect = {
+	gen_gr_clear_var_effect = { NAME = gen_gr_$SLOT$_seq }
+	gen_gr_clear_var_effect = { NAME = gen_gr_$SLOT$_offender }
+	gen_gr_clear_var_effect = { NAME = gen_gr_$SLOT$_first }
+	gen_gr_clear_var_effect = { NAME = gen_gr_$SLOT$_victim }
+	gen_gr_clear_var_effect = { NAME = gen_gr_$SLOT$_kind }
+	gen_gr_clear_var_effect = { NAME = gen_gr_$SLOT$_year }
+	gen_gr_clear_var_effect = { NAME = gen_gr_$SLOT$_age }
+	gen_gr_clear_var_effect = { NAME = gen_gr_$SLOT$_weight }
+	gen_gr_clear_var_effect = { NAME = gen_gr_$SLOT$_settled }
+	gen_gr_clear_var_effect = { NAME = gen_gr_$SLOT$_settled_year }
+	gen_gr_clear_var_effect = { NAME = gen_gr_$SLOT$_sworn }
+	gen_gr_clear_var_effect = { NAME = gen_gr_$SLOT$_confirm }
+	gen_gr_clear_var_effect = { NAME = gen_gr_$SLOT$_price }
+	gen_gr_clear_var_effect = { NAME = gen_gr_$SLOT$_odds }
+	random_owned_story = {
+		limit = {
+			story_type = story_gen_grudge
+			var:gr_seq = story_owner.var:gen_gr_$SLOT$_index
+		}
+		save_scope_as = gen_gr_fill_story
+		story_owner = {
+			set_variable = { name = gen_gr_$SLOT$_seq value = scope:gen_gr_fill_story.var:gr_seq }
+			set_variable = { name = gen_gr_$SLOT$_kind value = scope:gen_gr_fill_story.var:gr_kind }
+			set_variable = { name = gen_gr_$SLOT$_year value = scope:gen_gr_fill_story.var:gr_year }
+			set_variable = { name = gen_gr_$SLOT$_age value = scope:gen_gr_fill_story.var:gr_age }
+			set_variable = { name = gen_gr_$SLOT$_weight value = scope:gen_gr_fill_story.var:gr_weight }
+			if = {
+				limit = { exists = scope:gen_gr_fill_story.var:gr_offender }
+				set_variable = { name = gen_gr_$SLOT$_offender value = scope:gen_gr_fill_story.var:gr_offender }
+			}
+			if = {
+				limit = { exists = scope:gen_gr_fill_story.var:gr_first_offender }
+				set_variable = { name = gen_gr_$SLOT$_first value = scope:gen_gr_fill_story.var:gr_first_offender }
+			}
+			if = {
+				limit = { exists = scope:gen_gr_fill_story.var:gr_victim }
+				set_variable = { name = gen_gr_$SLOT$_victim value = scope:gen_gr_fill_story.var:gr_victim }
+			}
+			if = {
+				limit = { exists = scope:gen_gr_fill_story.var:gr_settled }
+				set_variable = { name = gen_gr_$SLOT$_settled value = scope:gen_gr_fill_story.var:gr_settled }
+				set_variable = { name = gen_gr_$SLOT$_settled_year value = scope:gen_gr_fill_story.var:gr_settled_year }
+			}
+			if = {
+				limit = { exists = scope:gen_gr_fill_story.var:gr_sworn }
+				set_variable = { name = gen_gr_$SLOT$_sworn value = scope:gen_gr_fill_story.var:gr_sworn }
+			}
+			# What the Blood-Price button tells the keeper: the price, and how the one named is likely to
+			# answer (GEN_GR_L_DEMAND_TT / GEN_GR_R_DEMAND_TT).
+			if = {
+				limit = {
+					scope:gen_gr_fill_story = {
+						gen_gr_entry_open_trigger = yes
+						gen_gr_entry_offender_alive_trigger = yes
+					}
+				}
+				set_variable = { name = gen_gr_$SLOT$_price value = scope:gen_gr_fill_story.gen_gr_price_value }
+				set_variable = { name = gen_gr_$SLOT$_odds value = scope:gen_gr_fill_story.gen_gr_pay_odds_value }
+			}
+		}
+	}
+}
+
+# Keeper scope. Runs $EFFECT$ on the entry shown on page $SLOT$, then reads the spread again.
+gen_gr_slot_act_effect = {
+	if = {
+		limit = { has_variable = gen_gr_$SLOT$_seq }
+		random_owned_story = {
+			limit = {
+				story_type = story_gen_grudge
+				var:gr_seq = story_owner.var:gen_gr_$SLOT$_seq
+			}
+			$EFFECT$ = yes
+		}
+	}
+	gen_gr_gather_effect = yes
+}
+
+# Keeper scope. Opens the book window at its last written spread. A script effect cannot reach the
+# GUI, so "open" is a variable the window's visibility asks about (gen_gr_book_window).
+gen_gr_open_book_effect = {
+	set_variable = { name = gen_gr_book_open value = yes }
+	if = {
+		limit = { has_variable = gen_gr_entries }
+		set_variable = { name = gen_gr_page value = gen_gr_last_page_value }
+	}
+	gen_gr_gather_effect = yes
+}
+
+# ---------------------------------------------------------------- Dealings with the named
+
+# Keeper scope. The keeper is allied to $ALLY$, whom an open entry names: a house that keeps a book does
+# not stand beside the named. A player chooses (gen_grudge.0300); the AI keeps the ally and bears the shame.
+gen_gr_ally_named_effect = {
+	$ALLY$ = { save_scope_as = gen_gr_named_ally }
+	debug_log = "GEN_GRUDGE year=[GetCurrentDate.GetYear] ally_named"
+	if = {
+		limit = { is_ai = no }
+		trigger_event = { id = gen_grudge.0300 days = 1 }
+	}
+	else_if = {
+		limit = { NOT = { has_character_modifier = gen_gr_stands_with_named_modifier } }
+		add_character_modifier = { modifier = gen_gr_stands_with_named_modifier years = 10 }
+	}
+}

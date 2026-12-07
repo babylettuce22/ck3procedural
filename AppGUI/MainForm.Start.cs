@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Ck3MapGen.Core;
 
 namespace Ck3MapGen.AppGUI;
@@ -339,15 +340,34 @@ public sealed partial class MainForm
 
         string from = RunLog.RecordedVersion(modDir) ?? "an unknown version";
         string to = RunLog.ToolVersion().Split('+')[0];
-        var answer = MessageBox.Show(this,
-            $"Update \"{Path.GetFileName(modDir)}\" (written by {from}) to this version ({to})?\n\n"
-            + "This copies in this version's fixes and hand-written content: events, decisions, mechanics and interface. "
-            + "The map, realms, people, cultures, faiths and history stay exactly as they are, so features that are generated "
-            + "per world won't appear. Those need a fresh generation.\n\n"
-            + "Every file it replaces is backed up first. Best used before starting a new campaign; a save in progress "
-            + "keeps most of its own state.",
-            "Update an old world", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
-        if (answer != DialogResult.OK) return;
+        // Whether the record is enough to generate the world again; if not, why not goes in the dialog.
+        string? cannotRegenerate = null;
+        try { Core.Regeneration.Read(modDir); }
+        catch (Exception ex) { cannotRegenerate = ex.Message; }
+
+        var files = new TaskDialogButton("Update its files");
+        var regenerate = new TaskDialogButton("Regenerate it") { Enabled = cannotRegenerate is null };
+        var page = new TaskDialogPage
+        {
+            Caption = "Update an old world",
+            Heading = $"Update \"{Path.GetFileName(modDir)}\" (written by {from}) to this version ({to})?",
+            Text = "Update its files copies in this version's fixes and hand-written content: events, decisions, mechanics "
+                 + "and interface. The map, realms, people, cultures, faiths and history stay exactly as they are, so "
+                 + "features that are generated per world won't appear. Every file it replaces is backed up first.\n\n"
+                 + "Regenerate it writes the whole world again from its own record (same heightmap, seed and settings), "
+                 + "so it gains everything this version generates. Edits saved in the world editor and files you changed "
+                 + "by hand are carried across, and the world as it is now is backed up first. It takes as long as "
+                 + "generating it did. If this version would no longer make the same map, it stops and asks.\n\n"
+                 + (cannotRegenerate is null
+                     ? "Either is best done before starting a new campaign; a save in progress keeps most of its own state."
+                     : "This world can't be regenerated from here: " + cannotRegenerate),
+            Icon = TaskDialogIcon.Information,
+            Buttons = { files, regenerate, TaskDialogButton.Cancel },
+            DefaultButton = files,
+        };
+        var answer = TaskDialog.ShowDialog(this, page);
+        if (answer == regenerate) { await RegenerateOldWorldAsync(modDir); return; }
+        if (answer != files) return;
 
         string gameDir = _options.GameDir;
         try
@@ -368,6 +388,99 @@ public sealed partial class MainForm
         catch (Exception ex)
         {
             MessageBox.Show(this, ex.Message, "Could not update the world", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally { UseWaitCursor = false; _busy = false; }
+    }
+
+    /// <summary>
+    /// The other answer to "Update an old world…": the world written again from its own record by
+    /// this build (<see cref="Core.Regeneration"/>). It runs as this program's own command line in
+    /// a second process, so it is exactly the write the record describes and nothing the window
+    /// has loaded leaks into it; its output is kept beside the backups.
+    /// </summary>
+    private async Task RegenerateOldWorldAsync(string modDir)
+    {
+        if (Environment.ProcessPath is not { } exe) return;
+        string name = Path.GetFileName(modDir.TrimEnd('\\', '/'));
+        string gameDir = _options.GameDir;
+
+        async Task<(int Code, List<string> Lines)> Run(bool force)
+        {
+            var info = new ProcessStartInfo(exe)
+            {
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true,
+            };
+            info.ArgumentList.Add("--regenerate-world");
+            info.ArgumentList.Add(modDir);
+            if (force) info.ArgumentList.Add("--force");
+            if (Core.GameLocator.IsGameDir(gameDir)) { info.ArgumentList.Add("--game"); info.ArgumentList.Add(gameDir); }
+
+            var lines = new List<string>();
+            void Take(string? line)
+            {
+                if (string.IsNullOrWhiteSpace(line)) return;
+                lock (lines) lines.Add(line);
+                if (IsHandleCreated) BeginInvoke(() => _status.Text = $"Regenerating {name}: {line.Trim()}");
+            }
+
+            using var process = new Process { StartInfo = info };
+            process.OutputDataReceived += (_, e) => Take(e.Data);
+            process.ErrorDataReceived += (_, e) => Take(e.Data);
+            process.Start();
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            await process.WaitForExitAsync();
+            process.WaitForExit();
+            return (process.ExitCode, lines);
+        }
+
+        try
+        {
+            _busy = true;
+            UseWaitCursor = true;
+            var (code, lines) = await Run(force: false);
+
+            if (code == Core.Regeneration.DifferentWorld)
+            {
+                UseWaitCursor = false;
+                string why = lines.LastOrDefault(l => l.StartsWith("Same-world check", StringComparison.Ordinal)) ?? "";
+                var go = MessageBox.Show(this,
+                    $"This version no longer makes the same map from \"{name}\"'s record, so nothing was changed.\n\n{why}\n\n"
+                    + "Regenerating anyway gives a different world in the same folder: saved edits are carried only where "
+                    + "the thing they name still exists, and a campaign saved on the old world won't fit it. The world as "
+                    + "it is now is backed up first.\n\nRegenerate anyway?",
+                    "Not the same world", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (go != DialogResult.Yes) { _status.Text = $"{name} was left as it was"; return; }
+                UseWaitCursor = true;
+                (code, lines) = await Run(force: true);
+            }
+            UseWaitCursor = false;
+
+            string log = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ck3MapGen",
+                "WorldBackups", name, "last-regenerate.log");
+            try { Directory.CreateDirectory(Path.GetDirectoryName(log)!); File.WriteAllLines(log, lines); }
+            catch (IOException) { }
+
+            if (code != 0)
+            {
+                string last = string.Join("\n", lines.TakeLast(6));
+                _status.Text = $"{name} could not be regenerated";
+                MessageBox.Show(this, $"Regenerating \"{name}\" did not finish (exit code {code}).\n\n{last}\n\nThe full output is in:\n{log}",
+                    "Could not regenerate the world", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            // The lines that say what became of the user's own work, and whether it is the same world.
+            string[] tell = ["edits:", "not carried:", "hand edits:", "The same world", "Not entirely the same world", "is backed up to"];
+            var summary = lines.Select(l => l.Trim()).Where(l => tell.Any(t => l.Contains(t, StringComparison.Ordinal))).ToList();
+            _status.Text = $"{name} regenerated with this version";
+            MessageBox.Show(this, $"\"{name}\" is regenerated with this version.\n\n{string.Join("\n\n", summary)}",
+                "World regenerated", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "Could not regenerate the world", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally { UseWaitCursor = false; _busy = false; }
     }

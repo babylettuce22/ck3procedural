@@ -357,6 +357,8 @@ public static partial class ContentWriter
         if (!Directory.Exists(modDir))
             throw new DirectoryNotFoundException($"The mod folder '{modDir}' is no longer there. Write the mod again.");
 
+        using var tracked = Core.ModManifest.Track(modDir);
+
         if (written.World is not { } world || written.Realms is not { } current || written.Flatmap is not { } flatmap)
             throw new InvalidOperationException(
                 "This world was written without the history it would need to be re-emitted. Write the mod again.");
@@ -398,7 +400,8 @@ public static partial class ContentWriter
         {
             WriteLandedTitles(modDir, empires, faiths, wilderness, HegemonSeat(empires, realms));
             var built = BuildProvinceHistory(cfg, empires, world.ProvinceTerrain, development, cultures, faiths,
-                governments, wilderness, worldCenters, world.SilkRoad, cfg.Seed, result.Azgaar);
+                governments, wilderness, worldCenters, world.SilkRoad, cfg.Seed, result.Azgaar,
+                tradeGoods: written.TradeGoods, waterside: written.Waterside);
             eraHoldings = BuildEraHoldings(cfg, empires, wilderness, eraGovernments, built.Holdings, realms,
                 world.Cultures, world.Faiths, wilds);
             EmitProvinceHistory(modDir, built.Rows, built.Holdings, eraHoldings);

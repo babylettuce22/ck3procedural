@@ -1,0 +1,28 @@
+﻿# Open the Book of Wrongs: shows the house head their house's ledger (gui/gen_grudge_book.gui).
+# Map: common/scripted_triggers/00_gen_grudge_triggers.txt.
+
+gen_gr_open_book_decision = {
+	picture = {
+		reference = "gfx/interface/illustrations/decisions/decision_dynasty_house.dds"
+	}
+
+	desc = gen_gr_open_book_decision_desc
+	selection_tooltip = gen_gr_open_book_decision_tooltip
+	confirm_text = gen_gr_open_book_decision_confirm
+
+	is_shown = {
+		gen_gr_can_open_book_trigger = yes
+	}
+
+	effect = {
+		custom_tooltip = gen_gr_open_book_decision_effect.tt
+		# Through a hidden event, not directly: the game builds this effect's tooltip constantly, a tooltip
+		# sets no variables, and the gathering effect reads ones it has just set (thousands of errors a run).
+		hidden_effect = { trigger_event = gen_grudge.0900 }
+	}
+
+	# The window is for players; the AI works from the entries themselves.
+	ai_check_interval = 0
+	ai_potential = { always = no }
+	ai_will_do = { base = 0 }
+}

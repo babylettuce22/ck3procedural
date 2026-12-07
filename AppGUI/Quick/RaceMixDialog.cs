@@ -15,16 +15,10 @@ namespace Ck3MapGen.AppGUI;
 /// share of the whole land its weight comes to, and the bar across the top shows them all, both
 /// updating as a slider moves; the thumbs stay where they were put.
 ///
-/// Wears the app's drawn caption (<see cref="ChromeForm"/>), like every other window of the tool,
-/// and the launcher's controls, since it opens over a launcher page.
+/// The frame, intro and footer are <see cref="QuickDialog"/>'s, shared with the governments dialog.
 /// </summary>
-internal sealed class RaceMixDialog : ChromeForm
+internal sealed class RaceMixDialog : QuickDialog
 {
-    /// <summary>The content column's width, in 96-dpi pixels.</summary>
-    private const int Inner = 580;
-
-    private const int Gutter = 22;
-
     /// <summary>
     /// One colour per people, for the bar and the slider fills. Literals on purpose: they are
     /// swatches, like a map's, and mid-toned so they read on both palettes.
@@ -46,40 +40,22 @@ internal sealed class RaceMixDialog : ChromeForm
     private readonly QuickRaceMix _mix;
     private readonly QuickFantasy _level;
 
-    private readonly Canvas _body = new();
-    private readonly Label _intro = MakeLabel(
-        "How much of the land each people holds. Humans take their share first, and the other races divide the rest by weight. "
-        + "Where each one settles is still decided by the ground it favours.",
-        Small, Theme.TextDim, wrap: true);
     private readonly MixBar _bar = new();
     private readonly Line _humans;
     private readonly Label _restCaption = MakeLabel("", Small, Theme.TextDim);
     private readonly List<(QuickRaceMix.Row Race, Line Line)> _races = [];
     private readonly Label _note = MakeLabel("", Small, Theme.TextDim, wrap: true);
-    private readonly TextLink _reset = new() { Name = "raceMixReset", LinkFont = Small };
-    private readonly PillButton _cancel = new() { Name = "raceMixCancel", Text = "Cancel", Kind = PillKind.Secondary, MinWidth = 96 };
-    private readonly PillButton _done = new() { Name = "raceMixDone", Text = "Done", Kind = PillKind.Primary, MinWidth = 96 };
 
     /// <summary>The mix as the dialog left it. Read it after Done.</summary>
     public QuickRaceMix Mix => _mix;
 
     public RaceMixDialog(QuickRaceMix mix, QuickFantasy level)
+        : base("Race mix", "raceMix",
+            "How much of the land each people holds. Humans take their share first, and the other races divide the rest by weight. "
+            + "Where each one settles is still decided by the ground it favours.")
     {
         _mix = mix.Clone();
         _level = level;
-
-        Text = "Race mix";
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        StartPosition = FormStartPosition.CenterParent;
-        MinimizeBox = false;
-        MaximizeBox = false;
-        ShowInTaskbar = false;
-        BackColor = Theme.Background;
-        ForeColor = Theme.Text;
-        Font = Theme.Ui;
-        AcceptButton = _done;
-        CancelButton = _cancel;
-        _cancel.DialogResult = DialogResult.Cancel;
 
         _humans = new Line("Humans", "of all the land", HumanColour,
             MapConfig.MinRaceMixHumanShare, MapConfig.MaxRaceMixHumanShare, _mix.HumanPercent(level), "raceMixHumans");
@@ -93,73 +69,31 @@ internal sealed class RaceMixDialog : ChromeForm
             _races.Add((race, line));
         }
 
-        _reset.Text = $"Reset to {(level == QuickFantasy.Low ? "low" : "high")} fantasy's mix";
-        _reset.Click += (_, _) => Reset();
-        _done.Click += (_, _) =>
-        {
-            // The level's own share, dragged back to, is the level's share: kept as "follow" so a
-            // change of level later moves it along like an untouched mix.
-            if (_mix.HumanShare == QuickRaceMix.DefaultHumanShare(_level)) _mix.HumanShare = 0;
-            DialogResult = DialogResult.OK;
-            Close();
-        };
+        ResetLink.Text = $"Reset to {(level == QuickFantasy.Low ? "low" : "high")} fantasy's mix";
 
-        _body.Controls.AddRange([_intro, _bar, _restCaption, _note, _reset, _cancel, _done]);
-        _humans.AddTo(_body);
-        foreach (var (_, line) in _races) line.AddTo(_body);
-        _body.Layout += (_, _) =>
-        {
-            // The load-time measure of the wrapped labels comes out too tall, so the window follows
-            // what the content really came to (see InspirationDialog, which found it). After this
-            // layout, not inside it: WinForms drops a resize asked for from within one.
-            int height = Arrange(_body.ClientSize.Width);
-            if (IsHandleCreated && height != _body.ClientSize.Height) BeginInvoke(Refit);
-        };
-        _body.Paint += (_, e) => PaintDots(e.Graphics);
-
-        Controls.Add(_body);
-
-        // Added last so they dock first: the caption row on top, a hairline under it. No icon — a
-        // dialog of the main window, which already shows it.
-        ShowIcon = false;
-        Controls.Add(new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Theme.Border });
-        Controls.Add(CaptionBar = new TitleBar(this));
+        Sheet.Controls.AddRange([_bar, _restCaption, _note]);
+        _humans.AddTo(Sheet);
+        foreach (var (_, line) in _races) line.AddTo(Sheet);
 
         Describe();
     }
 
-    private int S(int logical) => LaunchUi.S(this, logical);
-
-    /// <summary>Sized once the window knows its DPI: the column, and as tall as the rows come to.</summary>
-    protected override void OnLoad(EventArgs e)
-    {
-        base.OnLoad(e);
-        Refit();
-    }
-
-    /// <summary>
-    /// By how far the content and the body differ, not by adding up the rows above it: the drawn
-    /// frame hands the system caption's height to the client area on top of the caption row, so
-    /// "content + caption row" came out a system caption too tall.
-    /// </summary>
-    private void Refit()
-    {
-        if (IsDisposed) return;
-        int width = S(Inner) + 2 * S(Gutter);
-        int delta = Arrange(width) - _body.ClientSize.Height;
-        if (delta != 0 || ClientSize.Width != width) ClientSize = new Size(width, ClientSize.Height + delta);
-    }
-
-    protected override void OnShown(EventArgs e)
-    {
-        base.OnShown(e);
-        Theme.ApplyTitleBar(this);
-        _humans.Slider.Focus();
-    }
+    protected override Control? FirstFocus => _humans.Slider;
 
     // ------------------------------------------------------------------ state
 
-    private void Reset()
+    /// <summary>
+    /// The level's own share, dragged back to, is the level's share: kept as "follow" so a change
+    /// of level later moves it along like an untouched mix.
+    /// </summary>
+    protected override void BeforeDone()
+    {
+        if (_mix.HumanShare == QuickRaceMix.DefaultHumanShare(_level)) _mix.HumanShare = 0;
+    }
+
+    protected override bool CanFinish() => !_mix.NoOtherRaces;
+
+    protected override void ResetContent()
     {
         _mix.HumanShare = 0;
         foreach (var (race, line) in _races)
@@ -190,27 +124,20 @@ internal sealed class RaceMixDialog : ChromeForm
         _bar.Segments = segments;
 
         bool empty = _mix.NoOtherRaces;
-        _done.Enabled = !empty;
+        DonePill.Enabled = !empty;
         _note.ForeColor = empty ? Theme.Danger : Theme.TextDim;
         _note.Text = empty
             ? "With every other race at 0 this is a world of humans only. Choose None under Fantasy for that instead."
             : "Races settle whole peoples, so these are targets rather than exact figures. A small share often "
               + "turns up as a minority living among another people instead of a realm of its own.";
 
-        _body.PerformLayout();
-        _body.Invalidate();
+        Relayout();
     }
 
     // ------------------------------------------------------------------ layout
 
-    /// <summary>Places everything for a client width and returns the height it came to.</summary>
-    private int Arrange(int width)
+    protected override int ArrangeContent(int x, int y, int w)
     {
-        int x = S(Gutter);
-        int w = width - 2 * x;
-        int y = S(16);
-
-        y += StepPanel.Place(_intro, x, y, w) + S(14);
         _bar.Bounds = new Rectangle(x, y, w, S(18));
         y += _bar.Height + S(18);
 
@@ -220,15 +147,10 @@ internal sealed class RaceMixDialog : ChromeForm
         foreach (var (_, line) in _races) y = line.Arrange(this, x, y, w, S(30), Body);
 
         y += S(12);
-        y += StepPanel.Place(_note, x, y, w) + S(16);
-
-        _done.Location = new Point(x + w - _done.Width, y);
-        _cancel.Location = new Point(_done.Left - S(8) - _cancel.Width, y);
-        _reset.Location = new Point(x - S(2), y + (_done.Height - _reset.Height) / 2);
-        return y + _done.Height + S(16);
+        return y + StepPanel.Place(_note, x, y, w) + S(16);
     }
 
-    private void PaintDots(Graphics g)
+    protected override void PaintContent(Graphics g)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         foreach (var line in _races.Select(r => r.Line).Prepend(_humans))
@@ -285,18 +207,6 @@ internal sealed class RaceMixDialog : ChromeForm
             Value.AutoSize = false;
             Value.Bounds = new Rectangle(x + w - valueW, mid - Value.PreferredHeight / 2, valueW, Value.PreferredHeight);
             return y + height;
-        }
-    }
-
-    /// <summary>A panel that paints without flicker, for the dots under the rows.</summary>
-    private sealed class Canvas : Panel
-    {
-        public Canvas()
-        {
-            Dock = DockStyle.Fill;
-            BackColor = Theme.Background;
-            DoubleBuffered = true;
-            ResizeRedraw = true;
         }
     }
 

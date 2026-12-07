@@ -17,6 +17,29 @@ public static class Program
         if (args.Length > 0 && !args.Contains("--gui") && !args.Contains("--edit-world"))
             CrashLog.AttachParentConsole();
 
+        // --regenerate-world <mod> [--force]: write a world again from its own record. It becomes the
+        // ordinary flags that record describes, in place, so anything given after it still applies
+        // and the run below is the same run any other write is. See Core.Regeneration.
+        bool regenerate = false, force = false;
+        string? recordedModName = null;
+        if (Array.IndexOf(args, "--regenerate-world") is >= 0 and var regenerateAt && regenerateAt + 1 < args.Length)
+        {
+            try
+            {
+                string dir = args[regenerateAt + 1];
+                var recorded = Regeneration.Read(dir);
+                args = [.. args[..regenerateAt], .. Regeneration.Arguments(dir, recorded), .. args[(regenerateAt + 2)..]];
+                recordedModName = recorded.ModName;
+                regenerate = true;
+                Console.WriteLine($"Regenerating {dir} (written by {recorded.Version ?? "an unknown version"}) with {RunLog.ToolVersion().Split('+')[0]}");
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException)
+            {
+                Console.Error.WriteLine(ex.Message);
+                return 1;
+            }
+        }
+
         var options = new GenerationOptions();
         var cfg = options.Config;
 
@@ -232,6 +255,11 @@ public static class Program
 
                 case "--static-only":
                     staticOnly = true;
+                    break;
+
+                // With --regenerate-world: write even when this build makes a different world.
+                case "--force":
+                    force = true;
                     break;
 
                 case "--gui-only": 
@@ -932,6 +960,7 @@ public static class Program
             modDir ??= GenerationOptions.DefaultModDir;
 
             Console.WriteLine($"Running in static-only mode. Destination: {modDir}");
+            using var tracked = Core.ModManifest.Track(modDir);
 
             var sets = Ck3MapGen.Emit.StaticFileWriter.SetsFor(cfg);
             if (cfg.EnableWilderness)
@@ -977,6 +1006,7 @@ public static class Program
                 return 1;
             }
 
+            using var tracked = Core.ModManifest.Track(modDir);
             Console.WriteLine($"Running in GUI-only mode.");
             Console.WriteLine($"  Game folder: {options.GameDir}");
             Console.WriteLine($"  Mod folder:  {modDir}");
@@ -1055,6 +1085,9 @@ public static class Program
             return 1;
         }
 
+        // --mod named the mod after its folder; a regenerated world keeps the name it was given.
+        if (recordedModName is not null) options.ModName = recordedModName;
+
         Console.WriteLine($"Game folder: {options.GameDir}");
 
         Core.Stage.Begin();
@@ -1082,8 +1115,42 @@ public static class Program
 
             if (modDir is not null)
             {
+                // A regenerate is meant to give the same world back. Checked here, with the new
+                // world built and the old one still on disk untouched, because past this point the
+                // folder is cleared.
+                WorldIdentity? before = null;
+                if (regenerate)
+                {
+                    before = WorldIdentity.Read(modDir);
+                    if (before is null)
+                        Console.WriteLine("Same-world check skipped: the mod on disk could not be read as a generated world.");
+                    else
+                    {
+                        var (same, total) = before.Shares(result.Titles);
+                        Console.WriteLine($"Same-world check: {same:N0} of the {total:N0} counties this build generates are in the mod now, province for province.");
+                        if (same < total * Regeneration.SameWorldShare && !force)
+                        {
+                            Console.Error.WriteLine(
+                                "Nothing was written. This build makes a different world from this record: its draws have moved "
+                                + "since the mod was written, or the mod was made with an input the record does not hold (a climate "
+                                + "paint, a heightmap fitting flag). Writing it would replace the world, break saves made on it, and "
+                                + "leave most saved edits with nothing to land on. Pass --force to write it anyway.");
+                            return Regeneration.DifferentWorld;
+                        }
+                    }
+
+                    // The ground is the same, but names and people are only decided in the write.
+                    // Everything except gfx is small, so the old world is kept whatever comes out.
+                    Console.WriteLine($"The world as it was (all but gfx) is backed up to {Regeneration.Backup(modDir)}");
+                }
+
                 var written = Generator.WriteMod(result, options, modDir);
+                ReplayEdits(result, written, modDir, options);
                 if (historyYears.Count > 0) AcceptHistory(result, written, modDir, options.GameDir, historyYears, historyRules, historyNomads);
+
+                // Last: records what was written, and puts back files changed by hand before it.
+                ModManifest.FinishWrite(modDir);
+                if (before is not null && WorldIdentity.Read(modDir) is { } after) Console.WriteLine(before.Against(after));
             }
             if (debugImages ?? modDir is null)
                 Core.Stage.Time("debug images", () => Generator.WriteDebugImages(result, outDir, scale));
@@ -1100,6 +1167,37 @@ public static class Program
 
         if (modDir is not null) Core.RunLog.Write(modDir, options, "completed");
         return 0;
+    }
+
+    /// <summary>
+    /// Lays the edits kept beside the mod (<see cref="AppGUI.EditOverlay"/>, which the write's
+    /// clear leaves in place) over the world just written, the way the window's Write mod does.
+    /// Without it a mod regenerated from the command line kept the file and lost the edits.
+    ///
+    /// The file itself is left as it was. Replaying it is repeatable, and an edit that found
+    /// nothing to land on under these settings may land again under the next.
+    /// </summary>
+    private static void ReplayEdits(GenerationResult result, Emit.WrittenContent written, string modDir,
+        GenerationOptions options)
+    {
+        if (AppGUI.EditOverlay.Load(Path.Combine(modDir, AppGUI.EditOverlay.FileName)) is not { Count: > 0 } overlay) return;
+
+        if (overlay.Heightmap is not null && overlay.Heightmap != options.Heightmap?.Detail)
+        {
+            Console.WriteLine($"  edits: {overlay.Count} saved beside the mod belong to another heightmap ({overlay.Heightmap}) and were left alone");
+            return;
+        }
+
+        var edits = new AppGUI.WorldEdits();
+        edits.Attach(result, written, modDir);
+        var (applied, missed) = edits.Import(overlay);
+        if (applied > 0) Emit.WorldOverwrite.Apply(modDir, result, written, edits.Pending, options.GameDir);
+
+        string dropped = missed > 0 ? $"; {missed} had nothing to land on in this world" : "";
+        Console.WriteLine(applied > 0
+            ? $"  edits: {applied} carried over from {AppGUI.EditOverlay.FileName} and written into the mod{dropped}"
+            : $"  edits: none carried over{dropped}");
+        foreach (string line in edits.UnmatchedReport()) Console.WriteLine(line);
     }
 
     /// <summary>

@@ -19,6 +19,7 @@
 # The oath. On the maker; KIND is one of the flags above. The decision has already paid for it.
 # The story's on_setup copies these from the maker (the vanilla commission_epic pattern).
 gen_gw_begin_effect = {
+	debug_log = "GEN_GW year=[GetCurrentDate.GetYear] begun"
 	add_character_flag = gen_gw_has_sworn
 	set_variable = {
 		name = gw_setup_kind
@@ -164,6 +165,7 @@ gen_gw_progress_effect = {
 
 # The work grows: the kind's boon at TIER, replacing any earlier tier. On the owner.
 gen_gw_milestone_effect = {
+	debug_log = "GEN_GW year=[GetCurrentDate.GetYear] milestone $TIER$"
 	save_scope_as = gw_boon_holder
 	scope:gw_story = {
 		set_variable = {
@@ -231,6 +233,7 @@ gen_gw_set_pupil_effect = {
 
 # The work is finished. On the owner (the maker). Makes the named artifact, ends the story.
 gen_gw_complete_effect = {
+	debug_log = "GEN_GW year=[GetCurrentDate.GetYear] completed"
 	gen_gw_save_story_effect = yes
 	gen_gw_prepare_artifact_effect = { HOLDER = root }
 	gen_gw_create_work_artifact_effect = { UNFINISHED = no }
@@ -241,6 +244,7 @@ gen_gw_complete_effect = {
 # Sealed away unfinished: a lesser named artifact for HOLDER, and the story ends. Scope:gw_story must
 # be saved (the succession events save it on their dispatcher).
 gen_gw_seal_unfinished_effect = {
+	debug_log = "GEN_GW year=[GetCurrentDate.GetYear] sealed_unfinished"
 	# create_artifact gives to the character it runs on, so it runs on the holder.
 	$HOLDER$ = {
 		save_scope_value_as = { name = gw_unfinished_rarity value = yes }
@@ -253,6 +257,7 @@ gen_gw_seal_unfinished_effect = {
 # The work passes to TO after its maker's death (the succession chain, 0600s). Scope:gw_story must be
 # saved. The new maker pays for the materials; a pupil with no treasury does not.
 gen_gw_pass_work_effect = {
+	debug_log = "GEN_GW year=[GetCurrentDate.GetYear] pass_work"
 	$TO$ = {
 		if = {
 			limit = { is_landed = yes }
@@ -265,6 +270,7 @@ gen_gw_pass_work_effect = {
 # A living maker, grown weary, hands the work on (0520). No cost: the materials are the maker's own.
 # The old maker lays down the oath and stays on as Elder of the Work, keeping the boons they earned.
 gen_gw_hand_on_effect = {
+	debug_log = "GEN_GW year=[GetCurrentDate.GetYear] handed_on"
 	scope:gw_story.story_owner = {
 		remove_character_modifier = gen_gw_sworn_modifier
 		add_character_modifier = gen_gw_elder_modifier
@@ -275,6 +281,7 @@ gen_gw_hand_on_effect = {
 # The hand-off itself, shared by both. The number of hands has no bearing on the work's quality (the
 # user's ruling); each maker earns the kind's boons over again as the work grows under their hand.
 gen_gw_transfer_effect = {
+	debug_log = "GEN_GW year=[GetCurrentDate.GetYear] transferred"
 	scope:gw_story = {
 		make_story_owner = $TO$
 		change_variable = {

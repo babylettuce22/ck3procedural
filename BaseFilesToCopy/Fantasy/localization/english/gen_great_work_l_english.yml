@@ -1,12 +1,13 @@
 ﻿l_english:
  # ============ The Long Labour (tradition) ============
  tradition_gen_long_labour_name: "The Long Labour"
- tradition_gen_long_labour_desc: "This people counts a life in centuries and spends it accordingly. Their kings have been known to give the whole of theirs to a single work, and to finish it only in old age, as they grow weary of the world."
- culture_parameter_gen_great_work: "Kings and emperors may #V Swear a Great Work#!: one masterwork, laboured on for the rest of a long life"
+ tradition_gen_long_labour_desc: "This people counts a life in centuries and spends it accordingly. Their lords have been known to give the whole of theirs to a single work, and to finish it only in old age, as they grow weary of the world."
+ culture_parameter_gen_great_work: "Landed rulers may #V Swear a Great Work#!: one masterwork, laboured on for the rest of a long life. Below the rank of king, a house may have only one in the making at a time"
+ gen_gw_house_bench_free.tt: "No one else of your [house|E] is at work on a Great Work (kings and emperors are not bound by this)"
 
  # ============ Swear a Great Work (decision) ============
  gen_gw_swear_decision: "Swear a Great Work"
- gen_gw_swear_decision_desc: "Some of our kings have given everything that was left of their lives to a single work — a jewel, a chronicle, a harp — and the world still speaks of them. The oath is sworn once, and it is not taken back."
+ gen_gw_swear_decision_desc: "Some of our lords have given everything that was left of their lives to a single work — a jewel, a chronicle, a harp — and the world still speaks of them. The oath is sworn once, and it is not taken back."
  gen_gw_swear_decision_tooltip: "Give the rest of your life to a single masterwork"
  gen_gw_swear_decision_confirm: "I swear it"
  gen_gw_swear_decision_effect.tt: "Choose the work you will give your life to"

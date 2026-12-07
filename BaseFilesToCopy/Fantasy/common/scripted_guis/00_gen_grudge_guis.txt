@@ -1,0 +1,172 @@
+﻿# The Book of Wrongs: everything its window (gui/gen_grudge_book.gui) asks the script layer.
+# Questions are asked with IsShown / IsValid; the entry on each page is copied onto the viewer by
+# gen_gr_gather_effect as gen_gr_l_* (left page) and gen_gr_r_* (right page). The two pages need the
+# same things, so every entry below exists twice.
+
+# Open state. One entry owns both directions, so the close button and the visibility cannot disagree.
+gen_gr_book_window = {
+	scope = character
+	is_shown = { has_variable = gen_gr_book_open }
+	effect = { remove_variable = gen_gr_book_open }
+}
+
+# Read the spread again (on opening, and once a second while open).
+gen_gr_book_gather = {
+	scope = character
+	effect = {
+		if = {
+			limit = { has_variable = gen_gr_book_open }
+			gen_gr_gather_effect = yes
+		}
+	}
+}
+
+# ---------------------------------------------------------------- turning pages
+gen_gr_page_next = {
+	scope = character
+	is_shown = {
+		has_variable = gen_gr_page
+		has_variable = gen_gr_entries
+		var:gen_gr_page < gen_gr_last_page_value
+	}
+	effect = {
+		change_variable = { name = gen_gr_page add = 1 }
+		gen_gr_gather_effect = yes
+	}
+}
+gen_gr_page_prev = {
+	scope = character
+	is_shown = {
+		has_variable = gen_gr_page
+		var:gen_gr_page > 0
+	}
+	effect = {
+		change_variable = { name = gen_gr_page add = -1 }
+		gen_gr_gather_effect = yes
+	}
+}
+
+# ---------------------------------------------------------------- what a page is
+# The left page of the first spread is the title page.
+gen_gr_title_page = {
+	scope = character
+	is_shown = {
+		OR = {
+			NOT = { has_variable = gen_gr_page }
+			var:gen_gr_page = 0
+		}
+	}
+}
+gen_gr_book_empty = {
+	scope = character
+	is_shown = { NOT = { gen_gr_has_book_trigger = yes } }
+}
+
+gen_gr_l_entry = { scope = character is_shown = { has_variable = gen_gr_l_seq } }
+gen_gr_r_entry = { scope = character is_shown = { has_variable = gen_gr_r_seq } }
+
+gen_gr_l_open = { scope = character is_shown = { has_variable = gen_gr_l_seq NOT = { has_variable = gen_gr_l_settled } } }
+gen_gr_r_open = { scope = character is_shown = { has_variable = gen_gr_r_seq NOT = { has_variable = gen_gr_r_settled } } }
+
+gen_gr_l_struck = { scope = character is_shown = { has_variable = gen_gr_l_settled } }
+gen_gr_r_struck = { scope = character is_shown = { has_variable = gen_gr_r_settled } }
+
+gen_gr_l_has_offender = { scope = character is_shown = { has_variable = gen_gr_l_offender } }
+gen_gr_r_has_offender = { scope = character is_shown = { has_variable = gen_gr_r_offender } }
+
+# The debt has passed from the one who did it to an heir.
+gen_gr_l_passed = { scope = character is_shown = { has_variable = gen_gr_l_first } }
+gen_gr_r_passed = { scope = character is_shown = { has_variable = gen_gr_r_first } }
+
+# Someone other than the keeper was the one wronged.
+gen_gr_l_has_victim = {
+	scope = character
+	is_shown = {
+		has_variable = gen_gr_l_victim
+		NOT = { var:gen_gr_l_victim = this }
+	}
+}
+gen_gr_r_has_victim = {
+	scope = character
+	is_shown = {
+		has_variable = gen_gr_r_victim
+		NOT = { var:gen_gr_r_victim = this }
+	}
+}
+
+gen_gr_l_sworn = { scope = character is_shown = { has_variable = gen_gr_l_sworn NOT = { has_variable = gen_gr_l_settled } } }
+gen_gr_r_sworn = { scope = character is_shown = { has_variable = gen_gr_r_sworn NOT = { has_variable = gen_gr_r_settled } } }
+
+# ---------------------------------------------------------------- what the keeper may do from a page
+# IsShown: the button is there at all. IsValid: it can be pressed now.
+gen_gr_l_demand = {
+	scope = character
+	is_shown = { has_variable = gen_gr_l_seq NOT = { has_variable = gen_gr_l_settled } }
+	is_valid = {
+		any_owned_story = {
+			story_type = story_gen_grudge
+			var:gr_seq = root.var:gen_gr_l_seq
+			gen_gr_entry_can_demand_trigger = yes
+		}
+	}
+	effect = { gen_gr_slot_act_effect = { SLOT = l EFFECT = gen_gr_demand_effect } }
+}
+gen_gr_r_demand = {
+	scope = character
+	is_shown = { has_variable = gen_gr_r_seq NOT = { has_variable = gen_gr_r_settled } }
+	is_valid = {
+		any_owned_story = {
+			story_type = story_gen_grudge
+			var:gr_seq = root.var:gen_gr_r_seq
+			gen_gr_entry_can_demand_trigger = yes
+		}
+	}
+	effect = { gen_gr_slot_act_effect = { SLOT = r EFFECT = gen_gr_demand_effect } }
+}
+
+gen_gr_l_swear = {
+	scope = character
+	is_shown = { has_variable = gen_gr_l_seq NOT = { has_variable = gen_gr_l_settled } NOT = { has_variable = gen_gr_l_sworn } }
+	is_valid = {
+		any_owned_story = {
+			story_type = story_gen_grudge
+			var:gr_seq = root.var:gen_gr_l_seq
+			gen_gr_entry_can_swear_trigger = yes
+		}
+	}
+	effect = { gen_gr_slot_act_effect = { SLOT = l EFFECT = gen_gr_swear_effect } }
+}
+gen_gr_r_swear = {
+	scope = character
+	is_shown = { has_variable = gen_gr_r_seq NOT = { has_variable = gen_gr_r_settled } NOT = { has_variable = gen_gr_r_sworn } }
+	is_valid = {
+		any_owned_story = {
+			story_type = story_gen_grudge
+			var:gr_seq = root.var:gen_gr_r_seq
+			gen_gr_entry_can_swear_trigger = yes
+		}
+	}
+	effect = { gen_gr_slot_act_effect = { SLOT = r EFFECT = gen_gr_swear_effect } }
+}
+
+# Striking out takes two clicks: the first only asks (gen_gr_?_confirm), the second does it.
+gen_gr_l_forgive_ask = {
+	scope = character
+	is_shown = { has_variable = gen_gr_l_seq NOT = { has_variable = gen_gr_l_settled } NOT = { has_variable = gen_gr_l_sworn } NOT = { has_variable = gen_gr_l_confirm } }
+	effect = { set_variable = { name = gen_gr_l_confirm value = yes } }
+}
+gen_gr_r_forgive_ask = {
+	scope = character
+	is_shown = { has_variable = gen_gr_r_seq NOT = { has_variable = gen_gr_r_settled } NOT = { has_variable = gen_gr_r_sworn } NOT = { has_variable = gen_gr_r_confirm } }
+	effect = { set_variable = { name = gen_gr_r_confirm value = yes } }
+}
+gen_gr_l_forgive = {
+	scope = character
+	is_shown = { has_variable = gen_gr_l_confirm }
+	effect = { gen_gr_slot_act_effect = { SLOT = l EFFECT = gen_gr_forgive_effect } }
+}
+gen_gr_r_forgive = {
+	scope = character
+	is_shown = { has_variable = gen_gr_r_confirm }
+	effect = { gen_gr_slot_act_effect = { SLOT = r EFFECT = gen_gr_forgive_effect } }
+}

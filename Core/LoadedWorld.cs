@@ -122,7 +122,7 @@ public sealed class LoadedWorld
         world.ReadNameLists();
         world.ReadTitleHistory();
         world.ReadDefinition();
-        world.Notes.Add("This edits the mod's starting world, not a CK3 save. Regenerating this mod can replace these edits; keep the edited world as a separate mod or copy.");
+        world.Notes.Add("This edits the mod's starting world, not a CK3 save. Saved edits to names, colours, culture and faith properties, rulers, arms and holy sites are recorded beside the mod and laid over it when it is generated again; the log names any edit that is not.");
         world.Notes.Add("Names embedded in historical prose and portrait DNA remain as written. Structural changes, government conversion and terrain regeneration use the normal generator workflow.");
         return world;
     }
@@ -628,6 +628,13 @@ public sealed class LoadedWorld
         }
     }
 
+    /// <summary>
+    /// The governments one flavorization variant covers (<c>gen_flav_&lt;culture&gt;_&lt;n&gt;</c>), without
+    /// their <c>_government</c> suffix; empty when the file names none for it.
+    /// </summary>
+    public IReadOnlyList<string> FlavorGovernments(string prefix)
+        => _flavorGovernments.GetValueOrDefault(prefix) ?? [];
+
     private void AddRealmWords(WorldEntry entry, string prefix, string? suffix, string applies)
     {
         foreach (var (tier, realm, male, female) in Ranks)
@@ -718,6 +725,11 @@ public sealed class LoadedWorld
                         if (value == ReadValue()) return;
                         ValidateValue(entry, role, value, node);
                         file.Set(range, node.IsBlock ? " " + value.Trim() + " " : quoted ? Quote(value.Trim()) : value.Trim());
+                        // A province seated in a rite follows the rite, not the faith line, so the
+                        // rite moves with it: to the new faith's main rite, which a generated faith
+                        // keys the same as itself. A vanilla faith's rite is not known here.
+                        if (ProvinceRite(entry, key, parent) is { } rite && Entries.Any(e => e.Kind == "Faith" && e.Key == value.Trim()))
+                            file.Set(file.ValueRange(rite), value.Trim());
                         if (entry.Kind == "Character" && key is "culture" or "religion")
                             foreach (var bookmark in _bookmarkCharacters.GetValueOrDefault(entry.Key) ?? [])
                                 if (bookmark.Node.Children.FirstOrDefault(n => n.Key == key && n.Value is not null) is { } field)
@@ -728,6 +740,7 @@ public sealed class LoadedWorld
                     Reset = () =>
                     {
                         file.RevertRange(range);
+                        if (ProvinceRite(entry, key, parent) is { } rite) file.RevertRange(file.ValueRange(rite));
                         if (entry.Kind == "Character" && key is "culture" or "religion")
                             foreach (var bookmark in _bookmarkCharacters.GetValueOrDefault(entry.Key) ?? [])
                                 if (bookmark.Node.Children.FirstOrDefault(n => n.Key == key && n.Value is not null) is { } field)
@@ -737,6 +750,12 @@ public sealed class LoadedWorld
             }
         }
     }
+
+    /// <summary>The <c>rite</c> line beside a province's <c>faith</c> line, when this is that field and there is one.</summary>
+    private static GuiNode? ProvinceRite(WorldEntry entry, string key, GuiNode parent)
+        => entry.Kind == "Province" && key == "faith"
+            ? parent.ChildrenNamed("rite").FirstOrDefault(n => !n.IsBlock && n.Value is not null)
+            : null;
 
     /// <summary>
     /// The dropdown a field offers: this world's own keys for references into it, the generator's
@@ -863,6 +882,7 @@ public sealed class LoadedWorld
 
         string backup = Path.Combine(backupRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ck3MapGen", "WorldBackups"),
             Path.GetFileName(DirectoryPath.TrimEnd(Path.DirectorySeparatorChar)), DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N"));
+        using var tracked = ModManifest.Track(DirectoryPath);
         var staged = new List<(EditableWorldFile File, byte[] Bytes, string Temp)>();
         var committed = new List<EditableWorldFile>();
         try

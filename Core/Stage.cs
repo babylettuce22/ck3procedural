@@ -113,6 +113,44 @@ public static class Stage
         Record(name, clock.ElapsedMilliseconds, nested: true);
     }
 
+    /// <summary>
+    /// A span that runs on another thread *beside* the phases, rather than inside one of them.
+    ///
+    /// Reported like a <see cref="Detail"/> and left out of the total for the same reason: the wall
+    /// time it covers already belongs to whichever phases the main thread got through meanwhile.
+    /// Unlike Detail it announces nothing. The front end shows one phase at a time, in the order the
+    /// run reaches them, and a background span starting early would report "terrain textures" while
+    /// the cultures are still being written — and would chop the phase it interrupted in two in the
+    /// profile the progress bar learns from.
+    /// </summary>
+    public static T Background<T>(string name, Func<T> work)
+    {
+        Cancellation.ThrowIfCancellationRequested();
+        var clock = Stopwatch.StartNew();
+        var result = work();
+        Record(name, clock.ElapsedMilliseconds, nested: true);
+        return result;
+    }
+
+    /// <inheritdoc cref="Background{T}"/>
+    public static void Background(string name, Action work)
+    {
+        Cancellation.ThrowIfCancellationRequested();
+        var clock = Stopwatch.StartNew();
+        work();
+        Record(name, clock.ElapsedMilliseconds, nested: true);
+    }
+
+    /// <summary>
+    /// Files wall time nothing else is holding: a stretch the main thread spent waiting on a
+    /// <see cref="Background"/> span. Without it that wait lands in the unaccounted remainder, which
+    /// is supposed to mean startup and JIT.
+    /// </summary>
+    public static void Account(string name, long ms)
+    {
+        if (ms > 0) Record(name, ms, nested: false);
+    }
+
     private static void Record(string name, long ms, bool nested)
     {
         lock (Gate)

@@ -98,6 +98,7 @@ gen_bc_save_scopes_effect = {
 # After the accept: to the presiding liege first when there is one (0400), otherwise straight to the
 # pre-fight scene.
 gen_bc_begin_effect = {
+	debug_log = "GEN_BC year=[GetCurrentDate.GetYear] challenge_begun"
 	if = {
 		limit = { exists = scope:gen_bc_presider }
 		scope:gen_bc_presider = { trigger_event = gen_blood_challenge.0400 }
@@ -113,6 +114,7 @@ gen_bc_begin_effect = {
 # engaged_in_single_combat with no expiry before it looks at them — a dead or jailed defender would
 # leave the challenger barred from every duel for good. A fight that cannot start is called off (0101).
 gen_bc_start_combat_effect = {
+	debug_log = "GEN_BC year=[GetCurrentDate.GetYear] combat_started"
 	hidden_effect = {
 		scope:gen_bc_challenger = { gen_bc_arm_orc_effect = yes }
 		scope:gen_bc_defender = { gen_bc_arm_orc_effect = yes }
@@ -231,6 +233,13 @@ gen_bc_finish_chain_effect = {
 gen_bc_apply_stakes_effect = {
 	if = {
 		limit = { scope:gen_bc_kind = flag:upward }
+		debug_log = "GEN_BC year=[GetCurrentDate.GetYear] stakes_upward"
+	}
+	else = {
+		debug_log = "GEN_BC year=[GetCurrentDate.GetYear] stakes_other"
+	}
+	if = {
+		limit = { scope:gen_bc_kind = flag:upward }
 		if = {
 			limit = { $VICTOR$ = scope:gen_bc_challenger }
 			# The challenger took the circle: an earned claim on the seat, and the name that goes with it.
@@ -267,9 +276,12 @@ gen_bc_apply_stakes_effect = {
 					limit = { is_alive = yes }
 					add_prestige = medium_prestige_gain
 					add_dread = 5
-					add_opinion = {
-						modifier = gen_bc_challenged_my_seat_opinion
-						target = $LOSER$
+					if = {
+						limit = { $LOSER$ = { is_alive = yes } }
+						add_opinion = {
+							modifier = gen_bc_challenged_my_seat_opinion
+							target = $LOSER$
+						}
 					}
 				}
 			}
@@ -399,6 +411,7 @@ gen_bc_apply_stakes_effect = {
 # managed to kill (the tiers also carry health and years — 00_gen_blood_challenge_modifiers.txt).
 # Run on the final victor.
 gen_bc_tally_win_effect = {
+	debug_log = "GEN_BC year=[GetCurrentDate.GetYear] win_tallied"
 	if = {
 		limit = { NOT = { has_variable = gen_bc_wins } }
 		set_variable = {
@@ -516,6 +529,7 @@ gen_bc_presider_outcome_effect = {
 
 # Both fighters out of the circle, and vanilla's bare chests put away.
 gen_bc_cleanup_effect = {
+	debug_log = "GEN_BC year=[GetCurrentDate.GetYear] cleanup"
 	scope:gen_bc_challenger = {
 		if = {
 			limit = { is_alive = yes }

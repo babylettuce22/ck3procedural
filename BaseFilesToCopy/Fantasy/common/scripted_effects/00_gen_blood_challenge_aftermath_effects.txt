@@ -21,6 +21,7 @@
 # and downward fights never kill through a wound — their risky options carry their own, named, death
 # branch, so a "wounded again" result never turns out to have been a death.
 gen_bc_ab_wound_downed_effect = {
+	debug_log = "GEN_BC year=[GetCurrentDate.GetYear] loser_wounded"
 	if = {
 		limit = { scope:gen_bc_kind = flag:upward }
 		if = {
@@ -74,6 +75,7 @@ gen_bc_ab_wound_turned_effect = {
 # whoever issued the challenge: killing a beaten kinsman on purpose is kinslaying.
 # Cranial trophies are copied from the same vanilla effect.
 gen_bc_ab_kill_effect = {
+	debug_log = "GEN_BC year=[GetCurrentDate.GetYear] loser_killed"
 	$KILLER$ = {
 		if = {
 			limit = {
@@ -113,6 +115,7 @@ gen_bc_ab_kill_effect = {
 # The downed fighter turned the fight around: MAIN swaps scope:gen_bc_victor / scope:gen_bc_loser and
 # sets scope:gen_bc_reversed. Called once, only from a 0201 option, so it can never run twice.
 gen_bc_ab_turn_it_around_effect = {
+	debug_log = "GEN_BC year=[GetCurrentDate.GetYear] turned_around"
 	hidden_effect = {
 		gen_bc_reverse_outcome_effect = yes
 		save_scope_value_as = {

@@ -19,11 +19,15 @@ gen_gw_swear_decision = {
 		is_imprisoned = no
 		NOT = { has_trait = incapable }
 		is_at_war = no
+		custom_tooltip = {
+			text = gen_gw_house_bench_free.tt
+			gen_gw_house_bench_free_trigger = yes
+		}
 	}
 
 	cost = {
 		gold = gen_gw_oath_gold_value
-		prestige = massive_prestige_value
+		prestige = gen_gw_oath_prestige_value
 	}
 
 	effect = {
@@ -35,8 +39,10 @@ gen_gw_swear_decision = {
 	# filtering, so the AI checks every two years at 15 — aiming at roughly one AI Great Work a century
 	# for every five or so eligible high-elf kings (user, 2026-09-30; was every five years at 5).
 	ai_check_interval = 24
+	# No age bar: "years ahead" for an elf is not being World-Weary, which gen_gw_can_swear_trigger already
+	# requires. The old `age < 70` shut out most elf kings (0 Great Works in a 150-year observed run, 12-07).
 	ai_potential = {
-		age < 70
+		gen_gw_house_bench_free_trigger = yes
 		OR = {
 			learning >= 14
 			diplomacy >= 14

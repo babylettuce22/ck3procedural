@@ -39,3 +39,7 @@
  DYNASTIC_CYCLE_WINDOW_HEGEMON_FAVORED_PHASE_TOOLTIP: "If [Character.GetShortUIName] stabilized $h_china$, [Character.GetSheHe] would choose to begin an [dynastic_cycle_era_short|E] of [SituationPhaseType.GetName|V]"
  DYNASTIC_CYCLE_WINDOW_UNITE_CHINA_FAVORED_PHASE_ME_TOOLTIP: "If you manage to unite $h_china$, you will begin an [dynastic_cycle_era_short|E] of [SituationPhaseType.GetName|V]"
  DYNASTIC_CYCLE_WINDOW_HEGEMON_FAVORED_PHASE_ME_TOOLTIP: "If you manage to stabilize $h_china$, you will begin an [dynastic_cycle_era_short|E] of [SituationPhaseType.GetName|V]"
+
+ # Coronation of whoever holds h_china (coronation_events.1038, trigger: has_title = title:h_china).
+ # Vanilla's line ends "as the first Huangdi did"; the rest of the event is not about China.
+ coronation_events.1038.desc: "As is tradition, the Son of Heaven must see to the performance of a set of sacrifices, as the first to hold the throne did before ascending to heaven as an immortal.\n\nI remember this tale as I take my place in front of the four altars of Heaven, Earth, the Imperial Throne and the Gods of Agriculture as [rite_official.Custom2('MyCharacterIntroduction', ROOT.Char)] carries on with the more menial tasks. The smell of incense burns my nose and I can feel a divine presence supporting this ceremony."

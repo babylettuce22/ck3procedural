@@ -1,0 +1,409 @@
+﻿# The Book of Wrongs: what writes an entry, and what moves the book. Map: 00_gen_grudge_triggers.txt.
+#
+# Every block appends (on_actions list only) and never overrides, as 00_phenotype_on_actions.txt does.
+
+# ---------------------------------------------------------------- war: the keeper lost a war as its defender
+on_war_won_attacker = {
+	on_actions = { gen_gr_war_lost_on_action }
+}
+
+gen_gr_war_lost_on_action = {
+	effect = {
+		if = {
+			limit = {
+				exists = scope:attacker
+				exists = scope:defender
+				# The head, or a landed near relative of the head: the head writes it down.
+				scope:defender.house.house_head ?= {
+					gen_gr_keeper_trigger = yes
+					gen_gr_near_kin_trigger = { KIN = scope:defender }
+					gen_gr_outsider_trigger = { TARGET = scope:attacker }
+					# The seat went with the war and is already on the page (gen_gr_dispossessed_on_action).
+					NOT = { gen_gr_entered_this_year_against_trigger = { TARGET = scope:attacker } }
+				}
+				# A War of Reckoning settles a wrong. Losing one is not a new one, or two keeping houses
+				# would trade the same war back and forth for ever.
+				NOT = { scope:war ?= { using_cb = gen_gr_reckoning_cb } }
+				# A war lost to one's own lord (a revocation or arrest resisted) is the realm's law, not a
+				# wrong; the chains or the title taken may still be one.
+				NOT = { scope:defender = { target_is_liege_or_above = scope:attacker } }
+			}
+			scope:defender.house.house_head = {
+				gen_gr_enter_effect = { OFFENDER = scope:attacker VICTIM = scope:defender KIND = war }
+			}
+		}
+	}
+}
+
+# ---------------------------------------------------------------- blood, and the death of someone who owed
+on_death = {
+	on_actions = { gen_gr_death_on_action }
+}
+
+gen_gr_death_on_action = {
+	effect = {
+		# 1. The dead owed entries in other houses' books. Killed by the keeper's house: settled in
+		#    blood. Otherwise the debt passes to the heir, or dies with them.
+		if = {
+			limit = { has_variable_list = gen_gr_named_in }
+			every_in_list = {
+				variable = gen_gr_named_in
+				limit = {
+					story_type = story_gen_grudge
+					gen_gr_entry_open_trigger = yes
+				}
+				if = {
+					limit = {
+						exists = scope:killer
+						exists = scope:killer.house
+						scope:killer.house = story_owner.house
+					}
+					gen_gr_settle_effect = { HOW = blood }
+				}
+				else = {
+					gen_gr_heir_or_grave_effect = { DEAD = root }
+				}
+			}
+		}
+		# 2. The dead was of a house that keeps a book, and an outsider killed them.
+		if = {
+			limit = {
+				exists = scope:killer
+				exists = house
+				scope:killer = { is_alive = yes }
+				NOT = { scope:killer.house ?= house }
+			}
+			if = {
+				# An ordinary member: the head writes it down.
+				limit = {
+					is_house_head = no
+					house.house_head ?= {
+						gen_gr_keeper_trigger = yes
+						NOT = { this = scope:killer }
+					}
+				}
+				house.house_head = {
+					gen_gr_enter_effect = { OFFENDER = scope:killer VICTIM = root KIND = blood }
+				}
+			}
+			else_if = {
+				# The head themself: the heir of the same house opens the book with it.
+				limit = {
+					is_house_head = yes
+					gen_gr_culture_trigger = yes
+					exists = player_heir
+					player_heir = {
+						is_alive = yes
+						house ?= root.house
+						NOT = { this = scope:killer }
+					}
+				}
+				player_heir = {
+					gen_gr_enter_effect = { OFFENDER = scope:killer VICTIM = root KIND = blood }
+				}
+			}
+		}
+	}
+}
+
+# ---------------------------------------------------------------- chains: any member of the house imprisoned
+on_imprison = {
+	on_actions = { gen_gr_imprison_on_action }
+}
+
+gen_gr_imprison_on_action = {
+	effect = {
+		if = {
+			limit = {
+				exists = scope:imprisoner
+				exists = house
+				house.house_head ?= {
+					gen_gr_keeper_trigger = yes
+					gen_gr_near_kin_trigger = { KIN = root }
+					gen_gr_outsider_trigger = { TARGET = scope:imprisoner }
+				}
+			}
+			house.house_head = {
+				gen_gr_enter_effect = { OFFENDER = scope:imprisoner VICTIM = root KIND = chains }
+			}
+		}
+		# A keeper's spouse is usually of another house, and no less the keeper's to answer for.
+		if = {
+			limit = { exists = scope:imprisoner }
+			every_spouse = {
+				limit = {
+					NOT = { house ?= root.house }
+					gen_gr_keeper_trigger = yes
+					gen_gr_outsider_trigger = { TARGET = scope:imprisoner }
+				}
+				gen_gr_enter_effect = { OFFENDER = scope:imprisoner VICTIM = root KIND = chains }
+			}
+		}
+	}
+}
+
+# ---------------------------------------------------------------- feud: the keeper and an outsider became rivals
+on_set_relation_rival = {
+	on_actions = { gen_gr_rival_on_action }
+}
+
+gen_gr_rival_on_action = {
+	effect = {
+		if = {
+			limit = {
+				exists = scope:target
+				gen_gr_keeper_trigger = yes
+				gen_gr_outsider_trigger = { TARGET = scope:target }
+			}
+			gen_gr_enter_effect = { OFFENDER = scope:target VICTIM = root KIND = feud }
+		}
+		# The other side may keep a book of their own.
+		if = {
+			limit = {
+				exists = scope:target
+				scope:target = {
+					gen_gr_keeper_trigger = yes
+					gen_gr_outsider_trigger = { TARGET = root }
+				}
+			}
+			scope:target = {
+				gen_gr_enter_effect = { OFFENDER = root VICTIM = scope:target KIND = feud }
+			}
+		}
+	}
+}
+
+# The rivalry ended while both still live: the feud entry is closed as mended, at no cost and no gain.
+on_remove_relation_rival = {
+	on_actions = { gen_gr_rival_ended_on_action }
+}
+
+gen_gr_rival_ended_on_action = {
+	effect = {
+		if = {
+			limit = {
+				exists = scope:target
+				is_alive = yes
+				scope:target = { is_alive = yes }
+			}
+			save_scope_as = gen_gr_was_rival
+			every_owned_story = {
+				limit = {
+					story_type = story_gen_grudge
+					gen_gr_entry_open_trigger = yes
+					var:gr_kind = flag:feud
+					var:gr_offender ?= scope:target
+				}
+				gen_gr_settle_effect = { HOW = mended }
+			}
+			scope:target = {
+				every_owned_story = {
+					limit = {
+						story_type = story_gen_grudge
+						gen_gr_entry_open_trigger = yes
+						var:gr_kind = flag:feud
+						var:gr_offender ?= scope:gen_gr_was_rival
+					}
+					gen_gr_settle_effect = { HOW = mended }
+				}
+			}
+		}
+	}
+}
+
+# ---------------------------------------------------------------- plot: a hostile scheme against the house came to light
+# Root is the scheme.
+on_scheme_discovered = {
+	on_actions = { gen_gr_plot_on_action }
+}
+
+gen_gr_plot_on_action = {
+	effect = {
+		if = {
+			limit = {
+				is_hostile = yes
+				exists = scheme_owner
+				exists = scheme_target_character
+			}
+			scheme_owner = { save_scope_as = gen_gr_plotter }
+			scheme_target_character = { save_scope_as = gen_gr_plotted }
+			if = {
+				limit = {
+					scope:gen_gr_plotted.house.house_head ?= {
+						gen_gr_keeper_trigger = yes
+						gen_gr_near_kin_trigger = { KIN = scope:gen_gr_plotted }
+						gen_gr_outsider_trigger = { TARGET = scope:gen_gr_plotter }
+					}
+				}
+				scope:gen_gr_plotted.house.house_head = {
+					gen_gr_enter_effect = { OFFENDER = scope:gen_gr_plotter VICTIM = scope:gen_gr_plotted KIND = plot }
+				}
+			}
+			scope:gen_gr_plotted = {
+				every_spouse = {
+					limit = {
+						NOT = { house ?= scope:gen_gr_plotted.house }
+						gen_gr_keeper_trigger = yes
+						gen_gr_outsider_trigger = { TARGET = scope:gen_gr_plotter }
+					}
+					gen_gr_enter_effect = { OFFENDER = scope:gen_gr_plotter VICTIM = scope:gen_gr_plotted KIND = plot }
+				}
+			}
+		}
+	}
+}
+
+# ---------------------------------------------------------------- raid: the house's land was plundered
+# Root is the raiding army; scope:raider owns it, scope:county is the county raided.
+on_raid_action_completion = {
+	on_actions = { gen_gr_raid_on_action }
+}
+
+gen_gr_raid_on_action = {
+	effect = {
+		if = {
+			limit = {
+				exists = scope:raider
+				exists = scope:county.holder
+				# Only the keeper's own counties: a cousin's raided farm is the cousin's trouble.
+				scope:county.holder = {
+					gen_gr_keeper_trigger = yes
+					gen_gr_outsider_trigger = { TARGET = scope:raider }
+				}
+			}
+			scope:county.holder = {
+				gen_gr_enter_effect = { OFFENDER = scope:raider VICTIM = scope:county.holder KIND = raid }
+			}
+		}
+	}
+}
+
+# ---------------------------------------------------------------- land: a title of the house was revoked or usurped
+# Root is the new holder; scope:previous_holder may be dead. Titles lost in war are the war's entry.
+on_title_gain = {
+	on_actions = { gen_gr_land_on_action gen_gr_dispossessed_on_action }
+}
+
+# The head of a keeping house lost the last of their land, by war, faction, revocation or usurpation:
+# written against whoever now holds it. The rules above all ask for a landed head, so the gravest wrong
+# of all was the one the book missed (the user's deposed queen, 2026-12-07, had nothing written).
+# The titles of a fallen realm change hands one at a time, so a seat of duchy rank or above marks its
+# loser for a month; the entry is written when the last land goes.
+gen_gr_dispossessed_on_action = {
+	effect = {
+		if = {
+			limit = {
+				exists = scope:transfer_type
+				OR = {
+					scope:transfer_type = flag:conquest
+					scope:transfer_type = flag:conquest_holy_war
+					scope:transfer_type = flag:conquest_claim
+					scope:transfer_type = flag:conquest_populist
+					scope:transfer_type = flag:faction_demand
+					scope:transfer_type = flag:revoked
+					scope:transfer_type = flag:usurped
+				}
+				scope:title.tier >= tier_county
+				exists = scope:previous_holder
+				scope:previous_holder = {
+					is_alive = yes
+					is_house_head = yes
+					gen_gr_culture_trigger = yes
+				}
+			}
+			if = {
+				limit = { scope:title.tier >= tier_duchy }
+				scope:previous_holder = {
+					add_character_flag = { flag = gen_gr_lost_seat days = 30 }
+				}
+			}
+			if = {
+				limit = {
+					scope:previous_holder = {
+						is_landed = no
+						OR = {
+							has_character_flag = gen_gr_lost_seat
+							gen_gr_has_book_trigger = yes
+							dynasty ?= { dynasty_prestige_level >= gen_gr_dynasty_level_needed_value }
+						}
+						gen_gr_outsider_trigger = { TARGET = root }
+						NOT = { gen_gr_entered_this_year_against_trigger = { TARGET = root } }
+					}
+				}
+				debug_log = "GEN_GRUDGE year=[GetCurrentDate.GetYear] dispossessed"
+				scope:previous_holder = {
+					gen_gr_enter_effect = { OFFENDER = root VICTIM = scope:previous_holder KIND = land }
+				}
+			}
+		}
+	}
+}
+
+gen_gr_land_on_action = {
+	effect = {
+		if = {
+			limit = {
+				exists = scope:transfer_type
+				OR = {
+					scope:transfer_type = flag:revoked
+					scope:transfer_type = flag:usurped
+				}
+				scope:title.tier >= tier_county
+				exists = scope:previous_holder
+				scope:previous_holder = { is_alive = yes }
+				scope:previous_holder.house.house_head ?= {
+					gen_gr_keeper_trigger = yes
+					gen_gr_near_kin_trigger = { KIN = scope:previous_holder }
+					gen_gr_outsider_trigger = { TARGET = root }
+				}
+			}
+			scope:previous_holder.house.house_head = {
+				gen_gr_enter_effect = { OFFENDER = root VICTIM = scope:previous_holder KIND = land }
+			}
+		}
+	}
+}
+
+# ---------------------------------------------------------------- the book follows the house's head
+on_became_house_head = {
+	on_actions = { gen_gr_house_head_on_action }
+}
+
+gen_gr_house_head_on_action = {
+	effect = {
+		if = {
+			limit = {
+				exists = scope:house
+				gen_gr_culture_trigger = yes
+			}
+			gen_gr_collect_effect = { HOUSE = scope:house }
+		}
+	}
+}
+
+# ---------------------------------------------------------------- an alliance with someone the book names
+# scope:first and scope:second are the two allies; this runs once for the pair.
+on_alliance_added = {
+	on_actions = { gen_gr_alliance_on_action }
+}
+
+gen_gr_alliance_on_action = {
+	effect = {
+		if = {
+			limit = {
+				exists = scope:first
+				exists = scope:second
+				scope:first = { gen_gr_has_open_against_trigger = { TARGET = scope:second } }
+			}
+			scope:first = { gen_gr_ally_named_effect = { ALLY = scope:second } }
+		}
+		if = {
+			limit = {
+				exists = scope:first
+				exists = scope:second
+				scope:second = { gen_gr_has_open_against_trigger = { TARGET = scope:first } }
+			}
+			scope:second = { gen_gr_ally_named_effect = { ALLY = scope:first } }
+		}
+	}
+}

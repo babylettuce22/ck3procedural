@@ -18,6 +18,9 @@ namespace Ck3MapGen.AppGUI;
 public sealed class LoadedWorldView
 {
     public LoadedWorld World { get; }
+
+    /// <summary>What a save records for the next generate; made here because it has to see the world unedited.</summary>
+    public LoadedEditCarry Carry { get; }
     public WorldRaster Raster { get; }
     public List<Title> Roots { get; } = [];
     public Dictionary<string, Title> Titles { get; } = [];
@@ -44,6 +47,7 @@ public sealed class LoadedWorldView
     public LoadedWorldView(LoadedWorld world)
     {
         World = world;
+        Carry = new LoadedEditCarry(world);
         Raster = WorldRaster.Read(world);
         _entries = world.Entries.ToDictionary(e => (e.Kind, e.Key));
         _openedColours = world.Titles.ToDictionary(p => p.Key, p => p.Value.Field("color")?.Read() ?? "");

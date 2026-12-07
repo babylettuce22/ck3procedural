@@ -699,6 +699,8 @@ public static class Cultures
         [RaceArchetype.Gnome] = ["tradition_gen_tinkers_bench"],
         // The Long Labour: a high-elf king may swear a lifelong Great Work (Emit/Culture/GreatWorkNameWriter.cs names them).
         [RaceArchetype.HighElf] = ["tradition_gen_long_labour"],
+        // The Long Memory: the heads of powerful dwarven houses keep a Book of Wrongs (the grudge ledger).
+        [RaceArchetype.Dwarf] = ["tradition_gen_long_memory"],
     };
 
     /// <summary>Most traditions <see cref="PickTraditions"/> ever gives; a race's promise swaps

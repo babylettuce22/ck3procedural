@@ -1,0 +1,335 @@
+﻿namespace = gen_grudge
+
+# The Book of Wrongs: the dwarven grudge ledger. Map: common/scripted_triggers/00_gen_grudge_triggers.txt.
+#
+#   0001  keeper     a wrong has been entered (players only)
+#   0002  offender   your name is in their book (players only)
+#   0010  keeper     the book has passed to you (players only)
+#   0100  offender   the blood-price is demanded: pay or refuse
+#   0120  keeper     the offender refused
+#   0200  keeper     an entry is ten years old: swear to it, strike it out, or leave it
+#   0300  keeper     allied to someone the book names: break it, strike the entries out, or bear the shame
+#   0900  keeper     hidden: opens the book window
+
+# ---------------------------------------------------------------- 0001: a wrong is entered
+# Scopes from gen_gr_enter_effect: gen_gr_offender, gen_gr_victim, gen_gr_keeper, gen_gr_kind (flag).
+gen_grudge.0001 = {
+	type = character_event
+	title = gen_grudge.0001.t
+	desc = {
+		first_valid = {
+			triggered_desc = {
+				trigger = { scope:gen_gr_kind = flag:war }
+				desc = gen_grudge.0001.desc_war
+			}
+			triggered_desc = {
+				trigger = { scope:gen_gr_kind = flag:blood }
+				desc = gen_grudge.0001.desc_blood
+			}
+			triggered_desc = {
+				trigger = { scope:gen_gr_kind = flag:chains }
+				desc = gen_grudge.0001.desc_chains
+			}
+			triggered_desc = {
+				trigger = { scope:gen_gr_kind = flag:plot }
+				desc = gen_grudge.0001.desc_plot
+			}
+			triggered_desc = {
+				trigger = { scope:gen_gr_kind = flag:raid }
+				desc = gen_grudge.0001.desc_raid
+			}
+			triggered_desc = {
+				trigger = { scope:gen_gr_kind = flag:land }
+				desc = gen_grudge.0001.desc_land
+			}
+			desc = gen_grudge.0001.desc_feud
+		}
+	}
+	theme = dynasty
+
+	left_portrait = { character = root animation = anger }
+	right_portrait = { character = scope:gen_gr_offender animation = personality_bold }
+
+	trigger = { exists = scope:gen_gr_offender }
+
+	option = {
+		name = gen_grudge.0001.a
+		custom_tooltip = gen_grudge.0001.a.tt
+	}
+	option = {
+		name = gen_grudge.0001.b
+		custom_tooltip = gen_grudge.0001.b.tt
+		hidden_effect = { trigger_event = gen_grudge.0900 }
+	}
+}
+
+# ---------------------------------------------------------------- 0002: your name is in their book
+gen_grudge.0002 = {
+	type = character_event
+	title = gen_grudge.0002.t
+	desc = gen_grudge.0002.desc
+	theme = dynasty
+
+	left_portrait = { character = root animation = worry }
+	right_portrait = { character = scope:gen_gr_keeper animation = anger }
+
+	trigger = { exists = scope:gen_gr_keeper }
+
+	option = {
+		name = gen_grudge.0002.a
+		custom_tooltip = gen_grudge.0002.a.tt
+	}
+}
+
+# ---------------------------------------------------------------- 0010: the book passes to you
+gen_grudge.0010 = {
+	type = character_event
+	title = gen_grudge.0010.t
+	desc = gen_grudge.0010.desc
+	theme = dynasty
+
+	left_portrait = { character = root animation = thinking }
+
+	trigger = { gen_gr_has_book_trigger = yes }
+
+	option = {
+		name = gen_grudge.0010.a
+		custom_tooltip = gen_grudge.0001.b.tt
+		hidden_effect = { trigger_event = gen_grudge.0900 }
+	}
+	option = {
+		name = gen_grudge.0010.b
+		custom_tooltip = gen_grudge.0010.b.tt
+	}
+}
+
+# ---------------------------------------------------------------- 0100: the blood-price is demanded
+# Scopes from gen_gr_demand_effect: gen_gr_story, gen_gr_keeper, gen_gr_offender (= root).
+gen_grudge.0100 = {
+	type = letter_event
+	opening = {
+		desc = gen_grudge.0100.opening
+	}
+	desc = {
+		first_valid = {
+			triggered_desc = {
+				trigger = { scope:gen_gr_story.var:gr_kind = flag:war }
+				desc = gen_grudge.0100.desc_war
+			}
+			triggered_desc = {
+				trigger = { scope:gen_gr_story.var:gr_kind = flag:blood }
+				desc = gen_grudge.0100.desc_blood
+			}
+			triggered_desc = {
+				trigger = { scope:gen_gr_story.var:gr_kind = flag:chains }
+				desc = gen_grudge.0100.desc_chains
+			}
+			triggered_desc = {
+				trigger = { scope:gen_gr_story.var:gr_kind = flag:plot }
+				desc = gen_grudge.0100.desc_plot
+			}
+			triggered_desc = {
+				trigger = { scope:gen_gr_story.var:gr_kind = flag:raid }
+				desc = gen_grudge.0100.desc_raid
+			}
+			triggered_desc = {
+				trigger = { scope:gen_gr_story.var:gr_kind = flag:land }
+				desc = gen_grudge.0100.desc_land
+			}
+			desc = gen_grudge.0100.desc_feud
+		}
+	}
+	sender = scope:gen_gr_keeper
+
+	trigger = {
+		exists = scope:gen_gr_story
+		exists = scope:gen_gr_keeper
+		scope:gen_gr_story = { gen_gr_entry_open_trigger = yes }
+		scope:gen_gr_keeper = { is_alive = yes }
+	}
+
+	# Pay it. The entry is struck out.
+	option = {
+		name = gen_grudge.0100.a
+		trigger = { gold >= scope:gen_gr_story.var:gr_price }
+		pay_short_term_gold = {
+			target = scope:gen_gr_keeper
+			gold = scope:gen_gr_story.var:gr_price
+		}
+		custom_tooltip = gen_grudge.0100.a.tt
+		scope:gen_gr_keeper = {
+			add_opinion = { target = root modifier = gen_gr_paid_price_opinion }
+		}
+		hidden_effect = {
+			scope:gen_gr_story = { gen_gr_settle_effect = { HOW = paid } }
+		}
+		ai_chance = {
+			# The weights are script values so the book can show the keeper the same odds before they ask.
+			base = 0
+			modifier = { add = scope:gen_gr_story.gen_gr_pay_weight_value }
+		}
+	}
+	# Refuse. The entry grows graver and the keeper may look to the sword.
+	option = {
+		name = gen_grudge.0100.b
+		custom_tooltip = gen_grudge.0100.b.tt
+		hidden_effect = { debug_log = "GEN_GRUDGE year=[GetCurrentDate.GetYear] price_refused" }
+		add_character_modifier = { modifier = gen_gr_refused_the_price_modifier years = 5 }
+		add_opinion = { target = scope:gen_gr_keeper modifier = gen_gr_demanded_price_opinion }
+		scope:gen_gr_keeper = {
+			add_opinion = { target = root modifier = gen_gr_refused_price_opinion }
+		}
+		hidden_effect = {
+			scope:gen_gr_story = {
+				if = {
+					limit = { var:gr_weight < 3 }
+					change_variable = { name = gr_weight add = 1 }
+				}
+			}
+			scope:gen_gr_keeper = { trigger_event = gen_grudge.0120 }
+		}
+		ai_chance = {
+			base = 0
+			modifier = { add = scope:gen_gr_story.gen_gr_refuse_weight_value }
+		}
+	}
+}
+
+# ---------------------------------------------------------------- 0120: refused
+gen_grudge.0120 = {
+	type = character_event
+	title = gen_grudge.0120.t
+	desc = gen_grudge.0120.desc
+	theme = dynasty
+
+	left_portrait = { character = root animation = rage }
+	right_portrait = { character = scope:gen_gr_offender animation = dismissal }
+
+	trigger = {
+		exists = scope:gen_gr_story
+		exists = scope:gen_gr_offender
+	}
+
+	# Swear to it: settle it within the oath's years or be shamed.
+	option = {
+		name = gen_grudge.0120.a
+		trigger = { scope:gen_gr_story = { gen_gr_entry_can_swear_trigger = yes } }
+		custom_tooltip = gen_grudge.swear.tt
+		scope:gen_gr_story = { gen_gr_swear_effect = yes }
+		ai_chance = {
+			base = 30
+			modifier = { add = 40 has_trait = vengeful }
+			modifier = { add = 20 has_trait = wrathful }
+			modifier = { add = -30 has_trait = craven }
+		}
+	}
+	option = {
+		name = gen_grudge.0120.b
+		custom_tooltip = gen_grudge.0120.b.tt
+		ai_chance = { base = 70 }
+	}
+}
+
+# ---------------------------------------------------------------- 0200: the ink has dried
+# Scopes from gen_gr_yearly_effect: gen_gr_story, gen_gr_offender, gen_gr_keeper (= root).
+gen_grudge.0200 = {
+	type = character_event
+	title = gen_grudge.0200.t
+	desc = gen_grudge.0200.desc
+	theme = dynasty
+
+	left_portrait = { character = root animation = thinking }
+	right_portrait = { character = scope:gen_gr_offender animation = idle }
+
+	trigger = {
+		exists = scope:gen_gr_story
+		exists = scope:gen_gr_offender
+		scope:gen_gr_story = { gen_gr_entry_open_trigger = yes }
+	}
+
+	option = {
+		name = gen_grudge.0200.a
+		trigger = { scope:gen_gr_story = { gen_gr_entry_can_swear_trigger = yes } }
+		custom_tooltip = gen_grudge.swear.tt
+		scope:gen_gr_story = { gen_gr_swear_effect = yes }
+	}
+	option = {
+		name = gen_grudge.0200.b
+		trigger = { scope:gen_gr_story = { gen_gr_entry_can_forgive_trigger = yes } }
+		custom_tooltip = gen_grudge.forgive.tt
+		scope:gen_gr_story = { gen_gr_forgive_effect = yes }
+	}
+	option = {
+		name = gen_grudge.0200.c
+		custom_tooltip = gen_grudge.0200.c.tt
+	}
+}
+
+# ---------------------------------------------------------------- 0300: allied to one the book names
+# Scope from gen_gr_ally_named_effect: gen_gr_named_ally.
+gen_grudge.0300 = {
+	type = character_event
+	title = gen_grudge.0300.t
+	desc = gen_grudge.0300.desc
+	theme = dynasty
+
+	left_portrait = { character = root animation = worry }
+	right_portrait = { character = scope:gen_gr_named_ally animation = personality_content }
+
+	trigger = {
+		exists = scope:gen_gr_named_ally
+		is_allied_to = scope:gen_gr_named_ally
+		gen_gr_has_open_against_trigger = { TARGET = scope:gen_gr_named_ally }
+	}
+
+	# The book comes first: break the alliance.
+	option = {
+		name = gen_grudge.0300.a
+		break_alliance = scope:gen_gr_named_ally
+		custom_tooltip = gen_grudge.0300.a.tt
+		ai_chance = { base = 0 }
+	}
+	# The alliance comes first: strike out everything written against them.
+	option = {
+		name = gen_grudge.0300.b
+		trigger = {
+			NOT = {
+				any_owned_story = {
+					story_type = story_gen_grudge
+					gen_gr_entry_open_trigger = yes
+					var:gr_offender ?= scope:gen_gr_named_ally
+					exists = var:gr_sworn
+				}
+			}
+		}
+		custom_tooltip = gen_grudge.0300.b.tt
+		every_owned_story = {
+			limit = {
+				story_type = story_gen_grudge
+				gen_gr_entry_open_trigger = yes
+				var:gr_offender ?= scope:gen_gr_named_ally
+			}
+			gen_gr_forgive_effect = yes
+		}
+		ai_chance = { base = 0 }
+	}
+	# Keep both, and let the house think what it likes.
+	option = {
+		name = gen_grudge.0300.c
+		custom_tooltip = gen_grudge.0300.c.tt
+		add_character_modifier = { modifier = gen_gr_stands_with_named_modifier years = 10 }
+		ai_chance = { base = 100 }
+	}
+}
+
+# ---------------------------------------------------------------- 0900: open the book (hidden)
+# Everything that opens the window fires this instead of calling gen_gr_open_book_effect, so the effect
+# only ever really runs and is never walked for a tooltip (see the decision).
+gen_grudge.0900 = {
+	type = character_event
+	hidden = yes
+
+	immediate = {
+		gen_gr_open_book_effect = yes
+	}
+}

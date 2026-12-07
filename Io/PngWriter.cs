@@ -71,6 +71,17 @@ public static class PngWriter
         return stream.ToArray();
     }
 
+    /// <summary>
+    /// 8-bit greyscale straight to bytes, for an image written to several paths: the terrain masks'
+    /// blank one. The same bytes <see cref="WriteGray8"/> puts in a file.
+    /// </summary>
+    public static byte[] EncodeGray8(int width, int height, byte[] pixels)
+    {
+        using var stream = new MemoryStream();
+        Write(stream, width, height, 8, ColorType.Gray, pixels, bytesPerPixel: 1);
+        return stream.ToArray();
+    }
+
     private static void Write(string path, int width, int height, int bitDepth, ColorType colorType,
         byte[] pixels, int bytesPerPixel)
     {

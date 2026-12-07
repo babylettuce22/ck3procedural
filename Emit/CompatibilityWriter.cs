@@ -1582,6 +1582,15 @@ public static partial class CompatibilityWriter
     /// </param>
     private readonly record struct HistoricalStub(string Key, bool ProceduralOnly, string Why, string[]? Body = null);
 
+    // Declared before HistoricalStubs: static initialisers run in textual order.
+    private static readonly string[] ChineseRelics =
+    [
+        "create_artifact_heirloom_seal_effect",
+        "create_artifact_chinese_armillary_sphere_effect",
+        "create_artifact_eight_fold_chest_effect",
+        "create_artifact_military_classics_effect",
+    ];
+
     /// <summary>
     /// The effects <see cref="WriteHistoricalSetupStubs"/> stubs, and why each one can only fail here.
     /// </summary>
@@ -1622,6 +1631,17 @@ public static partial class CompatibilityWriter
             Keeps $OWNER$, which its caller passes (see HistoricalStub.Body).
             """,
             Body: ["$OWNER$ = { save_temporary_scope_as = gen_votive_crown_stub }"]),
+        .. ChineseRelics.Select(key => new HistoricalStub(key, true,
+            """
+            One of China's four imperial treasures: the Heirloom Seal ("created by Qin Shi Huang"),
+            the Imperial Armillary Sphere, the Eight-fold Chest (the Buddha's fingerbone) and the
+            Wujing Zongyao. The game-start generator (historical_artifacts_events.txt) hands them
+            to whoever holds h_china with no culture or faith test, and the generated hegemony is
+            keyed h_china, so its holder started with Chinese history in the treasury. The other
+            caller, the adventure inspiration, tests world_asia_china. See HegemonyFlavourWriter.
+            Keeps $OWNER$, which its callers pass (see HistoricalStub.Body).
+            """,
+            Body: ["$OWNER$ = { save_temporary_scope_as = gen_chinese_relic_stub }"])),
     ];
 
     /// <summary>

@@ -15,3 +15,53 @@ gen_world_quiet_drill_modifier = {
 	levy_size = 0.15
 	domain_tax_mult = -0.05
 }
+
+# Shared by The Breaking of Realms and Crowns Too Heavy. Five years.
+gen_world_envoys_modifier = {
+	icon = diplomacy_positive
+	independent_ruler_opinion = 10
+}
+
+# The Breaking of Realms. Five years each.
+gen_world_ready_host_modifier = {
+	icon = martial_positive
+	levy_reinforcement_rate = 0.25
+	independent_ruler_opinion = -10
+}
+
+gen_world_refugees_modifier = {
+	icon = economy_positive
+	prosperity_growth_factor = 0.1
+	levy_size = 0.05
+}
+
+# The Map Redrawn and The Great Realm. Ten years.
+gen_world_walls_modifier = {
+	icon = martial_positive
+	garrison_size = 0.25
+}
+
+# The Map Redrawn. Five years.
+gen_world_bound_vassals_modifier = {
+	icon = diplomacy_positive
+	vassal_opinion = 10
+}
+
+# The Map Redrawn. Ten years.
+gen_world_ambition_modifier = {
+	icon = prestige_positive
+	monthly_prestige_gain_mult = 0.1
+	stress_gain_mult = 0.1
+}
+
+# The Great Realm, for the great ruler. Ten years.
+gen_world_assurances_modifier = {
+	icon = diplomacy_positive
+	independent_ruler_opinion = 15
+}
+
+# Crowns Too Heavy. Five years.
+gen_world_menacing_neighbour_modifier = {
+	icon = dread_positive
+	independent_ruler_opinion = -10
+}

@@ -28,5 +28,53 @@ gen_world_events_yearly = {
 				trigger_event = { id = gen_world_events.0002 }
 			}
 		}
+		# The four below can recur. Each sets its cooldown here rather than in the event, so the
+		# events themselves only check the recipient: every player gets the same occurrence, and a
+		# year with no eligible player still uses it up.
+		if = {
+			limit = {
+				gen_world_shatter_trigger = yes
+				NOT = { has_global_variable = gen_world_shatter_cooldown }
+			}
+			set_global_variable = { name = gen_world_shatter_cooldown value = yes years = gen_world_shatter_cooldown_years_value }
+			set_global_variable = { name = gen_world_text_courts_before value = global_var:gen_world_prev_realm_count }
+			every_player = {
+				limit = { gen_world_events_recipient_trigger = yes }
+				trigger_event = { id = gen_world_events.0003 }
+			}
+		}
+		# No cooldown: firing lowers the high-water mark to today's count, so the count has to
+		# climb and fall by a quarter all over again.
+		if = {
+			limit = { gen_world_redrawn_trigger = yes }
+			set_global_variable = { name = gen_world_text_courts_before value = global_var:gen_world_realm_peak }
+			set_global_variable = { name = gen_world_realm_peak value = global_var:gen_world_realm_count }
+			every_player = {
+				limit = { gen_world_events_recipient_trigger = yes }
+				trigger_event = { id = gen_world_events.0004 }
+			}
+		}
+		if = {
+			limit = {
+				gen_world_great_realm_trigger = yes
+				NOT = { has_global_variable = gen_world_great_realm_cooldown }
+			}
+			set_global_variable = { name = gen_world_great_realm_cooldown value = yes years = gen_world_great_realm_cooldown_years_value }
+			every_player = {
+				limit = { gen_world_events_recipient_trigger = yes }
+				trigger_event = { id = gen_world_events.0005 }
+			}
+		}
+		if = {
+			limit = {
+				gen_world_child_rulers_trigger = yes
+				NOT = { has_global_variable = gen_world_child_cooldown }
+			}
+			set_global_variable = { name = gen_world_child_cooldown value = yes years = gen_world_child_cooldown_years_value }
+			every_player = {
+				limit = { gen_world_events_recipient_trigger = yes }
+				trigger_event = { id = gen_world_events.0006 }
+			}
+		}
 	}
 }

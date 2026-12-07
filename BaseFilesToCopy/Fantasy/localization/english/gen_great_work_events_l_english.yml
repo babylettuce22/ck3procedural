@@ -150,7 +150,8 @@
  gen_great_work.0510.d: "Show it to no one yet. Sit with it a while."
 
  # ============ 0601 The Maker's Last Wish ============
- gen_great_work.0601.t: "Great Work: The Maker's Last Wish"
+ # Not ".t": that key's hash collides with a vanilla dynasty name and the game drops it.
+ gen_great_work.0601.title: "Great Work: The Maker's Last Wish"
  gen_great_work.0601.desc.intro: "Among [gw_dead_maker.GetFirstName]'s papers in the workshop was a letter addressed to you, sealed, written some years ago by the look of the ink.\n\n"
  gen_great_work.0601.desc.jewel: "\"If I die before the stone is finished,\" it says, \"give it to [gw_pupil.GetFirstName]. [gw_pupil.GetSheHe|U] sees the light in it the way I do, and no one else ever will.\""
  gen_great_work.0601.desc.chronicle: "\"If I die before the chronicle is finished,\" it says, \"give it to [gw_pupil.GetFirstName]. [gw_pupil.GetSheHe|U] knows where every record is, and which of them lie.\""

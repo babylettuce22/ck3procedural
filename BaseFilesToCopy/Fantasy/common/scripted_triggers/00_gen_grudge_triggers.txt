@@ -1,0 +1,211 @@
+﻿# The Book of Wrongs: the dwarven grudge ledger. THE MAP OF THE SYSTEM.
+#
+# What it is: a great dwarven house writes down every serious wrong done to it. The house head keeps
+# the book. An entry stays open until it is settled, and the book passes to the next head.
+#
+# Where things live
+#   tradition      common/culture/traditions/00_gen_long_memory_tradition.txt (parameter gen_grudge_book;
+#                  Cultures.RaceCustoms gives it to every dwarf culture)
+#   one entry      a story cycle, story_gen_grudge, OWNED BY THE HOUSE HEAD
+#                  (common/story_cycles/00_gen_grudge_story.txt). Its variables are the entry:
+#                    gr_offender        who owes (a character; moves to the heir when the offender dies)
+#                    gr_first_offender  who did it, once the debt has passed to an heir
+#                    gr_victim          who was wronged
+#                    gr_kind            flag:war / blood / chains / feud
+#                    gr_year            year entered          gr_age    years open
+#                    gr_weight          1..3, how grave       gr_seq    its page number in the book
+#                    gr_settled         flag:paid / sword / blood / forgiven / mended / grave (absent = open)
+#                    gr_settled_year    year struck out
+#                    gr_sworn           the year by which the keeper swore to settle it
+#                    gr_asked           the blood-price was demanded lately (expires by itself)
+#                    gr_price           the blood-price last demanded
+#   on the offender   variable list gen_gr_named_in: every open entry naming them
+#   on the keeper     gen_gr_entries (pages written), the burden modifiers, and the gen_gr_l_* / gen_gr_r_*
+#                     copies the window reads (common/scripted_guis/00_gen_grudge_guis.txt)
+#   on the house      gen_gr_settled_count
+#
+# What writes an entry (common/on_action/00_gen_grudge_on_actions.txt -> gen_gr_enter_effect)
+#   ("near kin" = gen_gr_near_kin_trigger: the keeper, close family, spouse, heir)
+#   war     near kin lost a war as its defender              -> against the attacker
+#   blood   ANY member of the house was killed by an outsider -> against the killer
+#   chains  near kin was imprisoned                          -> against the gaoler
+#   plot    a hostile scheme against near kin was discovered -> against the schemer
+#   raid    a county the keeper holds was raided             -> against the raider
+#   land    near kin's title (county+) was revoked/usurped   -> against the new holder
+#   feud    the keeper and an outsider became rivals         -> against the rival
+#   A new kind needs: its on_action, gen_gr_kind_/gen_gr_body_ loc, a desc in events 0001 and 0100,
+#   and a line in KINDS in Desktop\ck3devtools\grudge_book\make_loc.py.
+#   The same offender doing the same kind of wrong again deepens the entry instead of adding a page.
+#
+# How an entry is settled (gen_gr_settle_effect, HOW = ...)
+#   paid      the offender paid the blood-price (gen_grudge.0100)
+#   sword     the keeper won a War of Reckoning (casus belli gen_gr_reckoning_cb)
+#   blood     the offender died at the hands of the keeper's house
+#   forgiven  the keeper struck it out unavenged, at a cost
+#   grave     the offender died with no heir to carry the debt
+#   An offender who dies otherwise passes the debt to their heir.
+#
+# What an open entry costs: from the first day, an alliance with the one named shames the keeper
+# (gen_gr_ally_named_effect, gen_grudge.0300: break it, strike the entries out, or bear the modifier).
+# Once ten years old it counts toward the keeper's burden
+# (gen_gr_refresh_burden_effect), and the keeper is asked to swear to it (gen_grudge.0200).
+
+gen_gr_culture_trigger = {
+	culture ?= { has_cultural_parameter = gen_grudge_book }
+}
+
+# A house strong enough to keep a book: landed, and either a duke or of a dynasty with a name.
+gen_gr_house_strong_trigger = {
+	is_landed = yes
+	highest_held_title_tier >= tier_county
+	OR = {
+		highest_held_title_tier >= tier_duchy
+		dynasty ?= { dynasty_prestige_level >= gen_gr_dynasty_level_needed_value }
+	}
+}
+
+# May have NEW wrongs entered. A head who falls below this keeps the book they have; and a head who has
+# lost all their land (an adventurer, a guest at another court) goes on writing in a book they already
+# keep (user, 2026-12-07: a deposed dwarf queen carries her book with her).
+gen_gr_keeper_trigger = {
+	is_alive = yes
+	is_house_head = yes
+	gen_gr_culture_trigger = yes
+	OR = {
+		gen_gr_house_strong_trigger = yes
+		AND = {
+			is_landed = no
+			gen_gr_has_book_trigger = yes
+		}
+	}
+}
+
+# Story-owner scope: an open entry against $TARGET$ was written this year. The loss of a seat and the war
+# that took it are one wrong, so whichever is written first keeps the other off the page.
+gen_gr_entered_this_year_against_trigger = {
+	any_owned_story = {
+		story_type = story_gen_grudge
+		gen_gr_entry_open_trigger = yes
+		exists = var:gr_offender
+		var:gr_offender = $TARGET$
+		var:gr_year = current_year
+		OR = {
+			var:gr_kind = flag:war
+			var:gr_kind = flag:land
+		}
+	}
+}
+
+gen_gr_has_book_trigger = {
+	any_owned_story = { story_type = story_gen_grudge }
+}
+
+# The decision to open the book.
+gen_gr_can_open_book_trigger = {
+	is_house_head = yes
+	OR = {
+		gen_gr_has_book_trigger = yes
+		gen_gr_keeper_trigger = yes
+	}
+}
+
+# Story scope.
+gen_gr_entry_open_trigger = {
+	NOT = { exists = var:gr_settled }
+}
+
+# Keeper scope: an AI keeper could start a War of Reckoning on $TARGET$ by script (the yearly effect).
+# Narrower than the casus belli's own rules, because start_war checks none of the game's.
+gen_gr_can_war_on_trigger = {
+	is_landed = yes
+	NOT = { government_has_flag = government_is_landless_adventurer }
+	in_diplomatic_range = $TARGET$
+	NOT = { has_truce = $TARGET$ }
+	NOT = { is_at_war_with = $TARGET$ }
+	NOT = { is_allied_to = $TARGET$ }
+	max_military_strength >= $TARGET$.gen_gr_war_strength_needed_value
+	$TARGET$ = {
+		is_landed = yes
+		is_imprisoned = no
+		NOT = { target_is_liege_or_above = prev }
+	}
+	NOT = { target_is_liege_or_above = $TARGET$ }
+	OR = {
+		AND = {
+			is_independent_ruler = yes
+			$TARGET$ = { is_independent_ruler = yes }
+		}
+		AND = {
+			exists = liege
+			$TARGET$ = { liege ?= prev.liege }
+		}
+	}
+}
+
+# Story scope: the offender can still be asked or fought.
+gen_gr_entry_offender_alive_trigger = {
+	exists = var:gr_offender
+	var:gr_offender = { is_alive = yes }
+}
+
+# Character scope: this keeper holds an open entry naming $TARGET$.
+gen_gr_has_open_against_trigger = {
+	any_owned_story = {
+		story_type = story_gen_grudge
+		gen_gr_entry_open_trigger = yes
+		exists = var:gr_offender
+		var:gr_offender = $TARGET$
+	}
+}
+
+# Keeper scope: $KIN$ is the keeper or someone near enough that a wrong to them is the keeper's to write:
+# parents, children, siblings, grandparents, grandchildren, a spouse, the heir. Only a killing is written
+# for the whole house; without this a large house fills its book with cousins nobody at court has met.
+gen_gr_near_kin_trigger = {
+	OR = {
+		this = $KIN$
+		is_close_family_of = $KIN$
+		is_spouse_of = $KIN$
+		$KIN$ = { is_primary_heir_of = prev }
+	}
+}
+
+# Character scope: $TARGET$ is someone whose wrong is worth writing down: alive, not of the keeper's own
+# house (those quarrels are the house's own business), not the keeper.
+gen_gr_outsider_trigger = {
+	$TARGET$ = {
+		is_alive = yes
+		NOT = { this = prev }
+		trigger_if = {
+			limit = { exists = house }
+			NOT = { house = prev.house }
+		}
+	}
+}
+
+# Story scope: the blood-price may be demanded now.
+gen_gr_entry_can_demand_trigger = {
+	gen_gr_entry_open_trigger = yes
+	gen_gr_entry_offender_alive_trigger = yes
+	NOT = { exists = var:gr_asked }
+	var:gr_offender = {
+		is_imprisoned = no
+		NOT = { is_at_war_with = prev.story_owner }
+	}
+	story_owner = {
+		is_imprisoned = no
+	}
+}
+
+# Story scope: the keeper may swear to settle it.
+gen_gr_entry_can_swear_trigger = {
+	gen_gr_entry_open_trigger = yes
+	gen_gr_entry_offender_alive_trigger = yes
+	NOT = { exists = var:gr_sworn }
+}
+
+# Story scope: may be struck out unavenged. An oath on it forbids that.
+gen_gr_entry_can_forgive_trigger = {
+	gen_gr_entry_open_trigger = yes
+	NOT = { exists = var:gr_sworn }
+}

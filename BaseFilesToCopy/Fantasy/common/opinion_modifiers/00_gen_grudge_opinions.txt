@@ -1,0 +1,25 @@
+﻿# The Book of Wrongs: opinion modifiers. Map: scripted_triggers/00_gen_grudge_triggers.txt.
+
+# The keeper's opinion of someone named in an open entry. Added when the entry is written (or passes
+# to an heir), removed when it is struck out; it does not fade by itself.
+gen_gr_in_the_book_opinion = {
+	opinion = -20
+}
+
+# The offender refused the blood-price: the keeper's opinion of them.
+gen_gr_refused_price_opinion = {
+	opinion = -20
+	years = 20
+}
+
+# The keeper demanded the blood-price: the offender's opinion of the keeper.
+gen_gr_demanded_price_opinion = {
+	opinion = -10
+	years = 10
+}
+
+# The offender paid: the keeper's opinion of them.
+gen_gr_paid_price_opinion = {
+	opinion = 15
+	years = 10
+}

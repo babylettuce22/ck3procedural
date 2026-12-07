@@ -127,6 +127,38 @@ public sealed record RulerProfile
         ("patient", "impatient"),
     ];
 
+    /// <summary>Whether a trait is one of the personality traits, which the profile keeps apart from the rest.</summary>
+    public static bool IsPersonality(string trait)
+        => trait == "sadistic" || PersonalityOpposites.Any(p => p.Positive == trait || p.Negative == trait);
+
+    /// <summary>
+    /// This profile with traits taken away and given, each filed where the writer expects it: an
+    /// education trait replaces the schooling (and moves the lifestyle with it when it is one of
+    /// the five), a personality trait joins the personality, anything else the other traits.
+    /// </summary>
+    public RulerProfile WithTraits(IEnumerable<string> removed, IEnumerable<string> added)
+    {
+        var gone = removed.ToHashSet(StringComparer.Ordinal);
+        var personality = PersonalityTraits.Where(t => !gone.Contains(t)).ToList();
+        var other = OtherTraits.Where(t => !gone.Contains(t)).ToList();
+        var result = this;
+
+        foreach (string trait in added)
+        {
+            if (trait.StartsWith("education_", StringComparison.Ordinal))
+            {
+                result = result with { EducationTrait = trait };
+                string[] parts = trait.Split('_');
+                if (parts.Length == 3 && Lifestyles.Contains(parts[1]) && int.TryParse(parts[2], out int level))
+                    result = result with { Lifestyle = parts[1], EducationLevel = level };
+            }
+            else if (IsPersonality(trait)) { if (!personality.Contains(trait)) personality.Add(trait); }
+            else if (!other.Contains(trait)) other.Add(trait);
+        }
+
+        return result with { PersonalityTraits = personality, OtherTraits = other };
+    }
+
     public static RulerProfile Build(
         Title county, string tier, string government, string ethos, int age, bool hasVassals,
         int seed, int salt, HeadOfFaith? headOfFaith = null)

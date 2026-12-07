@@ -479,6 +479,7 @@ gen_hornborn.0030 = {
 
 	immediate = {
 		gen_hb_load_cast_effect = yes
+		gen_hb_mend_fosterage_effect = yes
 		if = {
 			limit = {
 				scope:gen_hb_foster ?= { is_alive = yes }
@@ -614,6 +615,38 @@ gen_hornborn.0031 = {
 }
 
 # =====================================================================================
+#  0032 — Foster: the fosterage is looked in on (hidden, on the child, every two years to sixteen)
+# =====================================================================================
+# Children drift: a guardian assigned elsewhere, a foster lord's death, a court that moves. In the
+# observed AI games most fosterages had come loose by the next check, four or ten years on. This puts
+# them right while they still can be (gen_hb_mend_fosterage_effect) and ends the path when they cannot.
+gen_hornborn.0032 = {
+	type = character_event
+	hidden = yes
+
+	trigger = {
+		is_alive = yes
+		is_adult = no
+		has_character_flag = gen_hb_path_fostered
+	}
+
+	immediate = {
+		gen_hb_load_cast_effect = yes
+		gen_hb_mend_fosterage_effect = yes
+		if = {
+			limit = {
+				scope:gen_hb_foster ?= { is_alive = yes }
+				is_courtier_of = scope:gen_hb_foster
+			}
+			trigger_event = { id = gen_hornborn.0032 days = 720 }
+		}
+		else = {
+			gen_hb_switch_to_embraced_effect = yes
+		}
+	}
+}
+
+# =====================================================================================
 #  0040/0041 — Hide: Why Must I Wear the Cap? (age ~8)
 # =====================================================================================
 gen_hornborn.0040 = {
@@ -678,6 +711,7 @@ gen_hornborn.0041 = {
 	option = {
 		name = gen_hornborn.0041.b
 		custom_tooltip = gen_hornborn.0041.b.tt
+		debug_log = "GEN_HB year=[GetCurrentDate.GetYear] hidden_parent_told_truth"
 		scope:gen_hb_child = {
 			gen_hb_switch_to_embraced_effect = yes
 			add_opinion = {
@@ -761,6 +795,7 @@ gen_hornborn.0050 = {
 	immediate = {
 		add_character_flag = gen_hb_came_of_age	# lapses the secret (is_valid)
 		gen_hb_load_cast_effect = yes
+		gen_hb_mend_fosterage_effect = yes
 		if = {
 			limit = {
 				has_character_flag = gen_hb_path_hidden

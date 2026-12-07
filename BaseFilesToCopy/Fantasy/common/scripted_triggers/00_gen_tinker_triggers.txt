@@ -67,3 +67,49 @@ gen_tk_project_is_trigger = {
 	exists = var:gen_tk_project
 	var:gen_tk_project = $PROJECT$
 }
+
+# AI only: this tinkerer saves up for a big project instead of settling for a curio (user, 2026-12-07).
+# In the observed AI games about 60% of everything built was a curio, because the AI went to the bench
+# as soon as it had a little gold and the curio was all it could afford. The greedy and the diligent
+# wait for waterworks; the wrathful and the ambitious for a war engine. On the tinkerer.
+gen_tk_ai_saves_for_mill_trigger = {
+	is_ai = yes
+	is_landed = yes
+	OR = {
+		# Widened after the first observed game with the rule (16 curios, 5 engines, 1 waterworks): the
+		# three original conditions fit too few gnome rulers to move the mix.
+		has_trait = greedy
+		has_trait = diligent
+		has_trait = patient
+		has_trait = temperate
+		has_trait = just
+		ai_greed >= low_positive_ai_value
+	}
+}
+
+gen_tk_ai_saves_for_engine_trigger = {
+	is_ai = yes
+	is_landed = yes
+	NOT = { gen_tk_ai_saves_for_mill_trigger = yes }
+	OR = {
+		has_trait = wrathful
+		has_trait = ambitious
+		has_trait = brave
+		has_trait = vengeful
+		ai_boldness >= medium_positive_ai_value
+	}
+}
+
+# The saver has not yet put the price together: stay away from the bench.
+gen_tk_ai_still_saving_trigger = {
+	OR = {
+		AND = {
+			gen_tk_ai_saves_for_mill_trigger = yes
+			gold < gen_tk_cost_mill_value
+		}
+		AND = {
+			gen_tk_ai_saves_for_engine_trigger = yes
+			gold < gen_tk_cost_engine_value
+		}
+	}
+}

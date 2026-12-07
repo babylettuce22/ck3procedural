@@ -3056,11 +3056,17 @@ public sealed partial class MainForm : ChromeForm
                 $"Writing the mod rebuilds the world from the current settings. Your "
                 + $"{Count(_edits.EditedCount, "edit")} will be laid back over the new world wherever "
                 + "the same title, culture, faith or ruler is generated again, and written with it. "
-                + "Anything the new settings no longer produce is dropped — the log says how many.\n\n"
+                + "Anything the new settings no longer produce is listed in the log and kept beside "
+                + "the mod, in case a later world has it again.\n\n"
                 + "Write the mod?",
                 "Edits carry over", MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
 
             if (keep != DialogResult.OK) return;
+            carried = _edits.Export(_source.Detail);
+        }
+        else if (_edits.HasEditsToKeep)
+        {
+            // Nothing edited in this world, but saved edits are still waiting for one they fit.
             carried = _edits.Export(_source.Detail);
         }
 
@@ -3109,6 +3115,25 @@ public sealed partial class MainForm : ChromeForm
             Console.WriteLine();
             Console.WriteLine("The world can now be edited — click any title, culture or faith map.");
             RestoreEdits(carried, modDir);
+
+            // Last, once everything the tool lays down is there: record it, and put back the files
+            // that were changed by hand before this write. See Core.ModManifest.
+            try
+            {
+                Core.ModManifest.Outcome kept;
+                using (new WaitCursorFor(this)) kept = await Task.Run(() => Core.ModManifest.FinishWrite(modDir));
+                if (kept.Conflicts.Count > 0)
+                    MessageBox.Show(this,
+                        $"{kept.Found} files in this mod had been changed by hand. {kept.Kept.Count} were kept. "
+                        + $"{kept.Conflicts.Count} could not be, because this write produces those files differently "
+                        + $"than the last one did; the new files stand, and your copies are in:\n\n{kept.Backup}\n\n"
+                        + "The log lists them.",
+                        "Hand-edited files", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"  hand edits: the record of this write could not be saved ({ex.Message})");
+            }
 
             OfferToEnableMod(modDir);
         }
@@ -3332,6 +3357,7 @@ public sealed partial class MainForm : ChromeForm
         if (applied == 0)
         {
             Console.WriteLine($"  edits: none carried over{dropped}");
+            foreach (string line in _edits.UnmatchedReport()) Console.WriteLine(line);
             return;
         }
 
@@ -3346,6 +3372,7 @@ public sealed partial class MainForm : ChromeForm
             _edits.MarkWritten();
             SaveEdits(modDir);
             Console.WriteLine($"  edits: {applied} carried over and written into the mod{dropped}");
+            foreach (string line in _edits.UnmatchedReport()) Console.WriteLine(line);
         }
         catch (Exception ex)
         {
@@ -3364,7 +3391,7 @@ public sealed partial class MainForm : ChromeForm
     {
         string path = Path.Combine(modDir, EditOverlay.FileName);
 
-        if (_edits.EditedCount == 0)
+        if (!_edits.HasEditsToKeep)
         {
             if (File.Exists(path)) File.Delete(path);
             return;

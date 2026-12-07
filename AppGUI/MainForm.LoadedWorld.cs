@@ -213,7 +213,11 @@ public sealed partial class MainForm
             using (new WaitCursorFor(this)) count = _loadedWorld.World.Save();
             ShowLoadedPending();
             _status.Text = count == 0 ? "No changes to save" : $"Saved {count} files in the loaded world";
-            if (count > 0) Console.WriteLine($"Saved {count} files. Original files backed up to: {_loadedWorld.World.LastBackup}");
+            if (count > 0)
+            {
+                Console.WriteLine($"Saved {count} files. Original files backed up to: {_loadedWorld.World.LastBackup}");
+                RecordLoadedEdits();
+            }
             return true;
         }
         catch (Exception ex)
@@ -221,6 +225,33 @@ public sealed partial class MainForm
             Console.WriteLine(ex);
             MessageBox.Show(this, ex.Message, "Could not save world", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Puts what was just saved into the overlay beside the mod, so generating the mod again lays
+    /// these edits back over it. The save has already succeeded and stands whatever happens here:
+    /// a record that cannot be written costs the carry-over, not the edits.
+    /// </summary>
+    private void RecordLoadedEdits()
+    {
+        if (_loadedWorld is null) return;
+        try
+        {
+            if (_loadedWorld.Carry.Record() is { } carry)
+            {
+                Console.WriteLine("  " + char.ToUpperInvariant(carry.Summary[0]) + carry.Summary[1..] + ".");
+                if (carry.LeftCount > 0)
+                    _status.Text += $" — {carry.LeftCount} edited values will not survive a regenerate (see the log)";
+            }
+            else
+            {
+                Console.WriteLine("  This folder has no generation record, so the edits were not recorded for a regenerate.");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"  The edits are saved, but could not be recorded for a regenerate: {ex.Message}");
         }
     }
 

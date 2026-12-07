@@ -156,6 +156,7 @@ gen_tk_apply_outcome_effect = {
 # piece; Fate of Iberia art), else a clockwork songbird trinket (vanilla's toy). Quality + wealth set the
 # rarity: masterwork 85 + 60 = 145 (famed), works 50 + 35 = 85 (masterwork).
 gen_tk_deliver_curio_effect = {
+	debug_log = "GEN_TK year=[GetCurrentDate.GetYear] delivered_curio"
 	scope:gen_tk_beneficiary = {
 		# Vanilla's feature selection reads scope:owner and scope:wealth (see set_artifact_rarity_famed).
 		save_scope_as = owner
@@ -280,6 +281,7 @@ gen_tk_make_curio_effect = {
 # ---------------------------------------------------------------- Waterworks
 # On the beneficiary's capital county, 20 years. A masterwork replaces a lesser one.
 gen_tk_deliver_mill_effect = {
+	debug_log = "GEN_TK year=[GetCurrentDate.GetYear] delivered_mill"
 	if = {
 		limit = { exists = scope:gen_tk_beneficiary.capital_county }
 		scope:gen_tk_beneficiary.capital_county = {
@@ -316,6 +318,7 @@ gen_tk_deliver_mill_effect = {
 # ---------------------------------------------------------------- War engine
 # On the beneficiary, 10 years.
 gen_tk_deliver_engine_effect = {
+	debug_log = "GEN_TK year=[GetCurrentDate.GetYear] delivered_engine"
 	scope:gen_tk_beneficiary = {
 		if = {
 			limit = { has_character_modifier = gen_tk_war_engine_modifier }
@@ -344,6 +347,7 @@ gen_tk_deliver_engine_effect = {
 # ---------------------------------------------------------------- Clockwork limb
 # A hand for the maimed, else a leg for the one-legged; the trait stays. Permanent.
 gen_tk_deliver_limb_effect = {
+	debug_log = "GEN_TK year=[GetCurrentDate.GetYear] delivered_limb"
 	scope:gen_tk_beneficiary = {
 		if = {
 			limit = {
@@ -384,6 +388,7 @@ gen_tk_deliver_limb_effect = {
 # ---------------------------------------------------------------- Grand invention
 # Renown for the beneficiary, and a push to their people's current fascination.
 gen_tk_deliver_invention_effect = {
+	debug_log = "GEN_TK year=[GetCurrentDate.GetYear] delivered_invention"
 	scope:gen_tk_beneficiary = {
 		add_prestige = gen_tk_invention_prestige_value
 		if = {
@@ -432,6 +437,7 @@ gen_tk_reward_apprentice_effect = {
 # Uses the dice already rolled by gen_tk_roll_outcome_details_effect. Never fatal: a tinkerer at the
 # worst of wounds stays there.
 gen_tk_explosion_effect = {
+	debug_log = "GEN_TK year=[GetCurrentDate.GetYear] explosion"
 	scope:gen_tk_at_lever = {
 		increase_wounds_no_death_effect = { REASON = accident }
 		if = {

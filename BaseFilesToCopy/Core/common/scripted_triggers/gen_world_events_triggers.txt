@@ -4,6 +4,8 @@
 gen_world_census_realm_trigger = {
 	is_landed = yes
 	highest_held_title_tier >= tier_county
+	# The wilderness and ruins holders are not realms.
+	NOT = { has_trait = wilderness }
 }
 
 # The two tunable thresholds live in script_values/gen_world_events_values.txt.
@@ -26,4 +28,37 @@ gen_world_events_recipient_trigger = {
 	is_landed = yes
 	is_available_adult = yes
 	highest_held_title_tier >= tier_county
+}
+
+# The Breaking of Realms: many more realms than a year ago.
+gen_world_shatter_trigger = {
+	has_global_variable = gen_world_prev_realm_count
+	has_global_variable = gen_world_new_realms
+	global_var:gen_world_prev_realm_count >= gen_world_war_minimum_realms_value
+	global_var:gen_world_new_realms >= gen_world_shatter_minimum_new_realms_value
+	global_var:gen_world_realm_growth_percent >= gen_world_shatter_growth_percent_value
+}
+
+# The Map Redrawn: far fewer realms than at the high point.
+gen_world_redrawn_trigger = {
+	has_global_variable = gen_world_realm_peak
+	global_var:gen_world_realm_peak >= gen_world_redrawn_peak_minimum_value
+	global_var:gen_world_realm_count <= gen_world_redrawn_ceiling_value
+}
+
+# The Great Realm: one realm holds a large share of all realm land.
+gen_world_great_realm_trigger = {
+	has_global_variable = gen_world_largest_ruler
+	has_global_variable = gen_world_largest_share
+	global_var:gen_world_realm_count >= gen_world_great_realm_minimum_realms_value
+	global_var:gen_world_largest_share >= gen_world_great_realm_share_percent_value
+	global_var:gen_world_largest_ruler = { is_alive = yes }
+}
+
+# Crowns Too Heavy: many realms ruled by children at once.
+gen_world_child_rulers_trigger = {
+	has_global_variable = gen_world_child_realm_count
+	global_var:gen_world_realm_count >= gen_world_war_minimum_realms_value
+	global_var:gen_world_child_realm_count >= gen_world_child_minimum_value
+	global_var:gen_world_child_percent >= gen_world_child_share_percent_value
 }

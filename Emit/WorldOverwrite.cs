@@ -171,6 +171,9 @@ public static class WorldOverwrite
             throw new DirectoryNotFoundException(
                 $"The mod folder '{modDir}' is no longer there. Write the mod again before editing it.");
 
+        // What this rewrites stays the tool's own in the manifest; see Core.ModManifest.
+        using var tracked = Core.ModManifest.Track(modDir);
+
         if (aspects.HasFlag(WorldAspect.TitleNames))
             ContentWriter.WriteLocalisation(modDir, result.Titles, written.WaterNames,
                 result.Provinces, written.BaronyCount, written.LandCount, written.RiverCount);

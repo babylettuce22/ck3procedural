@@ -1,0 +1,66 @@
+﻿# The Long Memory: among this people a great house writes down every wrong done to it, and the book
+# passes from house head to house head until each entry is settled. Its parameter, gen_grudge_book, is
+# what the whole ledger reads (00_gen_grudge_triggers.txt has the map of the system).
+#
+# Every dwarf culture starts with it: Cultures.RaceCustoms in the generator guarantees it.
+tradition_gen_long_memory = {
+	category = societal
+
+	layers = {
+		0 = diplo
+		1 = mena
+		4 = quill.dds
+	}
+
+	parameters = {
+		gen_grudge_book = yes
+	}
+
+	character_modifier = {
+		dynasty_house_opinion = 5
+	}
+
+	cost = {
+		prestige = {
+			add = {
+				value = tradition_base_cost
+				desc = BASE
+				format = "BASE_VALUE_FORMAT"
+			}
+			if = {
+				limit = {
+					NOR = {
+						culture_pillar:ethos_stoic = { is_in_list = traits }
+						culture_pillar:ethos_bellicose = { is_in_list = traits }
+						culture_pillar:ethos_egalitarian = { is_in_list = traits }
+					}
+				}
+				add = {
+					value = tradition_incompatible_ethos_penalty
+					desc = not_bellicose_egalitarian_or_stoic_desc
+				}
+			}
+			if = {
+				limit = {
+					culture_tradition_reduction_trigger = { TRADITION = tradition_gen_long_memory }
+				}
+				multiply = {
+					value = 0.5
+					desc = inspired_by_culture_desc
+				}
+			}
+			multiply = tradition_replacement_cost_if_relevant
+		}
+	}
+
+	# A dwarvish custom: a culture head who is not a dwarf almost never reaches for it.
+	ai_will_do = {
+		value = 5
+		if = {
+			limit = {
+				scope:character ?= { has_trait = phenotype_stocky }
+			}
+			value = 150
+		}
+	}
+}

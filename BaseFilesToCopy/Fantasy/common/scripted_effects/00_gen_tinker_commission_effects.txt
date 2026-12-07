@@ -15,6 +15,7 @@
 # On the TINKERER, in the commission's on_accept (scope:actor = patron). Paid amounts are saved before
 # the gold moves, while the ticked option still decides them.
 gen_tk_commission_record_effect = {
+	debug_log = "GEN_TK year=[GetCurrentDate.GetYear] commission_taken"
 	gen_tk_commission_clear_effect = yes
 	set_variable = {
 		name = gen_tk_commission_price
@@ -67,6 +68,7 @@ gen_tk_commission_clear_effect = {
 # stage check notices the cell, the project carries on as their own, so a refunded patron is never
 # also handed the contraption.
 gen_tk_commission_lost_effect = {
+	debug_log = "GEN_TK year=[GetCurrentDate.GetYear] commission_lost"
 	if = {
 		limit = {
 			exists = var:gen_tk_patron

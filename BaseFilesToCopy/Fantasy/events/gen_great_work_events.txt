@@ -2159,7 +2159,7 @@ gen_great_work.0600 = {
 # The maker named a pupil, and asked in writing that the work go to them.
 gen_great_work.0601 = {
 	type = character_event
-	title = gen_great_work.0601.t
+	title = gen_great_work.0601.title
 	desc = {
 		desc = gen_great_work.0601.desc.intro
 		first_valid = {
@@ -2464,6 +2464,7 @@ gen_great_work.0602 = {
 			trigger_event = gen_great_work.0603
 		}
 		else = {
+			debug_log = "GEN_GW year=[GetCurrentDate.GetYear] seal_why heir_chose"
 			gen_gw_seal_unfinished_effect = { HOLDER = root }
 		}
 
@@ -2578,6 +2579,7 @@ gen_great_work.0603 = {
 				}
 			}
 		}
+		debug_log = "GEN_GW year=[GetCurrentDate.GetYear] seal_why heir_refused_pupil"
 		gen_gw_seal_unfinished_effect = { HOLDER = root }
 		stress_impact = {
 			compassionate = minor_stress_impact_gain
@@ -2727,6 +2729,7 @@ gen_great_work.0604 = {
 				}
 			}
 		}
+		debug_log = "GEN_GW year=[GetCurrentDate.GetYear] seal_why heir_refused_claimant"
 		gen_gw_seal_unfinished_effect = { HOLDER = root }
 
 		ai_chance = {

@@ -388,6 +388,10 @@ public static class Governments
 {
     private const double ClanAridity = 0.40;
 
+    /// <summary>The clan line with <see cref="MapConfig.WiderClanLands"/> on: about a fifth arid ground.
+    /// 0.28 moved two counties on a dry test map (h121, 2026-12-04); this is the reach Common promises.</summary>
+    private const double WideClanAridity = 0.22;
+
     private static bool IsArid(TerrainClass t) => t is TerrainClass.Desert or TerrainClass.Drylands
         or TerrainClass.Steppe or TerrainClass.DesertMountains;
 
@@ -499,6 +503,14 @@ public static class Governments
             if (counties.Count == 0) return new GovernmentMap(assigned, adminTitles, nomadTitles);
         }
 
+        // How dry a people or a realm has to be to lean clan, and the tribal cutoffs: Wider Clan
+        // Lands and Wider Tribal Lands move them (see MapConfig). Off, they are the constants the
+        // cascade always used.
+        double clanAridity = cfg.WiderClanLands ? WideClanAridity : ClanAridity;
+        int tribalEraLine = cfg.WiderTribalLands ? 1100 : 950;
+        int wildTribalEraLine = cfg.WiderTribalLands ? 1250 : 1100;
+        double tribalDevBump = cfg.WiderTribalLands ? 3.0 : 0.0;
+
         // --- 1. Identify Clan-leaning heritages ---
         var clanHeritage = new HashSet<Heritage>();
         if (cultures is not null)
@@ -512,7 +524,7 @@ public static class Governments
             }
 
             foreach (var (heritage, (sum, count)) in aridity)
-                if (count > 0 && sum / count >= ClanAridity) clanHeritage.Add(heritage);
+                if (count > 0 && sum / count >= clanAridity) clanHeritage.Add(heritage);
         }
 
         // --- 2. Group counties by their independent top liege realm ---
@@ -629,7 +641,11 @@ public static class Governments
                 nomadTitles.Add(HistoryWriter.Primary(topLiege, realms));
             }
             // C. Clan Realm (Arid heritages or dry terrain with decent settlement)
-            else if ((capitalCulture is not null && clanHeritage.Contains(capitalCulture.Heritage)) || avgAridity >= ClanAridity)
+            //
+            // A realm that leans clan rolls Clan share for it; one that misses goes on down to the
+            // tribal-or-feudal clauses like any other realm.
+            else if (((capitalCulture is not null && clanHeritage.Contains(capitalCulture.Heritage)) || avgAridity >= clanAridity)
+                     && Keeps(cfg.ClanShare, draw))
             {
                 realmGovernment = GovernmentMap.Clan;
             }
@@ -638,18 +654,17 @@ public static class Governments
             // Early and undeveloped is tribal unless the capital sits on fertile ground. Note the
             // escape hatch is narrower than it reads: cultivation makes Farmlands about 2% of
             // provinces by design and nothing assigns Floodplains at all, so at any start before 950
-            // this clause — not the avgDev < 7 one below it — is what decides tribal-versus-feudal
-            // for nearly every realm the nomad and clan clauses did not already take.
-            else if (cfg.EraYear < 950 && avgDev < 12.0
-                     && capitalDomTerrain is not (TerrainClass.Farmlands or TerrainClass.Floodplains))
-            {
-                realmGovernment = GovernmentMap.Tribal;
-            }
-            else if (capitalDomTerrain is TerrainClass.Taiga or TerrainClass.Arctic or TerrainClass.Jungle or TerrainClass.Wetlands && cfg.EraYear < 1100)
-            {
-                realmGovernment = GovernmentMap.Tribal;
-            }
-            else if (avgDev < 7.0)
+            // this clause — not the avgDev < 7 one — is what decides tribal-versus-feudal for nearly
+            // every realm the nomad and clan clauses did not already take. Then the wild lands
+            // (taiga, arctic, jungle, wetland capitals) before 1100, then poverty at any date.
+            //
+            // A realm that leans tribal rolls Tribal share for it; one that misses is feudal.
+            else if (((cfg.EraYear < tribalEraLine && avgDev < 12.0 + tribalDevBump
+                          && capitalDomTerrain is not (TerrainClass.Farmlands or TerrainClass.Floodplains))
+                      || (capitalDomTerrain is TerrainClass.Taiga or TerrainClass.Arctic or TerrainClass.Jungle or TerrainClass.Wetlands
+                          && cfg.EraYear < wildTribalEraLine)
+                      || avgDev < 7.0 + tribalDevBump)
+                     && Keeps(cfg.TribalShare, draw))
             {
                 realmGovernment = GovernmentMap.Tribal;
             }
@@ -701,7 +716,8 @@ public static class Governments
                     nomadTitles.Add(county);
                 }
                 // 3. Merchant Republic ports
-                else if (realmGovernment is GovernmentMap.Feudal or GovernmentMap.Clan && IsRepublic(county, cLevel, countyDraw))
+                else if (realmGovernment is GovernmentMap.Feudal or GovernmentMap.Clan
+                         && IsRepublic(county, cLevel, countyDraw, realmGovernment == GovernmentMap.Clan))
                 {
                     assigned[county] = GovernmentMap.Republic;
                 }
@@ -743,11 +759,24 @@ public static class Governments
 
         return new GovernmentMap(assigned, adminTitles, nomadTitles);
 
-        bool IsRepublic(Title county, int level, Rng draw)
-            => cfg.RepublicShare > 0
-               && IsCoastal(county, coastal)
-               && level >= 10
-               && draw.NextDouble() < cfg.RepublicShare;
+        // A port of some prosperity, or with Inland Republics on, any county of a feudal realm
+        // developed well past it. A clan realm's ports roll their own share and its inland counties
+        // never do: raising republics should not hollow out the clans (on a dry test map it took
+        // clan land from 63 counties to 15, 2026-12-04). Both shares default to 0.1, so the old
+        // single share is what a default world still rolls.
+        bool IsRepublic(Title county, int level, Rng draw, bool clanRealm)
+        {
+            double share = clanRealm ? cfg.ClanRealmRepublicShare : cfg.RepublicShare;
+            return share > 0
+                   && (IsCoastal(county, coastal) ? level >= 10
+                       : !clanRealm && cfg.InlandRepublics && level >= MapConfig.InlandRepublicDevelopment)
+                   && draw.NextDouble() < share;
+        }
+
+        // Whether a realm that leans towards a government takes it. No draw at all at 1, so a world
+        // left at the default draws exactly the numbers it always did.
+        static bool Keeps(double share, Rng draw)
+            => share >= 1 || (share > 0 && draw.Chance(share));
 
         // All Under Heaven's regional varieties, laid over the government the cascade chose. Each
         // is the vanilla government it varies with a regional twist, so each is only offered to a

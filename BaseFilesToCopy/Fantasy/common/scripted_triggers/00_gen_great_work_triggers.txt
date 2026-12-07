@@ -19,11 +19,27 @@ gen_gw_has_work_trigger = {
 	any_owned_story = { type = story_gen_great_work }
 }
 
-# May swear a Great Work: the custom, the crown, a first oath, and years still ahead.
+# A house below the crown keeps one Great Work at a time (user, 2026-12-07): a count or duke may swear
+# only while no one else of the house is at work on one. Kings and above are not bound by it.
+gen_gw_house_bench_free_trigger = {
+	OR = {
+		highest_held_title_tier >= tier_kingdom
+		NOT = { exists = house }
+		house = {
+			NOT = {
+				any_house_member = { gen_gw_has_work_trigger = yes }
+			}
+		}
+	}
+}
+
+# May swear a Great Work: the custom, a landed seat (count or above; the house rule above is checked by
+# the decision's is_valid so the player is told why), a first oath, and years still ahead.
 gen_gw_can_swear_trigger = {
 	gen_gw_has_long_labour_trigger = yes
 	is_adult = yes
-	highest_held_title_tier >= tier_kingdom
+	is_landed = yes
+	highest_held_title_tier >= tier_county
 	NOT = { has_character_flag = gen_gw_has_sworn }
 	NOT = { gen_gw_has_work_trigger = yes }
 	NOT = { has_trait = world_weary }

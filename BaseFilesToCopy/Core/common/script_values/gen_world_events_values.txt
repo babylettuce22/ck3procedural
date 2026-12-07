@@ -13,3 +13,81 @@ gen_world_war_percent_value = {
 	divide = global_var:gen_world_realm_count
 	multiply = 100
 }
+
+# The Breaking of Realms: the count of realms jumps in a single year. Both must hold.
+# Measured on four campaigns (Oct-Nov 2026, 160 census years): 33->79, 88->132, 39->58 and 29->39
+# passed; ordinary years move by a handful either way. About once in 30-40 years.
+gen_world_shatter_minimum_new_realms_value = 10
+gen_world_shatter_growth_percent_value = 30
+gen_world_shatter_cooldown_years_value = 20
+
+# The Map Redrawn: the count has fallen to this share of its highest point since the event last
+# fired (or since the campaign began). Same campaigns: 91 -> 67 over eleven years passed once;
+# 160 -> 129 over twenty did not.
+gen_world_redrawn_peak_minimum_value = 20
+gen_world_redrawn_percent_of_peak_value = 75
+gen_world_redrawn_ceiling_value = {
+	value = global_var:gen_world_realm_peak
+	multiply = gen_world_redrawn_percent_of_peak_value
+	divide = 100
+}
+
+# The Great Realm: one ruler's realm holds this share of every county the census realms hold.
+# NOT measured over time. Start-date worlds sat at 24-28% (three saves), so 40 is a realm that has
+# grown well past where these worlds begin. The text says "two counties in every five".
+gen_world_great_realm_share_percent_value = 40
+gen_world_great_realm_minimum_realms_value = 5
+gen_world_great_realm_cooldown_years_value = 50
+
+# Crowns Too Heavy: this share of realms, and at least this many, ruled by a child under 16.
+# NOT measured over time. Three saves had 2-5% of independent rulers under 20. The text says
+# "one court in ten".
+gen_world_child_minimum_value = 4
+gen_world_child_share_percent_value = 10
+gen_world_child_cooldown_years_value = 30
+
+# Only evaluated by the census when the denominators are positive.
+gen_world_child_percent_value = {
+	value = global_var:gen_world_child_realm_count
+	divide = global_var:gen_world_realm_count
+	multiply = 100
+}
+gen_world_largest_share_value = {
+	value = global_var:gen_world_largest_realm_size
+	divide = global_var:gen_world_realm_size_total
+	multiply = 100
+}
+gen_world_new_realms_value = {
+	value = global_var:gen_world_realm_count
+	subtract = global_var:gen_world_prev_realm_count
+}
+gen_world_realm_growth_percent_value = {
+	value = gen_world_new_realms_value
+	divide = global_var:gen_world_prev_realm_count
+	multiply = 100
+}
+
+# Numbers printed in event text. Each reads the census, so the text shows what was counted.
+# Both The Breaking of Realms and The Map Redrawn print "before": the on_action sets
+# gen_world_text_courts_before to last year's count or to the old high-water mark.
+gen_world_text_courts_before_value = {
+	value = 0
+	if = {
+		limit = { exists = global_var:gen_world_text_courts_before }
+		value = global_var:gen_world_text_courts_before
+	}
+}
+gen_world_text_courts_now_value = {
+	value = 0
+	if = {
+		limit = { exists = global_var:gen_world_realm_count }
+		value = global_var:gen_world_realm_count
+	}
+}
+gen_world_text_child_courts_value = {
+	value = 0
+	if = {
+		limit = { exists = global_var:gen_world_child_realm_count }
+		value = global_var:gen_world_child_realm_count
+	}
+}

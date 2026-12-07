@@ -3414,8 +3414,81 @@ public sealed class MapConfig : CustomTypeDescriptor
     [Category("11 Rulers")]
     [AzgaarIncompat("Governments come from each state's own form and type — a republic is one because Azgaar " +
                     "called it one. Read again only for counties no state claims.")]
-    [Description("Share of settled, prosperous coastal counties that start as merchant republics. Their capital is a city rather than a castle, so this also changes what those counties hold.")]
+    [Description("Share of settled, prosperous coastal counties in feudal realms that start as merchant republics (clan realms have their own share, below). Their capital is a city rather than a castle, so this also changes what those counties hold.")]
     public double RepublicShare { get; set; } = 0.1;
+
+    /// <summary>
+    /// Lets developed inland counties roll for a republic too, not only ports. Vanilla's republics
+    /// are all ports, so this is off by default; it exists because the share alone cannot make a
+    /// republic-heavy world — even at 1 it only reaches the coast's developed counties.
+    /// </summary>
+    [Category("11 Rulers")]
+    [DisplayName("Inland Republics")]
+    [AzgaarIncompat("Governments come from each state's own form and type — a republic is one because Azgaar " +
+                    "called it one. Read again only for counties no state claims.")]
+    [Description("Let well-developed inland counties become republics too, at the same Republic share, rather than only prosperous ports. Their capital becomes a city like a port republic's.")]
+    public bool InlandRepublics { get; set; }
+
+    /// <summary>
+    /// The republic share for ports inside clan realms, apart from <see cref="RepublicShare"/> (which
+    /// is now the feudal realms'), so raising republics need not carve up the clans. Both default to
+    /// 0.1, the one share the generator used to roll for either.
+    /// </summary>
+    [Category("11 Rulers")]
+    [DisplayName("Republic share in clan realms")]
+    [AzgaarIncompat("Governments come from each state's own form and type — a republic is one because Azgaar " +
+                    "called it one. Read again only for counties no state claims.")]
+    [Description("Share of settled, prosperous coastal counties in Clan realms that start as merchant republics. Republic share covers feudal realms; this one is kept apart so more republics need not mean fewer clans. Inland Republics never applies inside a clan realm.")]
+    public double ClanRealmRepublicShare { get; set; } = 0.1;
+
+    /// <summary>The development an inland county needs to roll for a republic when <see cref="InlandRepublics"/> is on.</summary>
+    public const int InlandRepublicDevelopment = 14;
+
+    /// <summary>
+    /// Share of clan-leaning realms that start as clans. A realm leans clan when its people's
+    /// heritage lives on dry ground, or its own lands do; that test used to decide alone, with no
+    /// roll, so 1 (every one of them) is the old behaviour. A realm that misses goes on down the
+    /// cascade and becomes tribal or feudal by the usual rules.
+    /// </summary>
+    [Category("11 Rulers")]
+    [DisplayName("Clan share")]
+    [AzgaarIncompat("Governments come from each state's own form and type — a sultanate is a clan because " +
+                    "Azgaar called it one. Read again only for counties no state claims.")]
+    [Description("Share of clan-leaning realms (a people of the dry lands, or a realm mostly on arid ground) that start as Clans. 1 is every one of them; 0 means no clans, and those realms become tribal or feudal by the usual rules instead.")]
+    public double ClanShare { get; set; } = 1.0;
+
+    /// <summary>
+    /// Lowers the aridity that makes a people or a realm lean clan, from 0.40 to 0.22, so clans
+    /// reach out of the deserts into the drylands and steppe margins around them.
+    /// </summary>
+    [Category("11 Rulers")]
+    [DisplayName("Wider Clan Lands")]
+    [AzgaarIncompat("Governments come from each state's own form and type. Read again only for counties no state claims.")]
+    [Description("Clans reach beyond the deserts: a people or realm leans clan from about a fifth arid ground rather than two fifths.")]
+    public bool WiderClanLands { get; set; }
+
+    /// <summary>
+    /// Share of tribal-leaning realms that start tribal. A realm leans tribal when it is early and
+    /// undeveloped, or seated in taiga, arctic, jungle or wetland before 1100, or poorly developed
+    /// at any date. 1 (every one of them) is the old behaviour; a realm that misses is feudal.
+    /// </summary>
+    [Category("11 Rulers")]
+    [DisplayName("Tribal share")]
+    [AzgaarIncompat("Governments come from each state's own form and type. Read again only for counties no state claims.")]
+    [Description("Share of tribal-leaning realms (early and undeveloped, seated in the wild north, jungle or fens, or poor at any date) that start Tribal. 1 is every one of them; 0 means no tribes, and those realms start feudal instead.")]
+    public double TribalShare { get; set; } = 1.0;
+
+    /// <summary>
+    /// Moves every tribal cutoff later and higher: the early-era line from 950 to 1100, the wild
+    /// lands' from 1100 to 1250, and the development a realm needs to count as settled up by three.
+    /// The early-era line has to pass 1066 to mean anything at the Quick page's default era: at
+    /// 1050 it moved nothing on a 1066 world (measured 2026-12-04).
+    /// </summary>
+    [Category("11 Rulers")]
+    [DisplayName("Wider Tribal Lands")]
+    [AzgaarIncompat("Governments come from each state's own form and type. Read again only for counties no state claims.")]
+    [Description("Tribes last longer and reach further: undeveloped realms stay tribal until 1100 rather than 950, the wild north, jungle and fens until 1250, and a realm needs a little more development to count as settled.")]
+    public bool WiderTribalLands { get; set; }
 
     [Category("11 Rulers")]
     [AzgaarIncompat("Governments come from each state's own form and type, and no Azgaar form word maps to " +
@@ -3478,6 +3551,27 @@ public sealed class MapConfig : CustomTypeDescriptor
     [Description("Share of feudal realms of a martial people (Bellicose ethos), duchy rank or above, that start as Martial: the warrior houses' feudalism, with house aspirations, county noble families, knights and cheaper archer cavalry and heavy infantry. Requires All Under Heaven; becomes Feudal without it.")]
     [DisplayName("Martial share")]
     public double SoryoShare { get; set; } = 0.3;
+
+    /// <summary>
+    /// How many prince-bishops (<see cref="MapGen.PrinceBishops"/>), as a multiple of vanilla's own
+    /// rate: 3 % of a see's counties in 867 rising to 6 % in 1178. They are the theocracies a world
+    /// has besides its landed heads of faith, so this is the theocracy amount. Each lord gives up at
+    /// most one county, so a large multiple stops where the lords run out.
+    /// </summary>
+    [Category("11 Rulers")]
+    [DisplayName("Prince-bishop amount")]
+    [Description("How many counties inside a faith's sees start held by a theocrat of the faith (an ecclesiastical prince-bishop, as Mainz or Cologne), as a multiple of vanilla's own rate: 3% of a see's counties in 867 rising to 6% by 1178. 0 gives none, 2 twice as many. Each lord gives up at most one county, so very high values stop where the lords run out. Needs Generated sees.")]
+    public double PrinceBishopScale { get; set; } = 1.0;
+
+    /// <summary>
+    /// Whether a generated spiritual head of faith is seated on land (<see cref="MapGen.HeadSeats"/>).
+    /// Off, every one stays a landless cleric, as before 2026-10-01: poor, and never able to pay for
+    /// an Ecumenical Council.
+    /// </summary>
+    [Category("11 Rulers")]
+    [DisplayName("Landed heads of faith")]
+    [Description("Seat each generated spiritual head of faith on a small theocratic state around a holy site, as the Pope holds the Papal States, usually under a king or emperor of the faith. Off leaves every head landless: much poorer, and rarely able to afford councils or bulls.")]
+    public bool LandedHeadsOfFaith { get; set; } = true;
 
 
     // =========================================================================

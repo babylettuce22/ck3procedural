@@ -61,10 +61,50 @@ public sealed class EditOverlay
     /// <summary>Arms changed on a dynasty or house, whole, by its key.</summary>
     public Dictionary<string, CoatOfArmsWriter.Coat> Coats { get; set; } = [];
 
+    // --- Recorded by the loaded-world editor ---------------------------------------------------
+    //
+    // An opened mod is files, not generated objects, so an edit made there cannot always be put in
+    // the shapes above: nothing on disk says which slot of a faith a holy site fills, and a coat's
+    // charges are not parsed back. These two say the same things by what the files do know. Once
+    // replayed onto a generated world they are ordinary edits, and are saved again in the shapes
+    // above (see <see cref="LoadedEditCarry"/>).
+
+    /// <summary>A holy site moved to another county: site key to county key.</summary>
+    public Dictionary<string, string> HolySites { get; set; } = [];
+
+    /// <summary>The handles on a dynasty's or house's arms that were changed, by its key.</summary>
+    public Dictionary<string, CoatPartEdit> CoatParts { get; set; } = [];
+
     [JsonIgnore]
     public int Count => Titles.Count + Cultures.Count + Faiths.Count + Religions.Count
                       + Rulers.Count + Governments.Count + Dynasties.Count + Houses.Count
-                      + Provinces.Count + Coats.Count;
+                      + Provinces.Count + Coats.Count + HolySites.Count + CoatParts.Count;
+
+    /// <summary>
+    /// Adds every entry of <paramref name="other"/> this overlay has nothing under the same key
+    /// for. How edits that found no object in the current world stay in the file beside the ones
+    /// that did.
+    /// </summary>
+    public void Fill(EditOverlay other)
+    {
+        static void Add<TKey, TValue>(Dictionary<TKey, TValue> into, Dictionary<TKey, TValue> from) where TKey : notnull
+        {
+            foreach (var (key, value) in from) into.TryAdd(key, value);
+        }
+
+        Add(Titles, other.Titles);
+        Add(Cultures, other.Cultures);
+        Add(Faiths, other.Faiths);
+        Add(Religions, other.Religions);
+        Add(Rulers, other.Rulers);
+        Add(Governments, other.Governments);
+        Add(Dynasties, other.Dynasties);
+        Add(Houses, other.Houses);
+        Add(Provinces, other.Provinces);
+        Add(Coats, other.Coats);
+        Add(HolySites, other.HolySites);
+        Add(CoatParts, other.CoatParts);
+    }
 
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -72,23 +112,32 @@ public sealed class EditOverlay
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public void Save(string path)
-        => File.WriteAllText(path, JsonSerializer.Serialize(this, Json));
+    public void Save(string path) => File.WriteAllText(path, ToJson());
 
-    /// <summary>The overlay at <paramref name="path"/>, or null if there is none or it is unreadable.</summary>
-    public static EditOverlay? Load(string path)
+    public string ToJson() => JsonSerializer.Serialize(this, Json);
+
+    /// <summary>The overlay <paramref name="json"/> holds, or null if it is not one.</summary>
+    public static EditOverlay? Parse(string json)
     {
-        if (!File.Exists(path)) return null;
-
         try
         {
-            return JsonSerializer.Deserialize<EditOverlay>(File.ReadAllText(path), Json);
+            return JsonSerializer.Deserialize<EditOverlay>(json, Json);
         }
         catch (JsonException)
         {
             return null;
         }
     }
+
+    /// <summary>The overlay at <paramref name="path"/>, or null if there is none or it is unreadable.</summary>
+    public static EditOverlay? Load(string path)
+        => File.Exists(path) ? Parse(File.ReadAllText(path)) : null;
+}
+
+/// <summary>A saved edit that found nothing to land on: what kind of thing, its key, what the edit was, and why not.</summary>
+public sealed record EditMiss(string Kind, string Key, string What, string Why)
+{
+    public override string ToString() => $"{Kind} {Key}{(What.Length > 0 ? $" ({What})" : "")}: {Why}";
 }
 
 /// <summary>A title's touched fields. The key already names the generated title, so no guard.</summary>
@@ -116,7 +165,22 @@ public sealed class NameEdit
 }
 
 /// <summary>Empty strings clear a line; null leaves it as generated.</summary>
-public sealed record ProvinceEdit(string? SpecialSlot, string? SpecialBuilding);
+public sealed record ProvinceEdit(string? SpecialSlot, string? SpecialBuilding)
+{
+    // Who lives in a barony and what stands there, which only the loaded-world editor changes
+    // province by province. Null leaves the generated value. A province id says nothing about
+    // where it is and a culture key nothing about who, so each rides with a guard: the barony's
+    // title key, which carries its generated name, and the generated name of the culture or faith.
+
+    /// <summary>The barony's title key when the edit was made; another barony under this id is a miss.</summary>
+    public string? Barony { get; init; }
+
+    public string? Culture { get; init; }
+    public string? CultureName { get; init; }
+    public string? Faith { get; init; }
+    public string? FaithName { get; init; }
+    public string? Holding { get; init; }
+}
 
 public sealed class CultureEdit
 {
@@ -178,4 +242,31 @@ public sealed class RulerEdit
     public int? Gold { get; set; }
     public int? Prestige { get; set; }
     public int? Renown { get; set; }
+
+    // The loaded-world editor's record of a profile edit. It reads single lines of the character
+    // file, never a whole RulerProfile, so it records the values that moved and they are laid over
+    // whatever profile the ruler is generated with — after Profile, when a file carries both.
+
+    /// <summary>Skills by their history key: martial, prowess, diplomacy, intrigue, stewardship, learning.</summary>
+    public Dictionary<string, int>? Skills { get; set; }
+
+    /// <summary>
+    /// Traits given and taken away, not the list: the character file's list also holds the trait
+    /// that carries the race's look, which is the world's to decide and not part of the profile.
+    /// </summary>
+    public List<string>? TraitsAdded { get; set; }
+    public List<string>? TraitsRemoved { get; set; }
+
+    public int? Dread { get; set; }
+    public string? Legitimacy { get; set; }
+}
+
+/// <summary>The inspector's handles on a coat of arms; null leaves that part as it was rolled.</summary>
+public sealed class CoatPartEdit
+{
+    public string? Pattern { get; set; }
+    public string? Color1 { get; set; }
+    public string? Color2 { get; set; }
+    public string? Emblem { get; set; }
+    public string? EmblemColor { get; set; }
 }

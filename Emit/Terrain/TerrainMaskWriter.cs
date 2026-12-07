@@ -53,6 +53,11 @@ public static class TerrainMaskWriter
         var used = TerrainTextureWriter.UsedMaterials;
         int painted = 0, blanked = 0, carried = 0;
 
+        // Every blanked mask is the same image, so it is encoded once and written as many times as
+        // it is wanted — a couple of dozen on a default world, each of which used to deflate its
+        // own province-sized buffer of zeros. Lazy, for the world that blanks none.
+        var blank = new Lazy<byte[]>(() => PngWriter.EncodeGray8(width, height, new byte[(long)width * height]));
+
         foreach (string sub in (string[])["masks", "masks_gen"])
         {
             string source = Path.Combine(gameDir, "gfx", "map", "terrain", sub);
@@ -73,9 +78,15 @@ public static class TerrainMaskWriter
                 string material = Path.GetFileNameWithoutExtension(path);
                 if (material.EndsWith("_mask", StringComparison.Ordinal)) material = material[..^5];
 
+                if (!(names.TryGetValue(material, out int id) && id < 256 && used[id]))
+                {
+                    Interlocked.Increment(ref blanked);
+                    File.WriteAllBytes(Path.Combine(destination, file), blank.Value);
+                    return;
+                }
+
                 var coverage = new byte[(long)width * height];
 
-                if (names.TryGetValue(material, out int id) && id < 256 && used[id])
                 {
                     byte target = (byte)id;
 
@@ -102,10 +113,6 @@ public static class TerrainMaskWriter
                     // 5-tap Gaussian blur to eliminate the 4-layer cutoff staircases
                     coverage = SmoothCoverage(coverage, width, height);
                     Interlocked.Increment(ref painted);
-                }
-                else
-                {
-                    Interlocked.Increment(ref blanked);
                 }
 
                 PngWriter.WriteGray8(Path.Combine(destination, file), width, height, coverage);

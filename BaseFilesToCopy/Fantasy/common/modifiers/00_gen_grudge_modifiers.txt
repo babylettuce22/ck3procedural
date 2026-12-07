@@ -1,0 +1,53 @@
+﻿# The Book of Wrongs: character modifiers. Map: scripted_triggers/00_gen_grudge_triggers.txt.
+
+# ---------------------------------------------------------------- The burden of old entries (no end date:
+# gen_gr_refresh_burden_effect swaps them as entries age and are settled)
+# One or two open entries ten years old or more.
+gen_gr_burden_1_modifier = {
+	icon = stress_negative
+	stress_gain_mult = 0.1
+}
+# Three or four.
+gen_gr_burden_2_modifier = {
+	icon = stress_negative
+	stress_gain_mult = 0.2
+	monthly_prestige_gain_mult = -0.1
+}
+# Five or more.
+gen_gr_burden_3_modifier = {
+	icon = stress_negative
+	stress_gain_mult = 0.3
+	monthly_prestige_gain_mult = -0.2
+	dynasty_house_opinion = -10
+}
+
+# ---------------------------------------------------------------- Oaths on an entry (10 years each)
+gen_gr_oath_kept_modifier = {
+	icon = prestige_positive
+	monthly_prestige_gain_mult = 0.1
+	dynasty_house_opinion = 10
+}
+gen_gr_oathbreaker_modifier = {
+	icon = prestige_negative
+	monthly_prestige_gain_mult = -0.15
+	dynasty_house_opinion = -15
+}
+
+# ---------------------------------------------------------------- Struck out unavenged (5 years)
+gen_gr_struck_unavenged_modifier = {
+	icon = family_negative
+	dynasty_house_opinion = -10
+}
+
+# ---------------------------------------------------------------- Refused the blood-price (offender, 5 years)
+gen_gr_refused_the_price_modifier = {
+	icon = diplomacy_negative
+	monthly_prestige_gain_mult = -0.05
+}
+
+# ---------------------------------------------------------------- Allied to one named in their own book (10 years)
+gen_gr_stands_with_named_modifier = {
+	icon = family_negative
+	dynasty_house_opinion = -15
+	monthly_prestige_gain_mult = -0.15
+}

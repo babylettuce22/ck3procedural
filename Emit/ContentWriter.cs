@@ -71,6 +71,102 @@ public static partial class ContentWriter
         var silkRoad = world.SilkRoad;
         var waterNames = world.WaterNames;
 
+        // The raster and scatter half of the run, started here rather than where its output
+        // appears in the log: the terrain textures and their masks are eleven seconds on sixteen
+        // cores, the content section between here and the flatmap is ten on one, and neither
+        // reads a thing the other writes. It writes gfx/map/terrain and gfx/map/map_object_data;
+        // everything below writes common, history, localization, gui and gfx/interface, and
+        // FlatmapWriter keeps to gfx/map/terrain/flat_maps.
+        //
+        // NOT ANY EARLIER. BuildWorld's cultivation stage rewrites the pixel terrain raster — the
+        // farmland and the oases — and the textures paint from that raster, so they cannot start
+        // until it has returned. Nothing after it writes to the raster, the climate or the
+        // elevation again.
+        //
+        // It owns the shared Rng — terrain textures draws from it first and the four scatter
+        // writers after, in this order — and nothing else in this method touches that instance:
+        // every other writer seeds its own stream from cfg.Seed. So the stream's order is what it
+        // was when this ran after the flatmap.
+        //
+        // Its second half needs two things the main thread has not made yet: the heightmap as
+        // map_data shipped it and the drawn roads. It waits for them on rasterInputs, which is set
+        // at the fork below. Its console output is collected and replayed at the join in the
+        // place it always printed; see ConsoleFork for why the log order is worth the trouble.
+        //
+        // Background rather than Time for the first two: they overlap the phases below, and Stage
+        // sums the un-nested spans against the wall clock.
+        var rasterInputs = new TaskCompletionSource<(ushort[] Shipped, IReadOnlyList<List<(double X, double Y)>> RoadLines)>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        long forkReachedAt = 0, rasterDoneAt = 0;
+
+        var rasterBranch = Core.ConsoleFork.Start(() =>
+        {
+        // Full-resolution heightmap elevation passed to detail texture generator
+        Core.Stage.Background("terrain textures", () => TerrainTextureWriter.WriteAll(modDir, cfg, terrain,
+            classified.Climate, terra.Elevation, classified.Field, rng, classified.RiverWater));
+
+        Core.Stage.Background("terrain masks", () => TerrainMaskWriter.WriteAll(modDir, gameDir, cfg));
+
+        // Whatever of those two ran on past the fork is wall time no phase is holding: the history
+        // half is a Detail and the spans below have not started.
+        long reached = Volatile.Read(ref forkReachedAt);
+        if (reached != 0)
+            Core.Stage.Account("terrain textures and masks (past the fork)",
+                (long)System.Diagnostics.Stopwatch.GetElapsedTime(reached).TotalMilliseconds);
+
+        var inputs = rasterInputs.Task.GetAwaiter().GetResult();
+
+        // The scatters are placed against the heightmap *as the engine will reconstruct it*, not
+        // against the one we computed. Two passes move that surface and both have to be in it.
+        //
+        // First the coastline work MapDataWriter does before writing heightmap.png — forcing
+        // the shore to agree with provinces.png, then plunging the shelf and smoothing the land
+        // side. That is precisely what moves the shoreline, so this takes the array that writer
+        // shipped rather than converting terra.Elevation a second time and missing it.
+        //
+        // Then the packer, which quantises the terrain into a tile atlas and reassembles it, near
+        // a shore by enough to leave trunks standing in water. Reconstruct shares its LOD
+        // assignment with Pack, so feeding it the shipped array is also what makes the surface the
+        // scatter reads agree with the packed one tile for tile.
+        var renderedElevation = Core.Stage.Time("rendered heightmap", () =>
+            HeightmapSource.ToSimulationScale(
+                HeightmapPacker.Reconstruct(
+                    inputs.Shipped, cfg.Width, cfg.Height, cfg.HeightmapSagBudget,
+                    HeightmapPacker.TileStepFor(cfg), cfg.BalanceNeighbourLods), cfg));
+
+        // renderedElevation for all three, not terra.Elevation: every one of them seeds from
+        // province-resolution terrain and then jitters to a sub-pixel position, and has to ask the
+        // heightmap the engine renders whether that spot is dry. See ScatterGround.
+        Core.Stage.Time("trees", () => TreeWriter.WriteAll(modDir, cfg, terrain, classified.Climate, renderedElevation, rng,
+            classified.RiverWater));
+        Core.Stage.Time("animals", () => AnimalWriter.WriteAll(modDir, cfg, terrain, renderedElevation, rng));
+        Core.Stage.Time("env effects", () => EnvEffectWriter.WriteAll(modDir, cfg, terrain, renderedElevation, rng));
+        // A bridge wherever a drawn road crosses a river, as vanilla 1.21 does. Its rivers.png is
+        // rebuilt (quietly, ~0.1 s) rather than passed down from the map data writer.
+        Core.Stage.Time("bridges", () => BridgeWriter.WriteAll(modDir, cfg, provinces, inputs.RoadLines,
+            MapDataWriter.RiverIndices(cfg, provinces, drainage, quiet: true), classified.Climate));
+        // City scatter (suburbs around developed holdings) was retired with CK3 1.21, whose
+        // districts draw a city's outskirts in game. The mod folder is not wiped between runs, so
+        // clear the file older builds left behind.
+        string retiredCityScatter = Path.Combine(modDir, "gfx", "map", "map_object_data", "city_scatter.txt");
+        if (File.Exists(retiredCityScatter)) File.Delete(retiredCityScatter);
+        Core.Stage.Time("map table", () => MapTableWriter.WriteAll(modDir, cfg, gameDir));
+        Core.Stage.Time("holding models", () => HoldingModelWriter.WriteAll(modDir, gameDir, cfg));
+        Volatile.Write(ref rasterDoneAt, System.Diagnostics.Stopwatch.GetTimestamp());
+        });
+
+        // For a run that dies between here and the fork: the branch is a live thread writing into
+        // the mod folder and it is about to block on inputs that will now never arrive. Cancelling
+        // them lets it end, and it is joined before the exception leaves — quietly, since that
+        // exception is the one that matters. Past the fork the inputs are already set, this does
+        // nothing, and the join there has its own finally.
+        using var rasterUnwind = new Unwind(() =>
+        {
+            if (!rasterInputs.TrySetCanceled()) return;
+            try { rasterBranch.JoinAndReplay(); }
+            catch { /* already failing */ }
+        });
+
         // The race head features — elves' ears, orcs' tusks, horns — built from the installed game's
         // head so they always match it. FIRST, because whether the horn gene shipped decides whether
         // the ethnicity files (and later the portrait DNA) may name it.
@@ -84,6 +180,29 @@ public static partial class ContentWriter
         Core.Stage.Time("government overrides",
             () => GovernmentWriter.WriteNomadNaming(modDir, gameDir, counties.Any(governments.IsNomad)));
 
+        // Beside province_terrain's 00 file rather than inside the stage below, because it is
+        // climate, not titles: every province's winter, and the climate.txt that would otherwise
+        // load vanilla's ids onto this map. See WinterWriter.
+        double[] winterBias = [];
+        Core.Stage.Time("winter", () =>
+        {
+            winterBias = WinterWriter.Severity(classified.Field, provinces, order, landCount);
+            WinterWriter.WriteAll(modDir, winterBias, baronyCount, landCount);
+        });
+
+        // After winter, because a good's odds read the same winter bias the game will, and before
+        // province history, whose county capitals start with a resource district for one of them.
+        Dictionary<Title, List<string>> tradeGoods = [];
+        HashSet<int> waterside = [];
+        Core.Stage.Time("trade goods", () =>
+        {
+            var survey = MapGen.ProvinceSurvey.Take(provinces, order, baronyCount, null);
+            for (int id = 1; id < survey.Coastal.Length; id++)
+                if (survey.Coastal[id] || survey.Riverside[id]) waterside.Add(id);
+            TradeGoodsWriter.Write(modDir, tradeGoods = MapGen.TradeGoods.Assign(
+                cfg.Seed, counties, provinceTerrain, winterBias, survey, provinces.Width, provinces.Height));
+        });
+
         // Assigned inside the stage below and kept for WrittenContent — the holdings come off one
         // Rng walked across the whole world, so this is the only chance to see them.
         Dictionary<int, string> holdings = [];
@@ -94,27 +213,12 @@ public static partial class ContentWriter
         {
             WriteLandedTitles(modDir, empires, faiths, wilderness, HegemonSeat(empires, realms));
             WriteProvinceTerrain(modDir, provinceTerrain, landCount);
-            (provinceRows, holdings) = BuildProvinceHistory(cfg, empires, provinceTerrain, development, cultures, faiths, governments, wilderness, worldCenters, silkRoad, cfg.Seed, azgaar);
+            (provinceRows, holdings) = BuildProvinceHistory(cfg, empires, provinceTerrain, development, cultures, faiths, governments, wilderness, worldCenters, silkRoad, cfg.Seed, azgaar, tradeGoods: tradeGoods, waterside: waterside);
             eraHoldings = BuildEraHoldings(cfg, empires, wilderness, eraGovernments, holdings, realms,
                 generatedCultures, generatedFaiths, world.RealmLayer);
             EmitProvinceHistory(modDir, provinceRows, holdings, eraHoldings);
             WriteLocalisation(modDir, empires, waterNames, provinces, baronyCount, landCount, riverCount);
         });
-
-        // Beside province_terrain's 00 file rather than inside the stage above, because it is
-        // climate, not titles: every province's winter, and the climate.txt that would otherwise
-        // load vanilla's ids onto this map. See WinterWriter.
-        double[] winterBias = [];
-        Core.Stage.Time("winter", () =>
-        {
-            winterBias = WinterWriter.Severity(classified.Field, provinces, order, landCount);
-            WinterWriter.WriteAll(modDir, winterBias, baronyCount, landCount);
-        });
-
-        // After winter, because a good's odds read the same winter bias the game will.
-        Core.Stage.Time("trade goods", () => TradeGoodsWriter.Write(modDir, MapGen.TradeGoods.Assign(
-            cfg.Seed, counties, provinceTerrain, winterBias,
-            MapGen.ProvinceSurvey.Take(provinces, order, baronyCount, null), provinces.Width, provinces.Height)));
 
         Core.Stage.Time("wonders", () => WonderWriter.WriteAll(modDir, gameDir, worldCenters, cfg.EnableWilderness));
         Core.Stage.Time("wonder index", () => WonderIndex.Write(modDir, worldCenters));
@@ -331,18 +435,19 @@ public static partial class ContentWriter
             world.Landmarks, gameDir));
 
         // The launcher and Workshop picture, cut from the same buffer while it is still in memory.
-        Core.Stage.Time("thumbnail", () => ThumbnailWriter.Write(modDir, gameDir, flatmap));
-
-        // Everything from here to the holding models is the raster and scatter half of the run:
-        // about eighteen seconds on a large map, and it shares nothing with the history half that
-        // follows. It writes gfx/map/terrain and gfx/map/map_object_data; history writes common,
-        // history, localization, gui and gfx/interface. It owns the shared Rng — terrain textures
-        // draws from it and so do the four scatter writers, in this order — and the history half
-        // never touches that instance, every part of it seeding its own stream from cfg.Seed.
         //
-        // So it runs on its own thread while the main one gets on with the history. Its console
-        // output is collected rather than printed, and replayed at the join in the order the
-        // phases used to run in; see ConsoleFork for why the log order is worth the trouble.
+        // In the background, because it is three seconds on one core and nothing waits on it: it
+        // reads the flatmap buffer (which nobody writes to again), descriptor.mod and the game's
+        // fonts, and writes thumbnail.png, which nothing reads back. Everything the main thread
+        // prints from here is held behind its one log line until the join; see ConsoleFork.Aside.
+        // Joined before the static files, like the branches, and on the way out of a failed run.
+        using var thumbnail = Core.ConsoleFork.StartAside(
+            () => Core.Stage.Background("thumbnail", () => ThumbnailWriter.Write(modDir, gameDir, flatmap)));
+
+        // The raster and scatter branch started above has been at the terrain textures and masks
+        // since BuildWorld returned. What follows is the other half of the split, the history,
+        // which shares nothing with it and runs here on the main thread.
+        //
         // Asked for here rather than where it is used, and this is the join with map_data when the
         // caller runs that concurrently. Here because it is the last point on the main thread
         // before the two branches start: joining inside the raster branch would work, but it would
@@ -367,51 +472,17 @@ public static partial class ContentWriter
         Core.Stage.Time("adjacencies", () => MapDataWriter.WriteAdjacencies(modDir, crossings,
             provinces.Height, id => world.CrossingNames.GetValueOrDefault(id, id.ToString())));
 
-        var rasterBranch = Core.ConsoleFork.Start(() =>
-        {
-        // Full-resolution heightmap elevation passed to detail texture generator
-        Core.Stage.Time("terrain textures", () => TerrainTextureWriter.WriteAll(modDir, cfg, terrain,
-            classified.Climate, terra.Elevation, classified.Field, rng, classified.RiverWater));
+        // The Wilderness set's building strip effect, whose body is the game's building list. It
+        // reads the game folder and the shipped static sources and nothing this run writes, so it
+        // is computed beside the two halves and only its log line waits for its old place.
+        Task<int>? buildingStrip = cfg.EnableWilderness
+            ? Task.Run(() => Core.Stage.Background("building strip", () => BuildingStripWriter.Write(modDir, gameDir)))
+            : null;
 
-        Core.Stage.Time("terrain masks", () => TerrainMaskWriter.WriteAll(modDir, gameDir, cfg));
-
-        // The scatters are placed against the heightmap *as the engine will reconstruct it*, not
-        // against the one we computed. Two passes move that surface and both have to be in it.
-        //
-        // First the coastline work MapDataWriter does before writing heightmap.png — forcing
-        // the shore to agree with provinces.png, then plunging the shelf and smoothing the land
-        // side. That is precisely what moves the shoreline, so this takes the array that writer
-        // shipped rather than converting terra.Elevation a second time and missing it.
-        //
-        // Then the packer, which quantises the terrain into a tile atlas and reassembles it, near
-        // a shore by enough to leave trunks standing in water. Reconstruct shares its LOD
-        // assignment with Pack, so feeding it the shipped array is also what makes the surface the
-        // scatter reads agree with the packed one tile for tile.
-        var renderedElevation = Core.Stage.Time("rendered heightmap", () =>
-            HeightmapSource.ToSimulationScale(
-                HeightmapPacker.Reconstruct(
-                    shipped, cfg.Width, cfg.Height, cfg.HeightmapSagBudget,
-                    HeightmapPacker.TileStepFor(cfg), cfg.BalanceNeighbourLods), cfg));
-
-        // renderedElevation for all three, not terra.Elevation: every one of them seeds from
-        // province-resolution terrain and then jitters to a sub-pixel position, and has to ask the
-        // heightmap the engine renders whether that spot is dry. See ScatterGround.
-        Core.Stage.Time("trees", () => TreeWriter.WriteAll(modDir, cfg, terrain, classified.Climate, renderedElevation, rng,
-            classified.RiverWater));
-        Core.Stage.Time("animals", () => AnimalWriter.WriteAll(modDir, cfg, terrain, renderedElevation, rng));
-        Core.Stage.Time("env effects", () => EnvEffectWriter.WriteAll(modDir, cfg, terrain, renderedElevation, rng));
-        // A bridge wherever a drawn road crosses a river, as vanilla 1.21 does. Its rivers.png is
-        // rebuilt (quietly, ~0.1 s) rather than passed down from the map data writer.
-        Core.Stage.Time("bridges", () => BridgeWriter.WriteAll(modDir, cfg, provinces, roadLines,
-            MapDataWriter.RiverIndices(cfg, provinces, drainage, quiet: true), classified.Climate));
-        // City scatter (suburbs around developed holdings) was retired with CK3 1.21, whose
-        // districts draw a city's outskirts in game. The mod folder is not wiped between runs, so
-        // clear the file older builds left behind.
-        string retiredCityScatter = Path.Combine(modDir, "gfx", "map", "map_object_data", "city_scatter.txt");
-        if (File.Exists(retiredCityScatter)) File.Delete(retiredCityScatter);
-        Core.Stage.Time("map table", () => MapTableWriter.WriteAll(modDir, cfg, gameDir));
-        Core.Stage.Time("holding models", () => HoldingModelWriter.WriteAll(modDir, gameDir, cfg));
-        });
+        // The fork. The raster branch gets the two things it has been waiting for (or will be,
+        // once the masks are done), and from here it holds the wall clock for this stretch.
+        Volatile.Write(ref forkReachedAt, System.Diagnostics.Stopwatch.GetTimestamp());
+        rasterInputs.SetResult((shipped, roadLines));
 
         // Null with --no-history, like Realms: rulers only exist once the history phase decides them,
         // and prehistory is kept beside them because re-emitting a ruler means re-emitting the
@@ -475,6 +546,13 @@ public static partial class ContentWriter
                 () => PoiWriter.WriteAll(modDir, gameDir, empires, development, wilderness, null, cfg.StartYear));
         }
         });
+
+        // The mirror of the raster branch's own note: started early, it now usually finishes
+        // first, and from then until here the history — a Detail — was the only thing running.
+        long rasterDone = Volatile.Read(ref rasterDoneAt);
+        if (rasterDone != 0)
+            Core.Stage.Account("history and bookmarks (past the raster branch)",
+                (long)System.Diagnostics.Stopwatch.GetElapsedTime(rasterDone).TotalMilliseconds);
         }
         finally
         {
@@ -487,18 +565,30 @@ public static partial class ContentWriter
             // this run, which is a question about files both branches are still creating until
             // this line. And the log goes out in phase order rather than in whatever order the two
             // threads happened to reach it.
+            //
+            // The building strip first, and quietly: it is a third thread writing into the folder,
+            // and on the normal path its result (or its fault) is collected below.
+            try { buildingStrip?.Wait(); }
+            catch { /* rethrown where its result is read */ }
+
             rasterBranch.JoinAndReplay();
             Console.Write(historyLog.ToString());
         }
 
+        // The thumbnail, for the same reason as the branches above: thumbnail.png is a file this
+        // run is still creating until here. Its log line goes out now, and behind it everything
+        // held since it started — map_data's block, the raster branch, the history.
+        thumbnail.Join();
+
         var sets = StaticFileWriter.SetsFor(cfg);
-        if (cfg.EnableWilderness)
+        if (buildingStrip is not null)
         {
             // abandon_county_effect in the set calls gen_strip_buildings_effect by name, and the
             // effect's body is the game's building list, so it is emitted beside the set every time
-            // the set ships. See BuildingStripWriter for why it cannot be a static file.
-            Core.Stage.Time("building strip", () => Console.WriteLine(
-                $"  buildings: strip effect covers {BuildingStripWriter.Write(modDir, gameDir)} keys"));
+            // the set ships. See BuildingStripWriter for why it cannot be a static file. Written
+            // back at the fork; this is only where its line has always been printed.
+            Console.WriteLine(
+                $"  buildings: strip effect covers {buildingStrip.GetAwaiter().GetResult()} keys");
         }
         Core.Stage.Time("static files", () => StaticFileWriter.WriteAll(modDir, sets, runStarted));
 
@@ -533,6 +623,8 @@ public static partial class ContentWriter
             GameDir = gameDir,
             EraHoldings = eraHoldings,
             ProvinceHistory = provinceRows,
+            TradeGoods = tradeGoods,
+            Waterside = waterside,
             WorldCenters = worldCenters,
             Realms = realms,
             Rulers = rulers,
@@ -1408,7 +1500,17 @@ public static partial class ContentWriter
     /// </summary>
     public sealed record ProvinceRow(
         int ProvinceId, string Culture, string Faith, string? SpecialSlot, string? SpecialBuilding,
-        string? Rite = null, int Size = 1);
+        string? Rite = null, int Size = 1, DistrictRoll? Districts = null);
+
+    /// <summary>
+    /// What a barony's starting districts are drawn from, kept on the row instead of the districts
+    /// themselves because the holding can still be edited after the write (see
+    /// <see cref="WrittenContent.Holdings"/>) and a hall's districts follow the hall.
+    /// </summary>
+    /// <param name="Seat">Whether this is the county capital.</param>
+    /// <param name="Goods">The county's potential trade goods.</param>
+    /// <param name="Waterside">On the sea or a major river, where a port can stand.</param>
+    public sealed record DistrictRoll(int Seed, bool Seat, IReadOnlyList<string>? Goods, bool Waterside = false);
 
     /// <summary>
     /// CK3 1.21's settlement size on the start date (<c>province_size</c>, 1 Hamlet to 10). History
@@ -1423,10 +1525,58 @@ public static partial class ContentWriter
     /// scale is lower than the generator's, so the curve below is shifted (see its comment). Tribal, nomad and herder
     /// seats run about a level smaller (vanilla tribal 2.7 against castles' 3.8). Empty and
     /// unsettled baronies have no settlement to size.
+    ///
+    /// <paramref name="floor"/> is where the great seats start whatever the roll says: size moves
+    /// about a level a century at best (a 100-year observed run, 2026-12-07, took the largest town
+    /// from 598 to 637), so a world's great cities have to begin as ones, as vanilla's do (1066:
+    /// 14 Major Cities, 11 Great Cities, 5 Metropolises and a World City). See
+    /// <see cref="GreatSeatFloors"/>.
     /// </summary>
-    internal static int StartingSettlementSize(string holding, bool seat, int prosperity, Rng rng)
+    internal static int StartingSettlementSize(string holding, bool seat, int prosperity, Rng rng, int floor = 1)
     {
         if (holding is "none" or "wilderness_holding" or "settlement_holding") return 1;
+
+        int rolled = RolledSettlementSize(holding, seat, prosperity, rng);
+        if (!seat || floor <= 1 || holding is "nomad_holding" or "herder_holding") return rolled;
+
+        // A level of spread above the floor, and a hall of timber only goes so far: a tribe has no
+        // urban housing, walls or market to feed a city with.
+        int great = floor + rng.Int(0, 1);
+        if (holding == "tribal_holding") great = Math.Min(great - 1, 4);
+        return Math.Max(rolled, great);
+    }
+
+    /// <summary>
+    /// The size each great seat starts at or above, by county: a kingdom's de jure capital a City
+    /// (5), an empire's a Major City (6), a world centre a Great City (7) and the first of them a
+    /// Metropolis (8). <see cref="StartingSettlementSize"/> adds up to a level on top.
+    /// </summary>
+    internal static Dictionary<Title, int> GreatSeatFloors(List<Title> empires, WorldCenterMap worldCenters)
+    {
+        var floors = new Dictionary<Title, int>();
+        void Raise(Title? county, int floor)
+        {
+            if (county is { Tier: "c" } && floors.GetValueOrDefault(county) < floor) floors[county] = floor;
+        }
+
+        foreach (var title in Titles.Flatten(empires))
+        {
+            int floor = title.Tier switch { "k" => 5, "e" or "h" => 6, _ => 0 };
+            if (floor == 0) continue;
+
+            var seat = title.Capital;
+            while (seat is not null && Title.TierRank(seat.Tier) > Title.TierRank("c")) seat = seat.Capital;
+            Raise(seat, floor);
+        }
+
+        foreach (var centre in worldCenters.Centers)
+            Raise(centre.County, worldCenters.RankOf(centre.County) == 0 ? 8 : 7);
+
+        return floors;
+    }
+
+    private static int RolledSettlementSize(string holding, bool seat, int prosperity, Rng rng)
+    {
 
         // Generated prosperity runs higher than vanilla's (counties to 30 and past, where vanilla's
         // rarely pass 16), so the curve sits further up the scale: 4% at 12 or below, half at 22,
@@ -1599,24 +1749,56 @@ public static partial class ContentWriter
                 // dropped special_building_slot/special_building from province history. The rows
                 // keep building keys, which is what the editor and the wonder ladder speak; this
                 // is the one place they turn into districts.
+                // The settlement's own districts: its hall, villages or town quarters, and a county
+                // capital's resource. Drawn here, from the holding as it now stands, so that a
+                // holding edited after the write gets the districts of what it became.
+                var districts = row.Districts is { } roll
+                    ? MapGen.StartingDistricts.For(roll.Seed, row.ProvinceId, holding, roll.Seat, row.Size, roll.Goods, roll.Waterside)
+                    : [];
+                int size = row.Districts is { } capped
+                    ? Math.Min(row.Size, MapGen.StartingDistricts.MaxSize(holding, capped.Seat))
+                    : row.Size;
+
                 if (row.SpecialSlot is { } slot)
                 {
                     string district = SpecialDistrictKey(slot);
                     b.Field("special_district_slot", district);
                     if (row.SpecialBuilding is { } building)
-                        using (b.Block("districts"))
-                        using (b.Block("district"))
-                        {
-                            b.Field("type", district);
-                            b.Field("level", SpecialDistrictLevel(slot, building));
-                        }
+                    {
+                        // A dated districts block replaces the list before it (vanilla repeats the
+                        // whole list on every date), so a settlement's special district goes in
+                        // with the rest of them below.
+                        if (districts.Count > 0)
+                            districts.Add(new(district, SpecialDistrictLevel(slot, building)));
+                        else
+                            using (b.Block("districts"))
+                            using (b.Block("district"))
+                            {
+                                b.Field("type", district);
+                                b.Field("level", SpecialDistrictLevel(slot, building));
+                            }
+                    }
                 }
 
-                // Dated at 1.1.1, as vanilla only ever writes it inside a dated block, so it stands on
-                // every bookmark; after the undated fields and before any later date, in date order.
-                // See StartingSettlementSize.
-                if (row.Size > 1)
-                    using (b.Block("1.1.1")) b.Field("province_size", row.Size);
+                // Dated at 1.1.1, as vanilla only ever writes size and districts inside a dated
+                // block, so they stand on every bookmark; after the undated fields and before any
+                // later date, in date order. See StartingSettlementSize and StartingDistricts.
+                if (size > 1 || districts.Count > 0)
+                    using (b.Block("1.1.1"))
+                    {
+                        if (size > 1) b.Field("province_size", size);
+                        if (districts.Count > 0)
+                            using (b.Block("districts"))
+                                foreach (var d in districts)
+                                    using (b.Block("district"))
+                                    {
+                                        b.Field("type", d.Type);
+                                        b.Field("level", d.Level);
+                                        if (d.Buildings.Length > 0)
+                                            using (b.Block("buildings"))
+                                                foreach (string building in d.Buildings) b.Token(building);
+                                    }
+                    }
 
                 // A seat an additional bookmark's ruler sits in under another government: that
                 // government's holding from its date, and the start date's back when its holder
@@ -1679,7 +1861,8 @@ public static partial class ContentWriter
         TerrainClass[] provinceTerrain, Dictionary<Title, int> development, CultureMap cultures,
         FaithMap faiths, GovernmentMap governments, WildernessMap wilderness,
         WorldCenterMap worldCenters, SilkRoadMap silkRoad, int cfgSeed, AzgaarImport? azgaar,
-        IReadOnlyList<Title>? counties = null)
+        IReadOnlyList<Title>? counties = null, IReadOnlyDictionary<Title, List<string>>? tradeGoods = null,
+        IReadOnlySet<int>? waterside = null)
     {
         var rng = new Rng(cfgSeed ^ 0x8A12);
         var counts = new Dictionary<string, int>();
@@ -1700,6 +1883,8 @@ public static partial class ContentWriter
             .Select(kv => kv.Value)
             .DefaultIfEmpty(1)
             .Max();
+
+        var greatSeats = GreatSeatFloors(empires, worldCenters);
 
         var wondersByBarony = worldCenters.Centers
             .ToDictionary(wc => wc.CapitalBarony, wc => wc.Wonder);
@@ -1800,7 +1985,10 @@ public static partial class ContentWriter
                 }
 
                 rows.Add(new ProvinceRow(barony.ProvinceId, cultureKey, faith, slot, building, rite,
-                    StartingSettlementSize(holding, i == 0, level, Rng.For(cfgSeed, 0x512E, barony.ProvinceId))));
+                    StartingSettlementSize(holding, i == 0, level, Rng.For(cfgSeed, 0x512E, barony.ProvinceId),
+                        greatSeats.GetValueOrDefault(county, 1)),
+                    new DistrictRoll(cfgSeed, i == 0, tradeGoods?.GetValueOrDefault(county),
+                        waterside?.Contains(barony.ProvinceId) ?? false)));
             }
         }
 
@@ -1999,5 +2187,12 @@ public static partial class ContentWriter
         }
 
         Console.WriteLine($"  blanked {blanked} vanilla files bound to the old map");
+    }
+
+    /// <summary>Runs <paramref name="onExit"/> when the declaring scope is left, by return or by
+    /// exception. For joining a background branch on the way out of a failed write.</summary>
+    private sealed class Unwind(Action onExit) : IDisposable
+    {
+        public void Dispose() => onExit();
     }
 }

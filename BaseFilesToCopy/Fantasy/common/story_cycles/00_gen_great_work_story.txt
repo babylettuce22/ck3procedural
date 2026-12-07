@@ -163,12 +163,14 @@ story_gen_great_work = {
 		# No free hand to hold it, but an heir busy with their own work: they inherit it sealed.
 		else_if = {
 			limit = { exists = story_owner.player_heir }
+			debug_log = "GEN_GW year=[GetCurrentDate.GetYear] seal_why heir_busy_or_unfit"
 			story_owner.player_heir = { gen_gw_seal_unfinished_effect = { HOLDER = this } }
 		}
 		# An heirless maker (a pupil who carried the work, say): it goes to their liege's court, or
 		# their family, rather than vanish.
 		else_if = {
 			limit = { exists = story_owner.liege }
+			debug_log = "GEN_GW year=[GetCurrentDate.GetYear] seal_why no_heir_to_liege"
 			story_owner.liege = { gen_gw_seal_unfinished_effect = { HOLDER = this } }
 		}
 		else_if = {
@@ -183,6 +185,7 @@ story_gen_great_work = {
 					save_scope_as = gw_kin_holder
 				}
 			}
+			debug_log = "GEN_GW year=[GetCurrentDate.GetYear] seal_why no_heir_to_kin"
 			scope:gw_kin_holder = { gen_gw_seal_unfinished_effect = { HOLDER = this } }
 		}
 		# Nobody left at all: the work is lost with its maker.

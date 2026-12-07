@@ -66,6 +66,14 @@ gen_tinker.0010 = {
 				factor = 0
 				gen_tk_owns_curio_trigger = yes
 			}
+			# A saver came to the bench for the big project, not for a toy.
+			modifier = {
+				factor = 0.1
+				OR = {
+					gen_tk_ai_saves_for_mill_trigger = yes
+					gen_tk_ai_saves_for_engine_trigger = yes
+				}
+			}
 		}
 	}
 
@@ -94,6 +102,10 @@ gen_tinker.0010 = {
 				add = 20
 				has_trait = diligent
 			}
+			modifier = {
+				add = 40
+				gen_tk_ai_saves_for_mill_trigger = yes
+			}
 		}
 	}
 
@@ -115,6 +127,10 @@ gen_tinker.0010 = {
 			ai_value_modifier = {
 				ai_boldness = 0.25
 				ai_vengefulness = 0.25
+			}
+			modifier = {
+				add = 40
+				gen_tk_ai_saves_for_engine_trigger = yes
 			}
 			modifier = {
 				add = 20

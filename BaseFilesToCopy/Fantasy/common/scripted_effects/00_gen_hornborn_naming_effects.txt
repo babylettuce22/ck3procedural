@@ -30,6 +30,74 @@ gen_hb_load_cast_effect = {
 	}
 }
 
+# Root: the child, after gen_hb_load_cast_effect. A fosterage that has come loose is put right where it
+# can be, before 0030 / 0050 decide it fell through. In the observed AI games 8 of 11 fosterages ended
+# that way, mostly at the age-six check (2026-12-07):
+#   - the foster lord is gone but the child still lives at a horned lord's court (the heir's, usually):
+#     that lord is the foster now;
+#   - the foster lord lives and rules, the child has drifted elsewhere, and the deciding parent is not a
+#     player (a player who took the child back meant it): the child goes back to the foster court.
+# Anything else is left for the caller to treat as fallen through.
+gen_hb_mend_fosterage_effect = {
+	if = {
+		limit = {
+			has_character_flag = gen_hb_path_fostered
+			NOT = {
+				AND = {
+					exists = scope:gen_hb_foster
+					scope:gen_hb_foster = { is_alive = yes }
+					is_courtier_of = scope:gen_hb_foster
+				}
+			}
+		}
+		if = {
+			limit = {
+				exists = court_owner
+				court_owner = {
+					is_alive = yes
+					is_adult = yes
+					has_trait = phenotype_horned
+					NOT = {
+						AND = {
+							exists = scope:gen_hb_parent
+							this = scope:gen_hb_parent
+						}
+					}
+				}
+			}
+			debug_log = "GEN_HB year=[GetCurrentDate.GetYear] fosterage_mended_new_host"
+			set_variable = { name = gen_hb_foster value = court_owner }
+			court_owner = { save_scope_as = gen_hb_foster }
+		}
+		else_if = {
+			limit = {
+				is_adult = no
+				is_ruler = no
+				is_imprisoned = no
+				exists = scope:gen_hb_foster
+				scope:gen_hb_foster = {
+					is_alive = yes
+					is_landed = yes
+					is_imprisoned = no
+				}
+				NOT = { scope:gen_hb_parent ?= { is_ai = no } }
+			}
+			debug_log = "GEN_HB year=[GetCurrentDate.GetYear] fosterage_mended_sent_back"
+			scope:gen_hb_foster = { add_courtier = scope:gen_hb_child }
+		}
+		else_if = {
+			limit = {
+				exists = scope:gen_hb_foster
+				scope:gen_hb_foster = { is_alive = yes }
+			}
+			debug_log = "GEN_HB year=[GetCurrentDate.GetYear] fosterage_lost_child_moved"
+		}
+		else = {
+			debug_log = "GEN_HB year=[GetCurrentDate.GetYear] fosterage_lost_foster_dead"
+		}
+	}
+}
+
 # Root: the child. The nearest horned ruler who could take them, as scope:gen_hb_foster.
 # A world scan, but only for the rare Hornborn birth (cf. 00_cult_charge_effects.txt).
 gen_hb_find_foster_effect = {
@@ -59,6 +127,7 @@ gen_hb_find_foster_effect = {
 # does for an adult who files (gen_file_horns_effect), timed with the flag. The parent carries the
 # secret.
 gen_hb_hide_child_effect = {
+	debug_log = "GEN_HB year=[GetCurrentDate.GetYear] child_hidden"
 	scope:gen_hb_child = {
 		add_character_flag = gen_hb_path_hidden
 		add_character_flag = {
@@ -80,6 +149,7 @@ gen_hb_hide_child_effect = {
 # B — Embrace. A few years of whispers; every Hornborn and horned person of the court and realm
 # remembers it.
 gen_hb_embrace_child_effect = {
+	debug_log = "GEN_HB year=[GetCurrentDate.GetYear] child_embraced"
 	scope:gen_hb_child = {
 		add_character_flag = gen_hb_path_embraced
 		trigger_event = { id = gen_hornborn.0020 days = { 730 1460 } }
@@ -119,10 +189,12 @@ gen_hb_embrace_child_effect = {
 # C — Foster. The child joins the foster lord's court now; the ward relation waits for 0030 (age
 # ~6), since vanilla guardianship is for children past infancy.
 gen_hb_foster_child_effect = {
+	debug_log = "GEN_HB year=[GetCurrentDate.GetYear] child_fostered"
 	scope:gen_hb_child = {
 		add_character_flag = gen_hb_path_fostered
 		set_variable = { name = gen_hb_foster value = scope:gen_hb_foster }
 		trigger_event = { id = gen_hornborn.0030 days = { 2190 2400 } }	# about age 6
+		trigger_event = { id = gen_hornborn.0032 days = 720 }	# looked in on every two years
 	}
 	scope:gen_hb_foster = {
 		add_courtier = scope:gen_hb_child
@@ -150,6 +222,15 @@ gen_hb_foster_child_effect = {
 # or the secret was exposed, or the fosterage fell through). No whispers modifier: those were for
 # the naming.
 gen_hb_switch_to_embraced_effect = {
+	debug_log = "GEN_HB year=[GetCurrentDate.GetYear] switched_to_embraced"
+	if = {
+		limit = { has_character_flag = gen_hb_path_hidden }
+		debug_log = "GEN_HB year=[GetCurrentDate.GetYear] switch_from_hidden"
+	}
+	else_if = {
+		limit = { has_character_flag = gen_hb_path_fostered }
+		debug_log = "GEN_HB year=[GetCurrentDate.GetYear] switch_from_fostered"
+	}
 	remove_character_flag = gen_hb_path_hidden
 	remove_character_flag = gen_hb_path_fostered
 	remove_character_flag = gen_horns_filed
@@ -159,6 +240,7 @@ gen_hb_switch_to_embraced_effect = {
 
 # Root: the child, coming of age. Tell the parent what was decided.
 gen_hb_coming_of_age_toast_effect = {
+	debug_log = "GEN_HB year=[GetCurrentDate.GetYear] came_of_age"
 	scope:gen_hb_parent ?= {
 		if = {
 			limit = { is_alive = yes }

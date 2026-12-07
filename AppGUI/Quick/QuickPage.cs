@@ -125,6 +125,16 @@ internal sealed class QuickPage : Panel
     // Beside the Cultures & faiths heading while the peoples are invented: opens the inspiration
     // (InspirationDialog), the corner of the real world they are modelled on.
     private readonly TextLink _inspirationLink = new() { Name = "quickInspiration", LinkFont = Small, Glyph = "", AccessibleName = "Inspiration" };
+    // Beside it, also only for invented peoples: opens the shape of their faiths (ReligionDialog).
+    private readonly TextLink _religionLink = new() { Name = "quickReligion", LinkFont = Small, Glyph = "", AccessibleName = "Religion" };
+    // Beside the Politics heading: opens the government lean (GovernmentsDialog).
+    private readonly TextLink _governmentsLink = new() { Name = "quickGovernments", LinkFont = Small, Glyph = "", AccessibleName = "Governments" };
+    private static readonly Dictionary<QuickPolitics, string> PoliticsSubtitles = new()
+    {
+        [QuickPolitics.Fragmented] = "Every count rules alone",
+        [QuickPolitics.Kingdoms] = "Realms great and small",
+        [QuickPolitics.Hegemony] = "One realm claims the whole world",
+    };
     private const string InventedSubtitle = "New cultures, faiths, languages and names";
     private static readonly Dictionary<QuickFantasy, string> FantasySubtitles = new()
     {
@@ -188,9 +198,9 @@ internal sealed class QuickPage : Panel
             .Add(QuickFantasy.Low, "Low fantasy", FantasySubtitles[QuickFantasy.Low], "quickFantasyLow")
             .Add(QuickFantasy.High, "High fantasy", FantasySubtitles[QuickFantasy.High], "quickFantasyHigh");
         _politics = new ChoiceGroup<QuickPolitics>("Politics", "How the realms stand on the first day.", QuickPolitics.Kingdoms)
-            .Add(QuickPolitics.Fragmented, "Fragmented", "Every count rules alone", "quickPoliticsFragmented")
-            .Add(QuickPolitics.Kingdoms, "Kingdoms", "Realms great and small", "quickPoliticsKingdoms")
-            .Add(QuickPolitics.Hegemony, "Hegemony", "One realm claims the whole world", "quickPoliticsHegemony");
+            .Add(QuickPolitics.Fragmented, "Fragmented", PoliticsSubtitles[QuickPolitics.Fragmented], "quickPoliticsFragmented")
+            .Add(QuickPolitics.Kingdoms, "Kingdoms", PoliticsSubtitles[QuickPolitics.Kingdoms], "quickPoliticsKingdoms")
+            .Add(QuickPolitics.Hegemony, "Hegemony", PoliticsSubtitles[QuickPolitics.Hegemony], "quickPoliticsHegemony");
         _rulers = new ChoiceGroup<GenderPreference>("Rulers", "Who tends to hold land and titles.", GenderPreference.Historical)
             .Add(GenderPreference.Historical, "Historical", "Mostly men, as in vanilla", "quickRulersHistorical")
             .Add(GenderPreference.Mixed, "Mixed", "Varies from faith to faith", "quickRulersMixed")
@@ -216,6 +226,7 @@ internal sealed class QuickPage : Panel
             _choices.People = v;
             ShowNativeToggles();
             ShowInspiration();
+            ShowReligion();
             ShowFantasy();
         };
         _fantasy.Changed += v =>
@@ -232,7 +243,13 @@ internal sealed class QuickPage : Panel
         };
         _mixLink.Click += (_, _) => EditRaceMix();
         _inspirationLink.Click += (_, _) => EditInspiration();
-        _politics.Changed += v => _choices.Politics = v;
+        _religionLink.Click += (_, _) => EditReligion();
+        _politics.Changed += v =>
+        {
+            _choices.Politics = v;
+            ShowGovernments();
+        };
+        _governmentsLink.Click += (_, _) => EditGovernments();
         _rulers.Changed += v => _choices.Rulers = v;
         _wilderness.Toggled += on => _choices.Wilderness = on;
         _wars.Toggled += on => _choices.Wars = on;
@@ -248,8 +265,9 @@ internal sealed class QuickPage : Panel
             [_peopleGroup, _fantasy, _politics, _rulers], toggles: [_wilderness, _wars, _nativeTitles, _nativeRealms, _detailedPaperMap],
             headingLinks: new()
             {
-                [_peopleGroup] = (_inspirationLink, () => InspirationLinkShown),
-                [_fantasy] = (_mixLink, () => MixLinkShown),
+                [_peopleGroup] = [(_religionLink, () => InspirationLinkShown), (_inspirationLink, () => InspirationLinkShown)],
+                [_fantasy] = [(_mixLink, () => MixLinkShown)],
+                [_politics] = [(_governmentsLink, () => true)],
             });
         BuildReviewStep();
         WireRunScreen();
@@ -529,6 +547,10 @@ internal sealed class QuickPage : Panel
         // should it throw away a race mix set by hand.
         _choices.Fantasy = kept.Fantasy;
         _choices.Mix = kept.Mix;
+        // And the government lean: a player who turned clans off wants them off in every world.
+        _choices.Governments = kept.Governments;
+        // And the shape of the faiths, for the same reason.
+        _choices.Religion = kept.Religion;
         // And the inspiration. The climate drawn for the surprise is then one its wardrobe covers,
         // so a Norse world is not surprised into the tropics.
         _choices.Inspiration = kept.Inspiration;
@@ -636,6 +658,56 @@ internal sealed class QuickPage : Panel
     }
 
     /// <summary>
+    /// The governments link names a lean once one is set, and the chosen Politics card says so too,
+    /// the way the race mix shows on the Fantasy card.
+    /// </summary>
+    private void ShowGovernments()
+    {
+        var governments = _choices.Governments;
+        _governmentsLink.Text = governments is null ? "Governments…" : "Custom governments…";
+        foreach (var (politics, subtitle) in PoliticsSubtitles)
+            _politics.SetSubtitle(politics, politics == _choices.Politics && governments is not null
+                ? $"{subtitle}  ·  custom governments"
+                : subtitle);
+        _peoplePanel.PerformLayout();
+    }
+
+    /// <summary>
+    /// Opens the government lean over the page. One brought back to the generator's own is dropped
+    /// rather than kept, so the world is exactly the one Quick makes without it.
+    /// </summary>
+    private void EditGovernments()
+    {
+        using var dialog = new GovernmentsDialog(_choices.Governments ?? new QuickGovernments(), _choices.Politics);
+        if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        _choices.Governments = dialog.Governments.IsDefault ? null : dialog.Governments;
+        ShowGovernments();
+    }
+
+    /// <summary>The religion link, beside the inspiration: named once a shape is set, and only for invented peoples.</summary>
+    private void ShowReligion()
+    {
+        _religionLink.Text = _choices.Religion is null ? "Religion…" : "Custom religion…";
+        _religionLink.Visible = InspirationLinkShown;
+        _peoplePanel.PerformLayout();
+    }
+
+    /// <summary>
+    /// Opens the shape of the faiths over the page. One brought back to the generator's own is
+    /// dropped rather than kept, so the world is exactly the one Quick makes without it.
+    /// </summary>
+    private void EditReligion()
+    {
+        if (!InspirationLinkShown) return;
+        using var dialog = new ReligionDialog(_choices.Religion ?? new QuickReligion(), _choices.Governments);
+        if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        _choices.Religion = dialog.Religion.IsDefault ? null : dialog.Religion;
+        ShowReligion();
+    }
+
+    /// <summary>
     /// Opens the Custom size over the page. False when it was cancelled, which leaves the size
     /// that was picked before.
     /// </summary>
@@ -678,9 +750,11 @@ internal sealed class QuickPage : Panel
         _density.Value = _choices.Density;
         _peopleGroup.Value = _choices.People;
         ShowInspiration();
+        ShowReligion();
         _fantasy.Value = _choices.Fantasy;
         ShowFantasy();
         _politics.Value = _choices.Politics;
+        ShowGovernments();
         _rulers.Value = _choices.Rulers;
         _wilderness.On = _choices.Wilderness;
         _wars.On = _choices.Wars;
@@ -1041,10 +1115,10 @@ internal sealed class QuickPage : Panel
 
     // ================================================================ choice steps
 
-    /// <param name="headingLinks">A link to place at the right end of a group's heading, and
-    /// whether it is showing: the Fantasy row's race mix.</param>
+    /// <param name="headingLinks">Links to place at the right end of a group's heading, and
+    /// whether each is showing: the Fantasy row's race mix, for one.</param>
     private void BuildGroupsStep(StepPanel panel, string title, string subtitle, IChoiceGroup[] views, ToggleCard[]? toggles,
-        Dictionary<IChoiceGroup, (TextLink Link, Func<bool> Shown)>? headingLinks = null)
+        Dictionary<IChoiceGroup, (TextLink Link, Func<bool> Shown)[]>? headingLinks = null)
     {
         var titleLabel = MakeLabel(title, Title, Theme.Text);
         var subtitleLabel = MakeLabel(subtitle, Subtitle, Theme.TextDim);
@@ -1059,7 +1133,8 @@ internal sealed class QuickPage : Panel
             panel.Controls.Add(t);
             panel.Controls.Add(h);
             foreach (var card in cards) panel.Controls.Add(card);
-            if (headingLinks?.TryGetValue(view, out var link) == true) panel.Controls.Add(link.Link);
+            if (headingLinks?.TryGetValue(view, out var links) == true)
+                foreach (var link in links) panel.Controls.Add(link.Link);
             headers.Add((view, t, h, cards));
         }
 
@@ -1083,11 +1158,15 @@ internal sealed class QuickPage : Panel
 
             // Every card in a row is as tall as the one with the most to say, so none is cut short.
             // A heading link takes the right end of the title's line, and the hint the room left.
-            void Row(Label t, Label h, IReadOnlyList<Control> cards, TextLink? link = null)
+            // Several links stand right to left in the order given.
+            void Row(Label t, Label h, IReadOnlyList<Control> cards, IReadOnlyList<TextLink>? links = null)
             {
-                int linkRoom = link is null ? 0 : link.Width + S(16);
-                if (link is not null)
-                    link.Location = new Point(x + w - link.Width, y + (t.PreferredHeight - link.Height) / 2);
+                int linkRoom = 0;
+                foreach (var link in links ?? [])
+                {
+                    linkRoom += link.Width + S(16);
+                    link.Location = new Point(x + w - linkRoom + S(16), y + (t.PreferredHeight - link.Height) / 2);
+                }
                 y = StepPanel.TitleAndHint(t, h, x, y, w - linkRoom) + S(6);
                 int gap = S(12);
                 int n = Math.Max(1, cards.Count);
@@ -1102,16 +1181,17 @@ internal sealed class QuickPage : Panel
             foreach (var (view, t, h, cards) in headers)
             {
                 t.Visible = h.Visible = view.Shown;
-                TextLink? link = null;
-                if (headingLinks?.TryGetValue(view, out var entry) == true)
-                {
-                    // Read from the flag, not back off Visible: on a step not yet showing, Visible
-                    // reports false whatever it was set to.
-                    bool shown = entry.Shown();
-                    entry.Link.Visible = shown;
-                    if (shown) link = entry.Link;
-                }
-                if (view.Shown) Row(t, h, cards, link);
+                var shownLinks = new List<TextLink>();
+                if (headingLinks?.TryGetValue(view, out var entries) == true)
+                    foreach (var entry in entries)
+                    {
+                        // Read from the flag, not back off Visible: on a step not yet showing, Visible
+                        // reports false whatever it was set to.
+                        bool shown = entry.Shown();
+                        entry.Link.Visible = shown;
+                        if (shown) shownLinks.Add(entry.Link);
+                    }
+                if (view.Shown) Row(t, h, cards, shownLinks);
             }
             if (toggles is not null && extrasTitle is not null && extrasHint is not null)
                 Row(extrasTitle, extrasHint, [.. toggles.Where(c => c.Visible)]);
@@ -1173,13 +1253,15 @@ internal sealed class QuickPage : Panel
             $"{EraNames[_choices.Era]}  ·  {_choices.StartYear}",
             ClimateNames[_choices.Climate],
             DensityNames[_choices.Density],
-            _choices.InspirationInWorld is { } inspiration
+            (_choices.InspirationInWorld is { } inspiration
                 ? $"Invented  ·  {(inspiration.MatchingPreset is null ? inspiration.Describe() : $"inspired by {inspiration.Describe()}")}"
-                : PeopleNames[_choices.People],
+                : PeopleNames[_choices.People])
+                + (_choices.ReligionInWorld is { } religion ? $"  ·  {religion.Describe()}" : ""),
             _choices.MixInWorld is { } mix
                 ? $"{(_choices.FantasyInWorld == QuickFantasy.Low ? "Low" : "High")} fantasy, custom mix  ·  {mix.Describe(_choices.FantasyInWorld)}"
                 : FantasyNames[_choices.FantasyInWorld],
-            PoliticsNames[_choices.Politics],
+            PoliticsNames[_choices.Politics]
+                + (_choices.Governments is { } governments ? $"  ·  {governments.Describe()}" : ""),
             RulerNames[_choices.Rulers],
             extras.Count == 0 ? "None" : string.Join("  ·  ", extras),
         ];

@@ -26,6 +26,7 @@
 
 # Start a project. On the tinkerer; PROJECT is one of the flags above. Costs are paid by the caller.
 gen_tk_begin_project_effect = {
+	debug_log = "GEN_TK year=[GetCurrentDate.GetYear] project_begun $PROJECT$"
 	add_character_flag = gen_tk_working
 	if = {
 		limit = { NOT = { has_variable = gen_tk_serial } }
@@ -486,6 +487,21 @@ gen_tk_final_roll_effect = {
 			save_scope_value_as = { name = gen_tk_result value = flag:explodes }
 		}
 	}
+	if = {
+		limit = { scope:gen_tk_result ?= flag:masterwork }
+		debug_log = "GEN_TK year=[GetCurrentDate.GetYear] roll_masterwork"
+	}
+	else_if = {
+		limit = { scope:gen_tk_result ?= flag:works }
+		debug_log = "GEN_TK year=[GetCurrentDate.GetYear] roll_works"
+	}
+	else_if = {
+		limit = { scope:gen_tk_result ?= flag:dud }
+		debug_log = "GEN_TK year=[GetCurrentDate.GetYear] roll_dud"
+	}
+	else = {
+		debug_log = "GEN_TK year=[GetCurrentDate.GetYear] roll_explodes"
+	}
 	gen_tk_save_beneficiary_effect = yes
 	trigger_event = gen_tinker.0350
 }
@@ -493,6 +509,7 @@ gen_tk_final_roll_effect = {
 # The project is done. On the tinkerer; called once, at the end of the outcome event. Tallies a
 # working result, tells a patron (0450), clears the bench, and starts the cooldown.
 gen_tk_finish_project_effect = {
+	debug_log = "GEN_TK year=[GetCurrentDate.GetYear] project_finished"
 	if = {
 		limit = {
 			OR = {
@@ -542,6 +559,7 @@ gen_tk_finish_project_effect = {
 
 # The project is given up: the maker was jailed or fell ill, or the bench was lost. On the tinkerer.
 gen_tk_abandon_project_effect = {
+	debug_log = "GEN_TK year=[GetCurrentDate.GetYear] project_abandoned"
 	send_interface_toast = {
 		type = event_toast_effect_bad
 		title = gen_tk_project_abandoned.t

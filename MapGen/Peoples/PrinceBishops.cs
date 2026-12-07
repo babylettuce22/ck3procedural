@@ -32,6 +32,9 @@ public static class PrinceBishops
     /// <summary>The share of a see's counties a bishop holds on a date as advanced as <paramref name="eraYear"/>.</summary>
     public static double Share(int eraYear) => 0.03 + 0.03 * Math.Clamp((eraYear - 867) / 311.0, 0, 1);
 
+    /// <summary>The share wanted on a date, scaled by <see cref="MapConfig.PrinceBishopScale"/>.</summary>
+    public static double Share(int eraYear, double scale) => Math.Max(0, scale) * Share(eraYear);
+
     /// <summary>
     /// Carves this date's bishoprics into <paramref name="realms"/> and <paramref name="governments"/>.
     /// </summary>
@@ -40,7 +43,7 @@ public static class PrinceBishops
     /// <returns>The counties carved.</returns>
     public static List<Title> Carve(FaithMap faiths, RealmMap realms, GovernmentMap governments,
         WildernessMap wilderness, Dictionary<Title, int> development, WorldCenterMap? worldCenters,
-        int eraYear, Func<See, List<Title>?> regionOf, HashSet<Title> previous)
+        int eraYear, Func<See, List<Title>?> regionOf, HashSet<Title> previous, double scale = 1.0)
     {
         var carved = new List<Title>();
         var seats = realms.HolderCounty.Values.ToHashSet();
@@ -61,7 +64,7 @@ public static class PrinceBishops
             if (regions.Count == 0) continue;
 
             int covered = regions.Sum(p => p.Region!.Count);
-            int wanted = (int)Math.Round(covered * Share(eraYear));
+            int wanted = (int)Math.Round(covered * Share(eraYear, scale));
             if (wanted == 0) continue;
 
             var holySites = faith.HolySites.Select(h => h.County).ToHashSet();

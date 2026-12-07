@@ -373,6 +373,10 @@ public static class Generator
 
         // Before anything is written, not after: a run that fails halfway should leave a folder
         // holding only this run's output, never this run's mixed with the last one's.
+        // Files changed by hand since the last write are copied out before the clear takes them;
+        // ModManifest.FinishWrite, which the caller runs once everything is laid down, puts them back.
+        ModManifest.BeginWrite(modDir);
+
         Emit.ModWriter.ClearModDir(modDir);
         Directory.CreateDirectory(modDir);
 

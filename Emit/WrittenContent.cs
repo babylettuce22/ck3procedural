@@ -90,6 +90,17 @@ public sealed record WrittenContent
     public required List<ContentWriter.ProvinceRow> ProvinceHistory { get; init; }
 
     /// <summary>
+    /// Each county's potential trade goods, as written. Kept because a re-emit of province history
+    /// draws a county capital's resource district from them, and they come off the climate, which
+    /// the re-emit does not have.
+    /// </summary>
+    public Dictionary<Title, List<string>> TradeGoods { get; init; } = [];
+
+    /// <summary>Provinces on the sea or a major river, where a town can start with a port. Kept
+    /// for the same re-emit.</summary>
+    public HashSet<int> Waterside { get; init; } = [];
+
+    /// <summary>
     /// Arms changed in the ruler inspector after the write, by dynasty id or house key. Empty
     /// until one is: the arms themselves are rolled from a stable seed at write time and never
     /// stored, so only the differences need keeping — see <see cref="CoatOfArmsWriter.Compose"/>.

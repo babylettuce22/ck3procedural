@@ -99,3 +99,218 @@ gen_world_events.0002 = {
 		ai_chance = { base = 100 }
 	}
 }
+
+# The count of realms jumped in one year: a great realm has come apart somewhere.
+# Recurs. The yearly on_action decides when and sets the cooldown.
+gen_world_events.0003 = {
+	type = character_event
+	title = gen_world_events.0003.t
+	desc = gen_world_events.0003.desc
+	theme = realm
+
+	left_portrait = { character = root animation = shock }
+
+	trigger = { gen_world_events_recipient_trigger = yes }
+
+
+	# New rulers remember who greeted them first.
+	option = {
+		name = gen_world_events.0003.a
+		trigger = { gold >= tiny_gold_value }
+		gen_world_shatter_envoys_effect = yes
+		ai_chance = { base = 40 }
+	}
+	# Free, but the neighbours can count spears.
+	option = {
+		name = gen_world_events.0003.b
+		gen_world_shatter_host_effect = yes
+		ai_chance = {
+			base = 30
+			modifier = { add = 30 has_trait = ambitious }
+			modifier = { add = 30 has_trait = greedy }
+		}
+	}
+	option = {
+		name = gen_world_events.0003.c
+		trigger = { gold >= minor_gold_value }
+		gen_world_shatter_refugees_effect = yes
+		ai_chance = { base = 30 }
+	}
+	option = {
+		name = gen_world_events.0003.d
+		custom_tooltip = gen_world_events.0003.d.tt
+		ai_chance = { base = 100 }
+	}
+}
+
+# The count of realms has fallen by a quarter from its high point: the strong are eating the weak.
+# Recurs once the count has climbed and fallen again.
+gen_world_events.0004 = {
+	type = character_event
+	title = gen_world_events.0004.t
+	desc = gen_world_events.0004.desc
+	theme = realm
+
+	left_portrait = { character = root animation = worry }
+
+	trigger = { gen_world_events_recipient_trigger = yes }
+
+
+	option = {
+		name = gen_world_events.0004.a
+		trigger = { gold >= minor_gold_value }
+		gen_world_redrawn_walls_effect = yes
+		ai_chance = { base = 40 }
+	}
+	option = {
+		name = gen_world_events.0004.b
+		trigger = { any_vassal = { count >= 1 } }
+		gen_world_redrawn_vassals_effect = yes
+		ai_chance = { base = 30 }
+	}
+	option = {
+		name = gen_world_events.0004.c
+		gen_world_redrawn_ambition_effect = yes
+		ai_chance = {
+			base = 20
+			modifier = { add = 40 has_trait = ambitious }
+		}
+	}
+	option = {
+		name = gen_world_events.0004.d
+		custom_tooltip = gen_world_events.0004.d.tt
+		ai_chance = { base = 100 }
+	}
+}
+
+# One realm holds two counties in every five. Told three ways: to its ruler, to its vassals,
+# and to everyone else.
+gen_world_events.0005 = {
+	type = character_event
+	title = gen_world_events.0005.t
+	desc = {
+		first_valid = {
+			triggered_desc = {
+				trigger = { scope:gen_world_hegemon = root }
+				desc = gen_world_events.0005.desc_ruler
+			}
+			triggered_desc = {
+				trigger = { top_liege = scope:gen_world_hegemon }
+				desc = gen_world_events.0005.desc_vassal
+			}
+			desc = gen_world_events.0005.desc
+		}
+	}
+	theme = realm
+
+	left_portrait = { character = root animation = personality_bold }
+	right_portrait = {
+		character = scope:gen_world_hegemon
+		trigger = { NOT = { scope:gen_world_hegemon = root } }
+		animation = personality_honorable
+	}
+
+	trigger = {
+		gen_world_events_recipient_trigger = yes
+		exists = global_var:gen_world_largest_ruler
+	}
+
+	immediate = {
+		global_var:gen_world_largest_ruler = { save_scope_as = gen_world_hegemon }
+	}
+
+	# The great ruler's own choices.
+	option = {
+		name = gen_world_events.0005.a
+		trigger = {
+			scope:gen_world_hegemon = root
+			gold >= minor_gold_value
+		}
+		gen_world_great_realm_triumph_effect = yes
+		ai_chance = { base = 50 }
+	}
+	option = {
+		name = gen_world_events.0005.b
+		trigger = { scope:gen_world_hegemon = root }
+		gen_world_great_realm_assurances_effect = yes
+		ai_chance = { base = 50 }
+	}
+	# Everyone else's.
+	option = {
+		name = gen_world_events.0005.c
+		trigger = {
+			NOT = { scope:gen_world_hegemon = root }
+			gold >= minor_gold_value
+		}
+		gen_world_great_realm_gifts_effect = yes
+		ai_chance = { base = 50 }
+	}
+	option = {
+		name = gen_world_events.0005.d
+		trigger = {
+			NOT = { scope:gen_world_hegemon = root }
+			gold >= minor_gold_value
+		}
+		gen_world_redrawn_walls_effect = yes
+		ai_chance = { base = 50 }
+	}
+	option = {
+		name = {
+			text = {
+				first_valid = {
+					triggered_desc = {
+						trigger = { scope:gen_world_hegemon = root }
+						desc = gen_world_events.0005.e_ruler
+					}
+					desc = gen_world_events.0005.e
+				}
+			}
+		}
+		custom_tooltip = gen_world_events.0005.e.tt
+		ai_chance = { base = 100 }
+	}
+}
+
+# One independent court in ten is ruled by a child.
+gen_world_events.0006 = {
+	type = character_event
+	title = gen_world_events.0006.t
+	desc = gen_world_events.0006.desc
+	theme = realm
+
+	left_portrait = { character = root animation = thinking }
+
+	trigger = { gen_world_events_recipient_trigger = yes }
+
+
+	option = {
+		name = gen_world_events.0006.a
+		trigger = { gold >= tiny_gold_value }
+		gen_world_child_tutors_effect = yes
+		ai_chance = { base = 40 }
+	}
+	# Dread now, cold neighbours for five years.
+	option = {
+		name = gen_world_events.0006.b
+		gen_world_child_menace_effect = yes
+		ai_chance = {
+			base = 20
+			modifier = { add = 40 has_trait = sadistic }
+			modifier = { add = 30 has_trait = ambitious }
+		}
+	}
+	option = {
+		name = gen_world_events.0006.c
+		trigger = {
+			exists = primary_heir
+			gold >= tiny_gold_value
+		}
+		gen_world_child_heir_effect = yes
+		ai_chance = { base = 40 }
+	}
+	option = {
+		name = gen_world_events.0006.d
+		custom_tooltip = gen_world_events.0006.d.tt
+		ai_chance = { base = 100 }
+	}
+}
