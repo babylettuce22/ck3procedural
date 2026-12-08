@@ -44,10 +44,17 @@ public sealed class LoadedWorldView
     /// </summary>
     private readonly Dictionary<Title, (byte R, byte G, byte B)> _recoloured = [];
 
+    /// <summary>
+    /// What <see cref="Core.WorldChecks"/> found wrong with the world as it was opened, so a save
+    /// can ask about what the session's edits broke and not about what the world came with.
+    /// </summary>
+    public IReadOnlyList<Core.WorldProblem> ProblemsAtOpen { get; }
+
     public LoadedWorldView(LoadedWorld world)
     {
         World = world;
         Carry = new LoadedEditCarry(world);
+        ProblemsAtOpen = Core.WorldChecks.Run(world);
         Raster = WorldRaster.Read(world);
         _entries = world.Entries.ToDictionary(e => (e.Kind, e.Key));
         _openedColours = world.Titles.ToDictionary(p => p.Key, p => p.Value.Field("color")?.Read() ?? "");
@@ -139,7 +146,7 @@ public sealed class LoadedWorldView
     }
 
     public bool Available(string mode) => mode is "Provinces" or "Counties" or "Duchies" or "Kingdoms" or "Empires"
-        or "Realms" or "Dynasties" or "Cultures" or "Faiths" or "Government" or "Wilderness" or "Development"
+        or "Realms" or "Dynasties" or "Cultures" or "Faiths" or "Government" or "Wilderness" or "Development" or "Holdings"
         or "CK3 ground";
 
     /// <summary>The CK3 install the ground view takes its terrain textures from; found on demand when null.</summary>
@@ -176,7 +183,10 @@ public sealed class LoadedWorldView
         write(names[Random.Shared.Next(names.Count)]);
     }
 
-    /// <summary>Names and colours on the shells follow the files after every edit.</summary>
+    /// <summary>How many times a shell has changed liege; a change tells the title tree to rebuild.</summary>
+    public int Restructured { get; private set; }
+
+    /// <summary>Names, colours and de jure lieges on the shells follow the files after every edit.</summary>
     public void RefreshShells()
     {
         foreach (var (key, title) in Titles)
@@ -184,6 +194,16 @@ public sealed class LoadedWorldView
             var entry = World.Titles[key];
             title.Name = entry.Name;
             title.Color = Rgb(entry);
+
+            // A de jure move: the shell follows its entry to the new liege, last among its children
+            // as it is in the file.
+            if (entry.Parent is { } parent && title.Parent is { } was && was.Key != parent.Key)
+            {
+                was.Children.Remove(title);
+                title.Parent = Titles[parent.Key];
+                title.Parent.Children.Add(title);
+                Restructured++;
+            }
         }
 
         _recoloured.Clear();
@@ -280,6 +300,57 @@ public sealed class LoadedWorldView
             if (World.Provinces.GetValueOrDefault(barony.ProvinceId)?.Field(key) is { Write: { } write }) write(value);
     }
 
+    // --- Painting ---------------------------------------------------------------------------------
+
+    /// <summary>The province field a view paints, or null for a view that is not painted on.</summary>
+    public static string? PaintField(string view)
+        => view switch { "Cultures" => "culture", "Faiths" => "religion", "Holdings" => "holding", _ => null };
+
+    /// <summary>What a view's brush can be loaded with: the same choices the province's own dropdown offers.</summary>
+    public IReadOnlyList<(string Key, string Label)> PaintChoices(string field)
+    {
+        var choices = World.Provinces.Values.Select(p => p.Field(field)?.Options).FirstOrDefault(o => o is not null)?.Invoke() ?? [];
+        return field == "holding" ? [.. choices.Select(c => (c.Key, PreviewRenderer.HoldingName(c.Key)))] : choices;
+    }
+
+    /// <summary>What stands in a barony at the start date, as its province history has it; empty when it has none.</summary>
+    public string HoldingOf(Title barony) => World.Provinces.GetValueOrDefault(barony.ProvinceId)?.Value("holding") ?? "";
+
+    /// <summary>
+    /// What one touch of a view's brush covers at a pixel: the barony for holdings, which differ
+    /// within a county, and the whole county for culture and faith, which do not.
+    /// </summary>
+    public Title? PaintTarget(string field, Point pixel) => field == "holding" ? BaronyAt(pixel) : CountyAt(pixel);
+
+    /// <summary>The county a pixel of a rendered view falls in, or null over water and wasteland.</summary>
+    public Title? CountyAt(Point pixel)
+    {
+        var title = BaronyAt(pixel);
+        while (title is not null && title.Tier != "c") title = title.Parent;
+        return title;
+    }
+
+    /// <summary>
+    /// One touch of the brush: <paramref name="field"/> set to <paramref name="value"/> on every
+    /// province of <paramref name="title"/> (a county, or a single barony), through the provinces'
+    /// own fields, so it is checked, resettable and carried over exactly as if it had been typed.
+    /// Returns whether anything changed; a place already wearing the value, or with no province
+    /// history to wear it, does not. Wilderness is left alone: its holding is what makes it wild.
+    /// </summary>
+    public bool Paint(Title title, string field, string value)
+    {
+        bool changed = false;
+        foreach (var barony in MapGen.Titles.Flatten([title]).Where(t => t.Tier == "b"))
+        {
+            if (field == "holding" && HoldingOf(barony) == "wilderness_holding") continue;
+            if (World.Provinces.GetValueOrDefault(barony.ProvinceId)?.Field(field) is not { Write: { } write } target
+                || target.Read() == value) continue;
+            write(value);
+            changed = true;
+        }
+        return changed;
+    }
+
     /// <summary>The generator's own child-colour spread, written into every descendant's colour field.</summary>
     public void RecolorChildren(Title title)
     {
@@ -326,6 +397,7 @@ public sealed class LoadedWorldView
             : Inherited(ProvinceOf(c)?.Value("culture"), World.InheritedCultures)),
         "Faiths" => PreviewRenderer.RenderByCounty(_provinces, c => FaithOf(c) is { } e ? Rgb(e)
             : Inherited(ProvinceOf(c)?.Value("religion"), World.InheritedFaiths)),
+        "Holdings" => PreviewRenderer.RenderByBarony(_provinces, b => PreviewRenderer.HoldingColour(HoldingOf(b))),
         "Government" => PreviewRenderer.RenderByCounty(_provinces, c => PreviewRenderer.GovernmentColour(GovernmentOf(c) ?? "")),
         "Wilderness" => PreviewRenderer.RenderByCounty(_provinces, _ => ((byte)108, (byte)114, (byte)122)),
         _ => PreviewRenderer.RenderTitles(_provinces, "c"),
@@ -378,6 +450,7 @@ public sealed class LoadedWorldView
         string line = string.Join(" · ", parts);
         var county = barony.Parent;
         if (county is null) return line;
+        if (mode == "Holdings") return $"{line} · {PreviewRenderer.HoldingName(HoldingOf(barony)).ToLowerInvariant()}";
         if (mode == "Cultures" && CultureOf(county) is { } culture) return $"{line} · {culture.Name}";
         if (mode == "Faiths" && FaithOf(county) is { } faith) return $"{line} · {faith.Name}";
         if (mode == "Cultures" && ProvinceOf(county)?.Value("culture") is { Length: > 0 } vanillaCulture)

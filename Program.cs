@@ -113,6 +113,21 @@ public static class Program
                     catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
                 }
 
+                // --check-world <mod>: whether a written world still hangs together across its files.
+                case "--check-world" when i + 1 < args.Length:
+                {
+                    try
+                    {
+                        var problems = WorldChecks.Run(LoadedWorld.Open(args[i + 1]));
+                        foreach (var problem in problems.OrderByDescending(p => p.Serious))
+                            Console.WriteLine($"{(problem.Serious ? "PROBLEM" : "note   ")} {problem}");
+                        int serious = problems.Count(p => p.Serious);
+                        Console.WriteLine($"{serious} problem(s), {problems.Count - serious} note(s).");
+                        return serious > 0 ? 1 : 0;
+                    }
+                    catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
+                }
+
                 case "--verify-world-editor":
                     return Tools.WorldEditorChecks.Run(i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[++i] : null);
 

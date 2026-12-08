@@ -436,6 +436,87 @@ public static class PreviewRenderer
             });
     }
 
+    /// <summary>
+    /// One colour per barony, with a line wherever the colour changes: the per-province counterpart
+    /// of <see cref="RenderByCounty(ProvinceRaster, Func{Title, ValueTuple{byte, byte, byte}?}, ValueTuple{byte, byte, byte}?)"/>,
+    /// for what a county does not share across its baronies.
+    /// </summary>
+    public static Image RenderByBarony(ProvinceRaster raster, Func<Title, (byte R, byte G, byte B)> colourOf)
+    {
+        int width = raster.Width, height = raster.Height;
+        int baronyCount = raster.BaronyCount, landCount = raster.LandCount;
+        var idAt = raster.IdAt;
+
+        var colour = new (byte R, byte G, byte B)[baronyCount + 1];
+        var known = new bool[baronyCount + 1];
+        foreach (var barony in Titles.Flatten(raster.Titles).Where(t => t.Tier == "b"))
+            if (barony.ProvinceId >= 1 && barony.ProvinceId <= baronyCount)
+            {
+                colour[barony.ProvinceId] = colourOf(barony);
+                known[barony.ProvinceId] = true;
+            }
+
+        int At(int i)
+        {
+            int id = idAt(i);
+            return id >= 1 && id <= baronyCount ? (known[id] ? id : NoCounty) : id > landCount || id < 1 ? Water : Impassable;
+        }
+
+        bool Edge(int i, int here)
+        {
+            int x = i % width, y = i / width;
+            return (x + 1 < width && Differs(At(i + 1))) || (y + 1 < height && Differs(At(i + width)));
+            bool Differs(int other) => other != here && (other < 0 || here < 0 || colour[other] != colour[here]);
+        }
+
+        return Downsample(width, height,
+            i =>
+            {
+                int b = At(i);
+                if (b == Water) return ((byte)38, (byte)62, (byte)96);
+                if (b == Impassable) return ((byte)92, (byte)92, (byte)100);
+                if (b == NoCounty) return ((byte)255, (byte)0, (byte)255);
+                if (Edge(i, b)) return ((byte)22, (byte)24, (byte)28);
+                return colour[b];
+            },
+            i =>
+            {
+                int b = At(i);
+                return b >= 0 && Edge(i, b) ? 1 : 0;
+            });
+    }
+
+    /// <summary>What stands in each barony at the start date, from the written province history.</summary>
+    public static Image RenderHoldings(GenerationResult result, Emit.WrittenContent? written)
+        => written is null
+            ? RenderTitles(result, "b")
+            : RenderByBarony(ProvinceRaster.From(result, written.Wilderness),
+                b => HoldingColour(written.Holdings.GetValueOrDefault(b.ProvinceId, "")));
+
+    /// <summary>The holding types in the order the legend lists them, with the name each goes by.</summary>
+    public static readonly (string Key, string Label)[] HoldingKinds =
+    [
+        ("castle_holding", "Castle"), ("city_holding", "City"), ("church_holding", "Temple"),
+        ("tribal_holding", "Tribal"), ("nomad_holding", "Nomad camp"), ("temple_citadel_holding", "Temple citadel"),
+        ("none", "Empty"),
+    ];
+
+    public static string HoldingName(string holding)
+        => HoldingKinds.FirstOrDefault(k => k.Key == holding).Label
+           ?? (holding.Length == 0 ? "Empty" : holding.Replace("_holding", "").Replace('_', ' '));
+
+    public static (byte R, byte G, byte B) HoldingColour(string holding) => holding switch
+    {
+        "castle_holding" => (176, 74, 62),
+        "city_holding" => (214, 172, 64),
+        "church_holding" => (226, 226, 212),
+        "tribal_holding" => (98, 142, 86),
+        "nomad_holding" => (198, 150, 98),
+        "temple_citadel_holding" => (150, 120, 192),
+        "none" or "" => (132, 136, 126),
+        _ => (108, 114, 122),   // wilderness, and anything a later version adds
+    };
+
     public static Image RenderCultures(GenerationResult result, MapGen.CultureMap? cultures, MapGen.WildernessMap? wilderness)
         => cultures is null ? RenderTitles(result, "c") : RenderByCounty(result, wilderness, county => cultures.ByCounty.TryGetValue(county, out var c) ? c.Color : null);
 

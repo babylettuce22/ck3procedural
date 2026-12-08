@@ -297,17 +297,22 @@ public sealed partial class MainForm
     /// copied into a world an older build wrote, everything generated left alone. See
     /// <see cref="Emit.StaticRefresh"/>.
     /// </summary>
-    private async Task UpdateOldWorldAsync()
+    private async Task UpdateOldWorldAsync(string? picked = null)
     {
         if (_busy) return;
-        using var dialog = new FolderBrowserDialog
+        string modDir;
+        if (picked is not null) modDir = picked;
+        else
         {
-            Description = "Choose a generated world to update",
-            UseDescriptionForTitle = true,
-            SelectedPath = ModFolderToOpen() ?? _state.ModRoot ?? "",
-        };
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        string modDir = dialog.SelectedPath;
+            using var dialog = new FolderBrowserDialog
+            {
+                Description = "Choose a generated world to update",
+                UseDescriptionForTitle = true,
+                SelectedPath = ModFolderToOpen() ?? _state.ModRoot ?? "",
+            };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            modDir = dialog.SelectedPath;
+        }
 
         if (!RunLog.WroteFolder(modDir))
         {

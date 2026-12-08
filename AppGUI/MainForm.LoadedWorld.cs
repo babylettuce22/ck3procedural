@@ -55,6 +55,13 @@ public sealed partial class MainForm
         Console.WriteLine($"Opened existing world: {loaded.World.DirectoryPath}");
         Console.WriteLine($"  {loaded.World.Entries.Count:N0} entries; original files are unchanged.");
         foreach (string note in loaded.World.Notes.Distinct()) Console.WriteLine("  " + note);
+        if (loaded.ProblemsAtOpen.Count > 0)
+        {
+            Console.WriteLine($"  World check: {loaded.ProblemsAtOpen.Count(p => p.Serious)} problem(s) and "
+                              + $"{loaded.ProblemsAtOpen.Count(p => !p.Serious)} note(s) in the world as opened:");
+            foreach (var problem in loaded.ProblemsAtOpen.OrderByDescending(p => p.Serious).Take(40))
+                Console.WriteLine($"    {(problem.Serious ? "problem" : "note")}: {problem}");
+        }
     }
 
     private void ConfigureLoadedControls(bool enabled)
@@ -92,6 +99,7 @@ public sealed partial class MainForm
         _lastInCategory[_category] = _view;
         RestyleStrip();
         ShowLegend(mode);
+        ShowLoadedPaint();
         _viewer.ViewName = mode.Name;
         _viewer.Cursor = mode.Clickable ? Cursors.Hand : Cursors.Default;
 
@@ -173,8 +181,11 @@ public sealed partial class MainForm
     private void LoadedEditsChanged()
     {
         if (_loadedWorld is null) return;
+        int structure = _loadedWorld.Restructured;
         _loadedWorld.RefreshShells();
-        _titles.RefreshExisting();
+        // A de jure move changes the tree's shape, not only its labels.
+        if (_loadedWorld.Restructured != structure) _titles.LoadExisting(_loadedWorld.Roots);
+        else _titles.RefreshExisting();
         ShowLoadedPending();
         // Wait until PropertyGrid's commit returns before refreshing inspectors and the map.
         Post(() =>
@@ -207,6 +218,7 @@ public sealed partial class MainForm
     {
         if (_loadedWorld is null || _busy) return false;
         foreach (var inspector in _inspectors.Values.Where(i => i.Visible)) inspector.CommitGrid();
+        if (!ConfirmLoadedProblems()) return false;
         try
         {
             int count;
@@ -226,6 +238,47 @@ public sealed partial class MainForm
             MessageBox.Show(this, ex.Message, "Could not save world", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
+    }
+
+    /// <summary>
+    /// Checks the edited world across its files before it is saved (<see cref="WorldChecks"/>) and
+    /// asks about anything serious this session's edits introduced. What the world already had
+    /// wrong when it was opened is logged at open and not asked about again; notes go to the log.
+    /// Returns false when the user chose to go back and fix it.
+    /// </summary>
+    private bool ConfirmLoadedProblems()
+    {
+        if (_loadedWorld is null || !_loadedWorld.World.ChangedFiles.Any()) return true;
+
+        List<WorldProblem> found;
+        using (new WaitCursorFor(this))
+            found = WorldChecks.New(_loadedWorld.ProblemsAtOpen, WorldChecks.Run(_loadedWorld.World));
+        if (found.Count == 0) return true;
+
+        Console.WriteLine("World check before saving:");
+        foreach (var problem in found.OrderByDescending(p => p.Serious))
+            Console.WriteLine($"  {(problem.Serious ? "problem" : "note")}: {problem}");
+
+        var serious = found.Where(p => p.Serious).ToList();
+        if (serious.Count == 0) return true;
+
+        const int shown = 12;
+        var back = new TaskDialogButton("Go back");
+        var save = new TaskDialogButton("Save anyway");
+        var page = new TaskDialogPage
+        {
+            Caption = "World check",
+            Heading = serious.Count == 1 ? "This edit leaves a problem in the world" : $"These edits leave {serious.Count} problems in the world",
+            Text = string.Join("\n", serious.Take(shown).Select(p => "• " + p))
+                 + (serious.Count > shown ? $"\n…and {serious.Count - shown} more, listed in the log." : "")
+                 + "\n\nThe game may refuse the mod or load it wrongly until these are fixed.",
+            Icon = TaskDialogIcon.Warning,
+            Buttons = { back, save },
+            DefaultButton = back,
+        };
+        if (TaskDialog.ShowDialog(this, page) == save) return true;
+        _status.Text = $"Not saved: {serious.Count} problem(s) to fix first (see the log)";
+        return false;
     }
 
     /// <summary>
@@ -269,6 +322,9 @@ public sealed partial class MainForm
         foreach (var inspector in _inspectors.Values) { inspector.Inspect([]); inspector.Hide(); }
         _loadedWorld = null;
         _realmFocus.Clear();
+        _paintOn = false;
+        _paintValue.Clear();
+        _viewer.Mode = ImageView.Interaction.Pan;
 
         // The 3D view goes back to the generator's heightmap source the next time it is opened.
         _loadedFieldShown = null;

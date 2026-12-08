@@ -518,6 +518,7 @@ public sealed partial class MainForm : ChromeForm
 
         _viewer.ViewChanged += ShowReadout;
         _viewer.PixelClicked += PickTitleAt;
+        WireLoadedPaint();
         _titles.SelectionChanged += titles => { if (titles.Count > 0) Inspect([.. titles]); };
         _edits.Changed += OnEditsChanged;
 
@@ -2823,13 +2824,29 @@ public sealed partial class MainForm : ChromeForm
     private async Task OpenGeneratedWorldAsync()
     {
         if (_busy) return;
-        using var dialog = new FolderBrowserDialog
+
+        // The worlds in the mod folder first, as a list; a folder dialog only when there are none
+        // there or the one wanted is kept somewhere else.
+        string? path = null;
+        var worlds = WorldPickerDialog.Scan(Directory.Exists(_modRoot) ? _modRoot : null);
+        if (worlds.Count > 0)
         {
-            Description = "Choose a generated CK3 mod to edit",
-            UseDescriptionForTitle = true,
-            SelectedPath = ModFolderToOpen() ?? _state.ModRoot ?? "",
-        };
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            using var picker = new WorldPickerDialog(worlds, _lastModDir);
+            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            if (picker.Chosen == WorldPickerDialog.Choice.Update) { await UpdateOldWorldAsync(picker.Picked); return; }
+            if (picker.Chosen == WorldPickerDialog.Choice.Open) path = picker.Picked;
+        }
+        if (path is null)
+        {
+            using var dialog = new FolderBrowserDialog
+            {
+                Description = "Choose a generated CK3 mod to edit",
+                UseDescriptionForTitle = true,
+                SelectedPath = ModFolderToOpen() ?? _state.ModRoot ?? "",
+            };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            path = dialog.SelectedPath;
+        }
         try
         {
             if (_loadedWorld is not null && !ConfirmLoadedEdits()) return;
@@ -2842,7 +2859,6 @@ public sealed partial class MainForm : ChromeForm
             UseWaitCursor = true;
             _busy = true;
             SetEnabled(false);
-            string path = dialog.SelectedPath;
             string gameDir = _options.GameDir;
             var world = await Task.Run(() =>
             {
@@ -3995,6 +4011,7 @@ public sealed partial class MainForm : ChromeForm
         "e" => "empire",
         "k" => "kingdom",
         "d" => "duchy",
+        "b" => "barony",
         _ => "county",
     };
 

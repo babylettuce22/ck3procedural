@@ -38,7 +38,7 @@ public sealed class WorldEdits
     }
 
     private sealed record TitleSnapshot(Title Target, string Name, (byte R, byte G, byte B) Color,
-        string? Form, string? Holder, string? HolderFemale, Title? Seat) : ISnapshot
+        string? Form, string? Holder, string? HolderFemale, Title? Seat, Title? Liege, int Slot) : ISnapshot
     {
         public bool Differs()
             => !string.Equals(Target.Name, Name, StringComparison.Ordinal)
@@ -46,7 +46,8 @@ public sealed class WorldEdits
             || Target.Form != Form
             || Target.Holder != Holder
             || Target.HolderFemale != HolderFemale
-            || !ReferenceEquals(Target.Seat, Seat);
+            || !ReferenceEquals(Target.Seat, Seat)
+            || !ReferenceEquals(Target.Parent, Liege);
 
         public void Restore()
         {
@@ -56,6 +57,14 @@ public sealed class WorldEdits
             Target.Holder = Holder;
             Target.HolderFemale = HolderFemale;
             Target.Seat = Seat;
+
+            // Back under the liege it was generated under, in the place it had among its children.
+            if (!ReferenceEquals(Target.Parent, Liege) && Liege is not null)
+            {
+                Target.Parent?.Children.Remove(Target);
+                Liege.Children.Insert(Math.Min(Slot, Liege.Children.Count), Target);
+                Target.Parent = Liege;
+            }
         }
 
         public void Capture(EditOverlay into)
@@ -68,6 +77,7 @@ public sealed class WorldEdits
                 ? new TitleWords(t.Form, t.Holder, t.HolderFemale)
                 : null;
             edit.Capital = !ReferenceEquals(t.Seat, Seat) ? t.Capital?.Key : null;
+            edit.Liege = !ReferenceEquals(t.Parent, Liege) ? t.Parent?.Key : null;
         }
     }
 
@@ -835,6 +845,31 @@ public sealed class WorldEdits
         Apply(title, () => Snapshot(title), () => title.Seat = seat, WorldAspect.TitleColors);
     }
 
+    /// <summary>
+    /// Puts a county, duchy or kingdom under another de jure liege of the tier above, last among
+    /// its children. Landed titles is rewritten whole, as for a recolour. This is for a world
+    /// already generated and written: the stages that sum over a title's children have run, so
+    /// the order they depend on is no longer anyone's to disturb. Title history, and so every
+    /// realm, is left as it is.
+    /// </summary>
+    public void SetDeJureLiege(Title title, Title liege)
+    {
+        const string tiers = "bcdkeh";
+        if (title.Tier is not ("c" or "d" or "k") || title.Parent is not { } was || ReferenceEquals(was, liege)) return;
+        if (tiers.IndexOf(liege.Tier, StringComparison.Ordinal) != tiers.IndexOf(title.Tier, StringComparison.Ordinal) + 1)
+            throw new ArgumentException($"{title.Name} cannot sit directly under {liege.Name}.");
+
+        // The old liege's snapshot too: it may lose its seat, and reverting has to give that back.
+        if (!_originals.ContainsKey(was)) _originals[was] = Snapshot(was);
+        Apply(title, () => Snapshot(title), () =>
+        {
+            if (ReferenceEquals(was.Seat, title)) was.Seat = null;
+            was.Children.Remove(title);
+            liege.Children.Add(title);
+            title.Parent = liege;
+        }, WorldAspect.TitleColors);
+    }
+
     public void RenameDynasty(DynastyDef dynasty, string name)
     {
         string checkedName = Checked(name);
@@ -1009,7 +1044,7 @@ public sealed class WorldEdits
         => Apply(culture, () => Snapshot(culture), () => change(culture), WorldAspect.TitleWords);
 
     private static TitleSnapshot Snapshot(Title t)
-        => new(t, t.Name, t.Color, t.Form, t.Holder, t.HolderFemale, t.Seat);
+        => new(t, t.Name, t.Color, t.Form, t.Holder, t.HolderFemale, t.Seat, t.Parent, t.Parent?.Children.IndexOf(t) ?? 0);
 
     private static CultureSnapshot Snapshot(Culture c)
         => new(c, c.Name, c.Color, c.Ethos, c.MartialCustom, c.HeadDetermination, [.. c.Traditions],
@@ -1089,8 +1124,16 @@ public sealed class WorldEdits
         {
             void No(string why) => Miss("title", key, edit.Name is { } to ? $"renamed \"{to}\"" : "", why, o => o.Titles[key] = edit);
             if (!titles.TryGetValue(key, out var title)) { No(Gone); continue; }
+            Title? liege = null;
+            if (edit.Liege is { } under && !titles.TryGetValue(under, out liege))
+            {
+                No($"it was moved under {under}, which is not in this world");
+                continue;
+            }
             if (!Try(() =>
             {
+                // First, so that a move this build refuses leaves the rest of the edit unmade too.
+                if (liege is not null) SetDeJureLiege(title, liege);
                 if (edit.Name is { } name) Rename(title, name);
                 if (edit.Color is { Length: 3 } c) Recolor(title, ((byte)c[0], (byte)c[1], (byte)c[2]));
                 if (edit.Words is { } w)

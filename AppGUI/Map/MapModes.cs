@@ -221,6 +221,18 @@ public static class MapModes
                 : w.Cultures.ByCounty.TryGetValue(county, out var c)
                     ? w.Ethnicities.For(c).LocalizedName : null,
         },
+        new("Holdings", "World", PreviewRenderer.RenderHoldings)
+        {
+            AfterWrite = true,
+            Pick = (MapPick.Title, "b"),
+
+            // A realm changing government reseats its ruler, which is the edit that moves a holding.
+            Repaints = MapPick.Government,
+            Legend = [.. PreviewRenderer.HoldingKinds.Select(k => (PreviewRenderer.HoldingColour(k.Key), k.Label))],
+            Probe = (r, w, cell, _) => w is null ? null
+                : r.ProvinceOrder[r.Provinces.Label[cell]] is var id && w.Holdings.TryGetValue(id, out string? holding)
+                    ? PreviewRenderer.HoldingName(holding).ToLowerInvariant() : null,
+        },
         new("Development", "World", PreviewRenderer.RenderDevelopment)
         {
             AfterWrite = true,

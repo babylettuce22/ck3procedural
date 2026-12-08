@@ -154,6 +154,9 @@ public sealed class TitleEdit
 
     /// <summary>The county key a duchy or above was given as its de jure capital.</summary>
     public string? Capital { get; set; }
+
+    /// <summary>The title a county, duchy or kingdom was moved under de jure, by key.</summary>
+    public string? Liege { get; set; }
 }
 
 public sealed record TitleWords(string? Form, string? Holder, string? HolderFemale);

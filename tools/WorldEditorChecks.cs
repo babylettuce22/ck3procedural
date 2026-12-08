@@ -42,11 +42,23 @@ internal static class WorldEditorChecks
             PngWriter.WriteRgb8(Path.Combine(mod, "map_data", "provinces.png"), 2, 1, [10, 20, 30, 10, 20, 30]);
             Write("unrelated.bin", "Never change this file", false);
 
+            DeJureMoves(mod, Path.Combine(root, "moves"));
+
             var original = Snapshot(mod);
             var world = LoadedWorld.Open(mod);
             Check(world.Save() == 0, "No-op save writes nothing");
             Same(original, Snapshot(mod), "No-op byte/timestamp preservation");
             Check(world.Baronies[1].Parent?.Key == "c_test", "Title hierarchy and province identity");
+
+            // The cross-file check: quiet on the world as opened, and it sees a reference broken
+            // behind the editor's back (the fields themselves refuse most bad values).
+            var opened = WorldChecks.Run(world);
+            Check(opened.Count(p => p.Serious) == 0, "World check is quiet on a sound world" + string.Concat(opened.Select(p => "\n    " + p)));
+            world.Holders["c_test"] = "gen_char_missing";
+            var broken = WorldChecks.New(opened, WorldChecks.Run(world));
+            Check(broken.Count == 1 && broken[0].Serious && broken[0].Key == "c_test", "World check reports a holder who does not exist");
+            world.Holders["c_test"] = "gen_char_0";
+            Check(WorldChecks.New(opened, WorldChecks.Run(world)).Count == 0, "World check reports only what is new");
             var raster = AppGUI.WorldRaster.Read(world);
             Check(raster.Width == 2 && raster.Ids.All(id => id == 1), "Exact province RGB lookup");
 
@@ -124,6 +136,31 @@ internal static class WorldEditorChecks
             Reject(() => titleFields.Form = "Sultanate", "Reject a title word with no line to write");
             titleFields.Culture = "gen_culture_1";
             Check(world.Provinces[1].Value("culture") == "gen_culture_1" && view.CultureOf(county)?.Key == "gen_culture_1", "County culture writes the province");
+
+            // The brush: the same edit, reached from a pixel of the map.
+            Check(AppGUI.LoadedWorldView.PaintField("Cultures") == "culture" && AppGUI.LoadedWorldView.PaintField("Realms") is null
+                  && view.PaintChoices("culture").Select(c => c.Key).Order().SequenceEqual(["gen_culture_0", "gen_culture_1"]),
+                "The Cultures view paints with the mod's cultures");
+            Check(view.CountyAt(new Point(0, 0)) == county && view.CountyAt(new Point(5, 0)) is null, "A map pixel resolves to its county");
+            Check(view.Paint(county, "culture", "gen_culture_0") && world.Provinces[1].Value("culture") == "gen_culture_0"
+                  && !view.Paint(county, "culture", "gen_culture_0"), "Painting a county sets its provinces once");
+            Reject(() => view.Paint(county, "culture", "gen_culture_missing"), "The brush refuses a culture that does not exist");
+            Check(view.Paint(county, "culture", "gen_culture_1"), "Painting back restores the edit under test");
+
+            // Holdings are painted barony by barony, and an emptied capital is caught before a save.
+            var castle = view.Titles["b_test"];
+            Check(AppGUI.LoadedWorldView.PaintField("Holdings") == "holding" && view.Available("Holdings")
+                  && view.PaintTarget("holding", new Point(0, 0)) == castle && view.PaintTarget("culture", new Point(0, 0)) == county
+                  && view.PaintChoices("holding").Any(c => c is { Key: "city_holding", Label: "City" }),
+                "The Holdings view paints by barony");
+            Check(view.HoldingOf(castle) == "castle_holding" && view.Probe("Holdings", new Point(0, 0)).EndsWith("· castle"), "Holdings readout names the holding");
+            using (var holdings = view.Render("Holdings"))
+                Check(holdings.GetPixel(0, 0).ToArgb() == Color.FromArgb(176, 74, 62).ToArgb(), "Holdings view paints a castle in its colour");
+            Check(view.Paint(castle, "holding", "none")
+                  && WorldChecks.New(opened, WorldChecks.Run(world)).Any(p => p.Serious && p.Key == "c_test" && p.Message.Contains("no holding")),
+                "Emptying a held county's capital is a problem the world check reports");
+            Check(view.Paint(castle, "holding", "castle_holding") && !world.Provinces[1].Fields.Any(f => f.Name == "holding" && f.Read() != "castle_holding"),
+                "Painting the castle back restores the fixture");
             var rulerFields = new AppGUI.RulerInspector.LoadedFields(ruler, view, view.Realm);
             Check(rulerFields.PrimaryTitle == "Kingdom New Kingdom" && rulerFields.Martial == 12 && rulerFields.Age == "40", "Ruler inspector fields");
             rulerFields.Traits = ["craven"];
@@ -294,6 +331,81 @@ internal static class WorldEditorChecks
     }
 
     private static void Set(WorldEntry entry, string key, string value) => entry.Fields.Single(f => f.Name == key).Write!(value);
+    /// <summary>
+    /// De jure moves, on a copy of the fixture given a deeper title tree: a county to another
+    /// duchy, a duchy (with a county moved into it) to another kingdom, values edited inside a
+    /// moved block, and every way back — reset, revert, and a second save.
+    /// </summary>
+    private static void DeJureMoves(string fixture, string mod)
+    {
+        foreach (string file in Directory.GetFiles(fixture, "*", SearchOption.AllDirectories))
+        {
+            string copy = Path.Combine(mod, Path.GetRelativePath(fixture, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.Copy(file, copy);
+        }
+        string titles = Path.Combine(mod, "common", "landed_titles", "00_landed_titles.txt");
+        const string tree =
+            "e_a = {\r\n"
+            + "\tk_test = {\r\n\t\tcolor = { 100 120 140 }\r\n\t\tcapital = c_test\r\n"
+            + "\t\td_one = {\r\n"
+            + "\t\t\tc_test = {\r\n\t\t\t\tb_test = {\r\n\t\t\t\t\tprovince = 1\r\n\t\t\t\t}\r\n\t\t\t}\r\n"
+            + "\t\t\t# the second county\r\n"
+            + "\t\t\tc_two = {\r\n\t\t\t\tcolor = { 9 9 9 }\r\n\t\t\t\tb_two = {\r\n\t\t\t\t\tprovince = 2\r\n\t\t\t\t}\r\n\t\t\t}\r\n"
+            + "\t\t}\r\n"
+            + "\t\td_two = {\r\n"
+            + "\t\t\tc_three = {\r\n\t\t\t\tb_three = {\r\n\t\t\t\t\tprovince = 3\r\n\t\t\t\t}\r\n\t\t\t}\r\n"
+            + "\t\t}\r\n"
+            + "\t}\r\n"
+            + "\tk_other = {\r\n\t\tcolor = { 1 1 1 }\r\n\t}\r\n"
+            + "}\r\n";
+        File.WriteAllText(titles, tree, new UTF8Encoding(true));
+
+        var world = LoadedWorld.Open(mod);
+        var two = world.Titles["c_two"];
+        var liege = two.Field(LoadedWorld.DeJureLiege)!;
+        Check(liege.Read() == "d_one" && liege.Options!().Select(o => o.Key).Order().SequenceEqual(["d_one", "d_two"]),
+            "A county's de jure liege is a field offering the duchies");
+        Reject(() => liege.Write!("k_other"), "A county cannot go straight under a kingdom");
+        Check(world.Titles["c_test"].Field(LoadedWorld.DeJureLiege) is not null && world.Titles["e_a"].Field(LoadedWorld.DeJureLiege) is null,
+            "Counties can be moved, empires cannot");
+
+        liege.Write!("d_two");
+        Check(two.Parent!.Key == "d_two" && world.IsMoved(two) && world.ChangedFiles.Count() == 1, "Moving a county changes one file");
+        liege.Reset!();
+        Check(two.Parent!.Key == "d_one" && !world.ChangedFiles.Any(), "Resetting the move leaves nothing to save");
+
+        liege.Write!("d_two");
+        world.Revert();
+        Check(two.Parent!.Key == "d_one" && !world.ChangedFiles.Any(), "Reverting the world undoes the move");
+
+        // The county into d_two, d_two into the other kingdom, and a value inside the moved county.
+        liege.Write!("d_two");
+        world.Titles["d_two"].Field(LoadedWorld.DeJureLiege)!.Write!("k_other");
+        two.Field("color")!.Write!("7 8 9");
+        Check(world.Save(Path.Combine(Path.GetDirectoryName(mod)!, "move-backups")) == 1, "A nested move saves one file");
+
+        string saved = File.ReadAllText(titles);
+        Check(saved.Contains("# the second county") && saved.Contains("{ 7 8 9 }") && saved.Length == tree.Length,
+            "The moved block keeps its comment and takes its edited value");
+        var again = LoadedWorld.Open(mod);
+        Check(again.Baronies[2].Parent!.Key == "c_two" && again.Titles["c_two"].Parent!.Key == "d_two"
+              && again.Titles["d_two"].Parent!.Key == "k_other" && again.Titles["c_three"].Parent!.Key == "d_two"
+              && again.Titles["c_test"].Parent!.Key == "d_one" && again.Titles.Count == world.Titles.Count,
+            "Reopened, every title is where it was put");
+        Check(WorldChecks.Run(again).All(p => !p.Serious), "The moved world passes the world check");
+
+        // And on from the saved state, in the session that made it: back home is still a clean move.
+        liege.Reset!();
+        Check(two.Parent!.Key == "d_two" && !world.ChangedFiles.Any(), "After a save, reset means the saved liege");
+        liege.Write!("d_one");
+        world.Titles["d_two"].Field(LoadedWorld.DeJureLiege)!.Write!("k_test");
+        two.Field("color")!.Write!("9 9 9");
+        Check(world.Save(Path.Combine(Path.GetDirectoryName(mod)!, "move-backups")) == 1
+              &&Encoding.UTF8.GetString(File.ReadAllBytes(titles)).TrimStart('﻿') == tree,
+            "Moving everything back restores the file byte for byte");
+    }
+
     private static void Check(bool condition, string label) { if (!condition) throw new Exception(label); Console.WriteLine("PASS " + label); }
     private static void Reject(Action action, string label)
     {

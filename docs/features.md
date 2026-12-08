@@ -74,6 +74,36 @@ There are two editing paths:
   are applied to source ranges, preserving comments, whitespace, UTF-8 BOMs, and unknown
   fields rather than regenerating the world.
 
+**Open a generated world…** lists the worlds in the mod folder (name, the version that wrote
+each, when, and how many saved edits it carries) with **Open**, **Update…** and **Browse…** for a
+world kept elsewhere.
+
+Counties, duchies and kingdoms have a **De jure liege** field: choosing another title of the tier
+above moves the title, with everything under it, to the end of that title in `landed_titles`.
+Only the de jure map changes; who holds what and who answers to whom is left as it is. The move
+is recorded with the other edits and made again when the world is regenerated. Baronies cannot be
+moved between counties, and a title cannot be moved to the top level.
+
+The **Cultures** and **Faiths** views can be painted on. The bar above the map has a **Paint**
+switch and a list of the world's cultures or faiths; with it on, dragging the left button across
+the map gives every county the brush crosses that culture or faith, and the middle button pans.
+Each county painted is an ordinary edit to its provinces, so it is saved, reverted, checked and
+carried over like one made in the inspector.
+
+The **Holdings** view colours every barony by what stands in it (castle, city, temple, tribal
+hold, nomad camp, temple citadel, or nothing yet), with a legend, both while generating and on an
+opened world. On an opened world it is painted the same way, barony by barony rather than county
+by county; wilderness is left alone. The first barony of a county is its capital, and the world
+check refuses a held county whose capital has been emptied.
+
+Before a save, the edited world is checked across its files: title holders who do not exist, are
+dead or are not yet born at the start date; lieges that are missing, unheld or do not outrank
+their vassal; capitals and holy sites that are not counties of this world; cultures and faiths
+nothing defines; counties with no baronies. Anything serious the session's edits introduced is
+listed with the choice to go back or save anyway; what the world already had when opened is only
+logged. `--check-world <directory>` runs the same check from the command line and exits 1 when it
+finds a problem.
+
 The existing-world editor exposes supported fields for titles, provinces, cultures, faiths,
 characters, dynasties, houses, holy sites, and coats of arms. Matching bookmark display names
 are updated when a character is renamed. **Save edits** writes changed files and backs up

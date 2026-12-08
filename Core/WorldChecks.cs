@@ -1,0 +1,182 @@
+namespace Ck3MapGen.Core;
+
+/// <summary>One thing wrong with an opened world: what it is about, and what is wrong in a sentence.</summary>
+public sealed record WorldProblem(bool Serious, string Kind, string Key, string Name, string Message)
+{
+    public override string ToString() => $"{Kind} {(Name.Length > 0 && Name != Key ? $"{Name} [{Key}]" : Key)}: {Message}";
+}
+
+/// <summary>
+/// Whether an opened world still hangs together: every reference one of its files makes to
+/// another lands on something, and nothing is in a state the game refuses or quietly mangles at
+/// load. The editor changes one value at a time and each is checked as it is typed, but only for
+/// its own shape; this is the check across files, run before a save and on request
+/// (<c>--check-world</c>).
+///
+/// It reads what <see cref="LoadedWorld"/> reads and nothing else, so it speaks for the start date
+/// only. A serious problem is one the game will not survive cleanly; the rest are worth a look.
+/// Only what is certainly wrong is reported: a check that fires on a freshly generated world is a
+/// check nobody reads.
+/// </summary>
+public static class WorldChecks
+{
+    private const string Ranks = "bcdkeh";
+
+    public static List<WorldProblem> Run(LoadedWorld world)
+    {
+        var problems = new List<WorldProblem>();
+        void Serious(WorldEntry entry, string message) => problems.Add(new(true, entry.Kind, entry.Key, entry.Name, message));
+        void Note(WorldEntry entry, string message) => problems.Add(new(false, entry.Kind, entry.Key, entry.Name, message));
+
+        var cultures = Keys(world, "Culture");
+        cultures.UnionWith(world.InheritedCultures);
+        var faiths = Keys(world, "Faith");
+        faiths.UnionWith(world.InheritedFaiths);
+        int start = Date(world.StartDate);
+        var parents = world.Titles.Values.Where(t => t.Parent is not null).Select(t => t.Parent!).ToHashSet();
+
+        // The editor opens the generated rulers' file; the mod's other character files hold the
+        // wilderness and ruins holders, heads of faith and the like, who are just as real.
+        var elsewhere = new HashSet<string>(StringComparer.Ordinal);
+        string history = Path.Combine(world.DirectoryPath, "history", "characters");
+        if (Directory.Exists(history))
+            foreach (string file in Directory.GetFiles(history, "*.txt"))
+                foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                             File.ReadAllText(file), @"(?m)^([A-Za-z0-9_.-]+)[ \t]*=[ \t]*\{"))
+                    elsewhere.Add(m.Groups[1].Value);
+
+        // --- Titles: holders, lieges, capitals, and counties made of something ------------------
+
+        foreach (var title in world.Titles.Values)
+        {
+            if (string.IsNullOrWhiteSpace(title.Name)) Serious(title, "has an empty name");
+
+            if (world.Holders.TryGetValue(title.Key, out string? holder) && holder != "0")
+            {
+                if (!world.Characters.TryGetValue(holder, out var character))
+                {
+                    if (!elsewhere.Contains(holder))
+                        Serious(title, $"is held by character {holder}, who is not in the character history");
+                }
+                else if (Date(character.Value("Death date")) is > 0 and var died && died <= start)
+                    Serious(title, $"is held by {character.Name}, who died on {character.Value("Death date")}, before the start date");
+                else if (Date(character.Value("Birth date")) is > 0 and var born && born > start)
+                    Serious(title, $"is held by {character.Name}, who is not born until {character.Value("Birth date")}");
+            }
+
+            if (world.Lieges.TryGetValue(title.Key, out string? liege))
+            {
+                if (!world.Titles.ContainsKey(liege))
+                    Serious(title, $"has the liege {liege}, which is not a title in this world");
+                else if (Rank(liege) <= Rank(title.Key))
+                    Serious(title, $"has the liege {liege}, which does not outrank it");
+                else if (!world.Holders.TryGetValue(liege, out string? over) || over == "0")
+                    Serious(title, $"has the liege {liege}, which nobody holds");
+            }
+
+            if (title.Field("capital") is { } field && field.Read().Trim() is { Length: > 0 } capital)
+            {
+                if (!world.Titles.TryGetValue(capital, out var county) || capital[0] != 'c')
+                    Serious(title, $"has the capital {capital}, which is not a county in this world");
+                // A title with no de jure land of its own (a head of faith's seat, a minister's
+                // office, the wilderness) sits wherever it was put.
+                else if (parents.Contains(title) && !Within(county, title))
+                    Note(title, $"has its capital, {county.Name}, outside its own de jure land");
+            }
+
+            if (title.Key[0] == 'c' && !parents.Contains(title))
+                Serious(title, "is a county with no baronies");
+        }
+
+        // --- Provinces: who lives there and what stands there ----------------------------------
+
+        foreach (var province in world.Entries.Where(e => e.Kind == "Province"))
+        {
+            Reference(province, "culture", cultures, "culture");
+            Reference(province, "religion", faiths, "faith");
+            Reference(province, "faith", faiths, "faith");
+            if (province.Field("holding")?.Read().Trim() is { Length: > 0 } holding && !LoadedWorld.Holdings.Contains(holding)
+                && !holding.EndsWith("_holding", StringComparison.Ordinal))
+                Serious(province, $"has the holding \"{holding}\", which is not a holding type");
+        }
+
+        // A held county's capital is its first barony, and a ruler seated in an empty one has
+        // nowhere to hold court: the game gives the county away or leaves it broken.
+        var firstBarony = new Dictionary<WorldEntry, WorldEntry>();
+        foreach (var barony in world.Titles.Values.Where(t => t.Key[0] == 'b' && t.Parent is not null))
+            firstBarony.TryAdd(barony.Parent!, barony);
+        foreach (var county in world.Titles.Values.Where(t => t.Key[0] == 'c' && world.Holders.GetValueOrDefault(t.Key, "0") != "0"))
+        {
+            if (firstBarony.TryGetValue(county, out var capital) && world.Provinces.GetValueOrDefault(capital.ProvinceId)?.Field("holding")?.Read().Trim() == "none")
+                Serious(county, $"is held, but its capital barony {capital.Name} has no holding");
+        }
+
+        // --- People -----------------------------------------------------------------------------
+
+        foreach (var character in world.Characters.Values)
+        {
+            if (string.IsNullOrWhiteSpace(character.Name)) Serious(character, "has an empty name");
+            Reference(character, "culture", cultures, "culture");
+            Reference(character, "religion", faiths, "faith");
+
+            // A dynasty or house the mod does not define may be vanilla's, which a world settled
+            // with the base game's own peoples uses; worth a look, not certainly wrong.
+            if (character.Field("dynasty")?.Read().Trim() is { Length: > 0 } dynasty && !world.Dynasties.ContainsKey(dynasty))
+                Note(character, $"belongs to dynasty {dynasty}, which this mod does not define");
+            if (character.Field("dynasty_house")?.Read().Trim() is { Length: > 0 } house && !world.Houses.ContainsKey(house))
+                Note(character, $"belongs to house {house}, which this mod does not define");
+
+            if (Date(character.Value("Birth date")) is > 0 and var born
+                && Date(character.Value("Death date")) is > 0 and var died && died < born)
+                Serious(character, "dies before being born");
+        }
+
+        // --- Holy sites -------------------------------------------------------------------------
+
+        foreach (var site in world.HolySites.Values)
+        {
+            string county = site.Value("county").Trim();
+            if (county.Length == 0) continue;
+            if (!world.Titles.ContainsKey(county) || county[0] != 'c')
+                Serious(site, $"stands in {county}, which is not a county in this world");
+        }
+
+        return problems;
+
+        void Reference(WorldEntry entry, string field, HashSet<string> known, string what)
+        {
+            if (entry.Field(field)?.Read().Trim() is { Length: > 0 } value && !known.Contains(value))
+                Serious(entry, $"has the {what} {value}, which neither this mod nor the game defines here");
+        }
+    }
+
+    /// <summary>
+    /// The problems in <paramref name="now"/> that were not already there in <paramref name="before"/>:
+    /// what a session of edits introduced, as opposed to what the world came with.
+    /// </summary>
+    public static List<WorldProblem> New(IEnumerable<WorldProblem> before, IEnumerable<WorldProblem> now)
+    {
+        var had = before.Select(p => p.ToString()).ToHashSet(StringComparer.Ordinal);
+        return [.. now.Where(p => !had.Contains(p.ToString()))];
+    }
+
+    private static HashSet<string> Keys(LoadedWorld world, string kind)
+        => world.Entries.Where(e => e.Kind == kind).Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+
+    private static int Rank(string title) => Ranks.IndexOf(title[0]);
+
+    private static bool Within(WorldEntry county, WorldEntry title)
+    {
+        for (var up = county.Parent; up is not null; up = up.Parent)
+            if (ReferenceEquals(up, title)) return true;
+        return false;
+    }
+
+    /// <summary>A history date as a comparable number, or 0 when it is not one.</summary>
+    private static int Date(string date)
+    {
+        var parts = date.Trim().Split('.');
+        return parts.Length == 3 && int.TryParse(parts[0], out int y) && int.TryParse(parts[1], out int m)
+               && int.TryParse(parts[2], out int d) && y > 0 && y < 200000 ? y * 10000 + m * 100 + d : 0;
+    }
+}

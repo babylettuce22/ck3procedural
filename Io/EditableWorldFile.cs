@@ -76,23 +76,106 @@ public sealed class EditableWorldFile
         }
     }
 
+    // --- Moving a node -----------------------------------------------------------------------
+    //
+    // A structural edit: a whole node (a county's block, say) lifted out of where it is and set
+    // down as the last child of another block. Like a value edit it is recorded against the
+    // original text and only happens in Render, so every range handed out before it stays good,
+    // including those of fields inside the moved node. In order of making, because two nodes
+    // moved into the same block land in that order.
+
+    private readonly List<((int Start, int Length) Cut, int To)> _moves = [];
+    private List<((int Start, int Length) Cut, int To)> _savedMoves = [];
+
+    /// <summary>A node with the whitespace and comments leading up to it: what a move lifts out.</summary>
+    public (int Start, int Length) CutRange(GuiNode node)
+    {
+        var span = _ranges[node];
+        int start = span.Start - (node.LeadingTrivia?.Length ?? 0);
+        return (start, span.End - start);
+    }
+
+    /// <summary>Where a new last child of <paramref name="block"/> goes: after its children, before its closing brace.</summary>
+    public int AppendPoint(GuiNode block)
+    {
+        if (!block.IsBlock) throw new ArgumentException("Only a block has children.");
+        return _ranges[block].End - 1 - (block.TrailingTrivia?.Length ?? 0);
+    }
+
+    /// <summary>
+    /// Moves what <paramref name="cut"/> covers to <paramref name="to"/>, or back to where the
+    /// file has it when <paramref name="to"/> is null. A later move of the same node replaces the
+    /// earlier one.
+    /// </summary>
+    public void Move((int Start, int Length) cut, int? to)
+    {
+        _moves.RemoveAll(m => m.Cut == cut);
+        if (to is not { } point) return;
+        if (point >= cut.Start && point <= cut.Start + cut.Length)
+            throw new InvalidOperationException("A block cannot be moved inside itself.");
+        _moves.Add((cut, point));
+    }
+
     public string Render()
     {
-        var text = new StringBuilder(Original);
-        foreach (var (range, value) in _edits.OrderByDescending(e => e.Key.Start))
-            text.Remove(range.Start, range.Length).Insert(range.Start, value);
+        var text = new StringBuilder(Original.Length + 64);
+        if (_moves.Count == 0)
+        {
+            text.Append(Original);
+            foreach (var (range, value) in _edits.OrderByDescending(e => e.Key.Start))
+                text.Remove(range.Start, range.Length).Insert(range.Start, value);
+            return text.ToString();
+        }
+
+        var edits = _edits.OrderBy(e => e.Key.Start).ToList();
+        Emit(0, Original.Length, null);
         return text.ToString();
+
+        // The original text from a to b with everything done to it: values replaced, moved nodes
+        // left out, and nodes moved to a point in here written at it — each of those rendered the
+        // same way, since a moved duchy may itself have gained or lost a county.
+        void Emit(int a, int b, (int Start, int Length)? self)
+        {
+            var events = new List<(int At, int Kind, int Index)>();
+            for (int i = 0; i < _moves.Count; i++)
+            {
+                var (cut, to) = _moves[i];
+                if (to >= a && to < b || to == b && self is null) events.Add((to, 0, i));
+                if (cut != self && cut.Start >= a && cut.Start + cut.Length <= b) events.Add((cut.Start, 1, i));
+            }
+            for (int i = 0; i < edits.Count; i++)
+                if (edits[i].Key.Start >= a && edits[i].Key.Start + edits[i].Key.Length <= b) events.Add((edits[i].Key.Start, 2, i));
+
+            int pos = a;
+            foreach (var (at, kind, index) in events.OrderBy(e => e.At).ThenBy(e => e.Kind).ThenBy(e => e.Index))
+            {
+                if (at < pos) continue;   // inside something already left out or replaced
+                text.Append(Original, pos, at - pos);
+                pos = at;
+                if (kind == 0) Emit(_moves[index].Cut.Start, _moves[index].Cut.Start + _moves[index].Cut.Length, _moves[index].Cut);
+                else if (kind == 1) pos = at + _moves[index].Cut.Length;
+                else
+                {
+                    text.Append(edits[index].Value);
+                    pos = at + edits[index].Key.Length;
+                }
+            }
+            text.Append(Original, pos, b - pos);
+        }
     }
 
     public byte[] Bytes() => Utf8.GetBytes(Render());
     // Compared by edit table rather than by re-rendering the file: this is asked after every
     // property change for every loaded file, and the character history alone is megabytes.
     public bool Changed => _edits.Count != _savedEdits.Count
-        || _edits.Any(e => !_savedEdits.TryGetValue(e.Key, out string? saved) || saved != e.Value);
+        || _edits.Any(e => !_savedEdits.TryGetValue(e.Key, out string? saved) || saved != e.Value)
+        || !_moves.SequenceEqual(_savedMoves);
     public void Revert()
     {
         _edits.Clear();
         foreach (var edit in _savedEdits) _edits.Add(edit.Key, edit.Value);
+        _moves.Clear();
+        _moves.AddRange(_savedMoves);
     }
     public void RevertRange((int Start, int Length) range)
     {
@@ -103,5 +186,6 @@ public sealed class EditableWorldFile
     {
         SavedBytes = bytes;
         _savedEdits = new(_edits);
+        _savedMoves = [.. _moves];
     }
 }

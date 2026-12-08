@@ -27,7 +27,8 @@ public sealed class WorldEntry
     public required string Kind { get; init; }
     public required string File { get; init; }
     public List<WorldField> Fields { get; } = [];
-    public WorldEntry? Parent { get; init; }
+    /// <summary>For a title, its de jure liege; <see cref="LoadedWorld.MoveTitle"/> is what changes it.</summary>
+    public WorldEntry? Parent { get; internal set; }
     public int ProvinceId { get; init; }
     public string Name => Fields.FirstOrDefault(f => f.Name == "Name")?.Read() ?? Key;
     public string Value(string key) => Fields.FirstOrDefault(f => f.Name == key)?.Read() ?? "";
@@ -209,8 +210,65 @@ public sealed class LoadedWorld
             AddLocalisation(entry, $"gen_flav_{node.Key}_{tier}_male", "Ruler style (male)", RealmWordsCategory, applies);
             AddLocalisation(entry, $"gen_flav_{node.Key}_{tier}_female", "Ruler style (female)", RealmWordsCategory, applies);
         }
+        _titleNodes[entry] = (file, node);
+        if (parent is not null && node.Key[0] is 'c' or 'd' or 'k')
+        {
+            _fileParent[entry] = parent;
+            entry.Fields.Add(new WorldField
+            {
+                Name = DeJureLiege, Category = "Hierarchy",
+                Description = "The title this one belongs to de jure. Changing it moves the title, with everything under it, "
+                              + "to the end of the chosen title in landed_titles. Who holds what, and who answers to whom, is not changed.",
+                Options = () => Titles.Values.Where(t => Rank(t.Key) == Rank(entry.Key) + 1 && _titleNodes.ContainsKey(t))
+                    .Select(t => (t.Key, t.Name)).OrderBy(t => t.Name, StringComparer.CurrentCulture).ToList(),
+                Read = () => entry.Parent?.Key ?? "",
+                Write = value => MoveTitle(entry, value.Trim()),
+                Reset = () => MoveTitle(entry, (_savedParent.GetValueOrDefault(entry) ?? _fileParent[entry]).Key),
+            });
+        }
         foreach (var child in node.Children) AddTitle(file, child, entry);
     }
+
+    // --- De jure moves -------------------------------------------------------------------------
+
+    public const string DeJureLiege = "De jure liege";
+
+    private readonly Dictionary<WorldEntry, (EditableWorldFile File, GuiNode Node)> _titleNodes = [];
+
+    /// <summary>Each movable title's de jure liege as the file had it when opened, and as last saved where that differs.</summary>
+    private readonly Dictionary<WorldEntry, WorldEntry> _fileParent = [];
+    private readonly Dictionary<WorldEntry, WorldEntry> _savedParent = [];
+
+    private static int Rank(string title) => "bcdkeh".IndexOf(title[0]);
+
+    /// <summary>
+    /// Puts a county, duchy or kingdom under another de jure liege of the tier above. In the file
+    /// the title's whole block, baronies and all, is lifted out and set down as the last child of
+    /// the new liege (<see cref="EditableWorldFile.Move"/>); nothing else is rewritten. It is the
+    /// de jure map only: title history, and so every realm, is left as it is.
+    /// </summary>
+    public void MoveTitle(WorldEntry title, string liegeKey)
+    {
+        if (!_fileParent.ContainsKey(title)) throw new ArgumentException($"{title.Name} cannot be moved.");
+        if (title.Parent?.Key == liegeKey) return;
+        if (!Titles.TryGetValue(liegeKey, out var liege) || !_titleNodes.TryGetValue(liege, out var target))
+            throw new ArgumentException($"{liegeKey} is not a title in this world.");
+        if (Rank(liege.Key) != Rank(title.Key) + 1)
+            throw new ArgumentException(title.Key[0] switch
+            {
+                'c' => "A county belongs under a duchy.",
+                'd' => "A duchy belongs under a kingdom.",
+                _ => "A kingdom belongs under an empire.",
+            });
+
+        var (file, node) = _titleNodes[title];
+        if (!ReferenceEquals(file, target.File)) throw new ArgumentException("Those titles are in different files.");
+        file.Move(file.CutRange(node), ReferenceEquals(liege, _fileParent[title]) ? null : file.AppendPoint(target.Node));
+        title.Parent = liege;
+    }
+
+    /// <summary>Whether <paramref name="title"/> sits under another de jure liege than the file had it under when opened.</summary>
+    public bool IsMoved(WorldEntry title) => _fileParent.TryGetValue(title, out var was) && !ReferenceEquals(was, title.Parent);
 
     /// <summary>
     /// Vanilla cultures and faiths this world's history names without declaring — a world settled
@@ -866,7 +924,12 @@ public sealed class LoadedWorld
     }
 
     public string Localized(string key) => _loc.TryGetValue(key, out var loc) ? loc.File.Read(loc.Range) : key;
-    public void Revert() { foreach (var file in Files) file.Revert(); }
+    public void Revert()
+    {
+        foreach (var file in Files) file.Revert();
+        // The files are back at their last save, and so is the de jure tree.
+        foreach (var (title, parent) in _fileParent) title.Parent = _savedParent.GetValueOrDefault(title) ?? parent;
+    }
 
     /// <summary>All preflight checks precede writes. Backups live outside the mod. Each replacement
     /// is atomic; failure rolls already committed files back and leaves edits pending.</summary>
@@ -920,6 +983,9 @@ public sealed class LoadedWorld
                 if (File.Exists(change.Temp)) File.Delete(change.Temp);
         }
         foreach (var change in changes) change.File.Accept(change.Bytes);
+        foreach (var (title, parent) in _fileParent)
+            if (ReferenceEquals(title.Parent, parent)) _savedParent.Remove(title);
+            else _savedParent[title] = title.Parent!;
         LastBackup = backup;
         return changes.Count;
     }

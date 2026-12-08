@@ -112,6 +112,7 @@ public sealed class LoadedEditCarry
                         else if (field.Name == "Name") { Edit().Name = value; carried++; }
                         else if (field.Name == "color" && field.ColorScale == 255 && Ints(value) is { } rgb) { Edit().Color = rgb; carried++; }
                         else if (field.Name == "capital") { Edit().Capital = value; carried++; }
+                        else if (field.Name == LoadedWorld.DeJureLiege) { Edit().Liege = value; carried++; }
                         else if (field.Name == "Development" && int.TryParse(value, out int level)) { Edit().Development = level; carried++; }
                         else Leave(field);
                     }
