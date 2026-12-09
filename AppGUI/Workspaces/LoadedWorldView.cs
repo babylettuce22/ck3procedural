@@ -322,6 +322,11 @@ public sealed class LoadedWorldView
     /// </summary>
     public Title? PaintTarget(string field, Point pixel) => field == "holding" ? BaronyAt(pixel) : CountyAt(pixel);
 
+    /// <summary>What a pixel already wears for a painted field (its barony's province), for picking the brush up off the map.</summary>
+    public string? PaintedAt(string field, Point pixel)
+        => BaronyAt(pixel) is { } barony && World.Provinces.GetValueOrDefault(barony.ProvinceId)?.Field(field)?.Read().Trim() is { Length: > 0 } value
+            ? value : null;
+
     /// <summary>The county a pixel of a rendered view falls in, or null over water and wasteland.</summary>
     public Title? CountyAt(Point pixel)
     {

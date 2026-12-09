@@ -136,6 +136,12 @@ public sealed class GuiState
     public string? LastModDir { get; set; }
 
     /// <summary>
+    /// Worlds whose update the user turned down when opening them, by folder, with the version
+    /// that was on offer: the question is asked once per world per version, not at every open.
+    /// </summary>
+    public Dictionary<string, string> SkippedWorldUpdates { get; set; } = [];
+
+    /// <summary>
     /// What the last Quick world was made with, so the Quick page opens on it. A convenience, like
     /// the window's position: the seed in it is ignored and a fresh one drawn each visit.
     /// </summary>

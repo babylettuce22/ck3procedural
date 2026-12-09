@@ -33,8 +33,25 @@ public sealed partial class MainForm
             _paintFrom = null;
             if (painted == 0 || _loadedWorld is null) return;
             // Everything an edit refreshes: the pending bar, the inspectors, the other views.
-            LoadedEditsChanged();
+            string what = (_legendBar.Controls["loadedPaintValue"] as ComboBox)?.SelectedItem is PaintChoice choice ? choice.Label : "";
+            if (what.IndexOf("  [", StringComparison.Ordinal) is > 0 and var cut) what = what[..cut];
+            LoadedEditsChanged(what.Length > 0 ? $"Painted {what} over {Places(painted)}" : $"Painted {Places(painted)}");
             _status.Text = $"Painted {Places(painted)}";
+        };
+
+        // The right button loads the brush with whatever is under it, so matching a neighbour is
+        // one click on the neighbour rather than a hunt through the list for its name.
+        _viewer.MouseDown += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Right || _busy || _loadedWorld is not { } loaded) return;
+            if (LoadedWorldView.PaintField(_view) is not { } field) return;
+            var at = _viewer.ToImagePoint(e.Location);
+            if (loaded.PaintedAt(field, OnLoadedGrid(new Point((int)at.X, (int)at.Y))) is not { } value) return;
+            if (_legendBar.Controls["loadedPaintValue"] is not ComboBox pick) return;
+            var choice = pick.Items.OfType<PaintChoice>().FirstOrDefault(c => c.Key == value);
+            if (choice is null) return;
+            pick.SelectedItem = choice;
+            _status.Text = $"Brush: {choice.Label}";
         };
     }
 
@@ -62,7 +79,11 @@ public sealed partial class MainForm
         var choices = loaded.PaintChoices(field);
         if (choices.Count == 0) return;
         if (!_paintValue.TryGetValue(field, out string? kept) || choices.All(c => c.Key != kept)) _paintValue[field] = choices[0].Key;
-        if (Brush is not null) _viewer.Mode = ImageView.Interaction.Paint;
+        if (Brush is not null)
+        {
+            _viewer.Mode = ImageView.Interaction.Paint;
+            _viewer.Cursor = Cursors.Cross;
+        }
 
         var toggle = new CheckBox
         {
@@ -73,10 +94,13 @@ public sealed partial class MainForm
             AutoSize = true,
             Checked = _paintOn,
             Font = Theme.Ui,
-            ForeColor = Theme.Text,
-            BackColor = _paintOn ? Theme.AccentSoft : Theme.Surface,
+            ForeColor = _paintOn ? Theme.AccentText : Theme.Text,
+            BackColor = Theme.Surface,
             Margin = Dpi.Pad(8, 0, 6, 0),
         };
+        // A flat button-style check box paints its checked state from here, not from BackColor.
+        toggle.FlatAppearance.CheckedBackColor = Theme.Accent;
+        toggle.FlatAppearance.BorderColor = _paintOn ? Theme.Accent : Theme.Border;
         var pick = new ComboBox
         {
             Name = "loadedPaintValue",
@@ -85,7 +109,8 @@ public sealed partial class MainForm
             Width = Dpi.S(220),
             Font = Theme.Ui,
             ForeColor = Theme.Text,
-            BackColor = Theme.Surface,
+            // A shade off the bar it sits on: a flat list has no border to mark it out otherwise.
+            BackColor = Theme.Background,
             Margin = Dpi.Pad(0, 1, 8, 0),
             DisplayMember = nameof(PaintChoice.Label),
         };
@@ -96,8 +121,8 @@ public sealed partial class MainForm
         {
             Text = _paintOn
                 ? field == "holding"
-                    ? "Drag across baronies to put this there · the first barony of a county is its capital · middle button pans"
-                    : $"Drag across counties to give them this {(field == "culture" ? "culture" : "faith")} · middle button pans"
+                    ? "Drag across baronies · right-click picks one up · a county's first barony is its capital · middle button pans"
+                    : $"Drag across counties to give them this {(field == "culture" ? "culture" : "faith")} · right-click picks one up · middle button pans"
                 : field == "holding" ? "Turn on to paint holdings, barony by barony"
                 : $"Turn on to paint a {(field == "culture" ? "culture" : "faith")} across counties",
             AutoSize = true,
@@ -117,6 +142,8 @@ public sealed partial class MainForm
             if (pick.SelectedItem is PaintChoice choice) _paintValue[field] = choice.Key;
         };
 
+        // Under a legend the brush gets a line of its own, rather than trailing off the key's last row.
+        if (_legendBar.Controls.Count > 0) _legendBar.SetFlowBreak(_legendBar.Controls[^1], true);
         _legendBar.Controls.Add(toggle);
         _legendBar.Controls.Add(pick);
         _legendBar.Controls.Add(hint);

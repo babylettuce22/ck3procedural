@@ -95,7 +95,7 @@ public static class StaticRefresh
         Core.Generator.ApplyWatermark(modDir, cfg);
 
         var result = new Result(sets, refreshed, copied - refreshed, unchanged, game, backedUp ? backup : null);
-        Core.RunLog.Append(modDir, "Updated to this build's static files",
+        Core.RunLog.Append(modDir, Core.RunLog.StaticRefreshHeading,
             $"Was written by: {Core.RunLog.RecordedVersion(modDir) ?? "(unknown)"}\n"
             + $"Sets:           {string.Join(", ", sets)}\n"
             + $"Files:          {result.Updated} updated, {result.Added} added, {result.Unchanged} already current\n"

@@ -91,7 +91,7 @@ internal sealed class WorldPickerDialog : ChromeForm
 
     public WorldPickerDialog(IReadOnlyList<World> worlds, string? last)
     {
-        Text = "Open a generated world";
+        Text = "Choose a world to edit";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
@@ -114,7 +114,11 @@ internal sealed class WorldPickerDialog : ChromeForm
         foreach (var world in worlds)
         {
             var item = new ListViewItem(world.Name) { Tag = world };
-            item.SubItems.Add(world.Version == current ? world.Version : world.Version + "  (older)");
+            // A world whose files were refreshed by a later build than wrote it says both.
+            string? files = RunLog.FilesVersion(world.Dir);
+            item.SubItems.Add(world.Version == current ? world.Version
+                : files is not null && files != world.Version ? $"{world.Version}, files {files}"
+                : RunLog.IsOlder(world.Version) ? world.Version + "  (older)" : world.Version);
             item.SubItems.Add(world.Written.ToString("d MMM yyyy, HH:mm"));
             item.SubItems.Add(world.Edits == 0 ? "" : world.Edits.ToString());
             _list.Items.Add(item);
@@ -169,6 +173,12 @@ internal sealed class WorldPickerDialog : ChromeForm
         new WrappingToolTip { InitialDelay = 400 }.SetToolTip(_update,
             "Bring this world up to date with this version: either its hand-written files only, or the whole world\n"
             + "generated again from its own record with your edits carried across.");
+
+        // The name takes whatever the other columns leave, so the row ends at the list's edge.
+        void FitName() => _list.Columns[0].Width = Math.Max(Dpi.S(160),
+            _list.ClientSize.Width - _list.Columns.Cast<ColumnHeader>().Skip(1).Sum(c => c.Width));
+        _list.ClientSizeChanged += (_, _) => FitName();
+        Shown += (_, _) => FitName();
 
         _list.SelectedIndexChanged += (_, _) => Describe();
         _list.ItemActivate += (_, _) => Finish(Choice.Open);

@@ -74,7 +74,11 @@ There are two editing paths:
   are applied to source ranges, preserving comments, whitespace, UTF-8 BOMs, and unknown
   fields rather than regenerating the world.
 
-**Open a generated world…** lists the worlds in the mod folder (name, the version that wrote
+Opening a world written by an older version asks first whether to update it: **Update its
+files**, **Regenerate it**, or **Open as it is**. It is asked once per world per version, and a
+world whose files have already been refreshed is not asked about again.
+
+The start page's **Edit a world** card (and **Edit a world…** in the File menu) lists the worlds in the mod folder (name, the version that wrote
 each, when, and how many saved edits it carries) with **Open**, **Update…** and **Browse…** for a
 world kept elsewhere.
 
@@ -87,6 +91,7 @@ moved between counties, and a title cannot be moved to the top level.
 The **Cultures** and **Faiths** views can be painted on. The bar above the map has a **Paint**
 switch and a list of the world's cultures or faiths; with it on, dragging the left button across
 the map gives every county the brush crosses that culture or faith, and the middle button pans.
+A right-click loads the brush with whatever is under the cursor.
 Each county painted is an ordinary edit to its provinces, so it is saved, reverted, checked and
 carried over like one made in the inspector.
 
@@ -95,6 +100,14 @@ hold, nomad camp, temple citadel, or nothing yet), with a legend, both while gen
 opened world. On an opened world it is painted the same way, barony by barony rather than county
 by county; wilderness is left alone. The first barony of a county is its capital, and the world
 check refuses a held county whose capital has been emptied.
+
+Every change to an opened world can be undone and redone (**Undo** and **Redo** on the toolbar,
+Ctrl+Z and Ctrl+Y, from the main window or an inspector). A brush stroke is one step however many
+counties it crossed. The **Changes** list on the left names each step since the world was opened
+and marks the one the files on disk are at; clicking a step puts the world there. Undo reaches
+back across a save, and across **Revert all**. While a world is open the window is an editor: the
+generator's heightmap, seed, preview and settings leave the toolbar and the left pane, which shows
+the world, a **Check world** button and the change list instead.
 
 Before a save, the edited world is checked across its files: title holders who do not exist, are
 dead or are not yet born at the start date; lieges that are missing, unheld or do not outrank

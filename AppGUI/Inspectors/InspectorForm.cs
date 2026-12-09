@@ -67,6 +67,25 @@ public abstract class InspectorForm : ChromeForm
     /// knows nothing about the others.
     /// </summary>
     public event Action<object>? Navigate;
+
+    /// <summary>
+    /// Shortcuts that belong to the window owning the inspectors (undo and redo of an opened
+    /// world), offered here because an inspector is where most edits are made and so where the
+    /// keys are pressed. Returns whether the key was taken.
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal Func<Keys, bool>? OwnerKeys { get; set; }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetFocus();
+
+    protected override bool ProcessCmdKey(ref Message message, Keys key)
+    {
+        // While a value is being typed the keys are the text box's own; the property grid only
+        // has one focused while editing, so this asks what holds the focus, not what is active.
+        if (OwnerKeys is { } owner && FromHandle(GetFocus()) is not TextBoxBase && owner(key)) return true;
+        return base.ProcessCmdKey(ref message, key);
+    }
     /// <summary>
     /// The opened mod when this inspector shows file-backed entries, else null. In that mode the
     /// selection holds <see cref="WorldEntry"/> objects and every edit goes to the files through

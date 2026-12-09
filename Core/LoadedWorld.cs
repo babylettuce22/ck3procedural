@@ -125,6 +125,7 @@ public sealed class LoadedWorld
         world.ReadDefinition();
         world.Notes.Add("This edits the mod's starting world, not a CK3 save. Saved edits to names, colours, culture and faith properties, rulers, arms and holy sites are recorded beside the mod and laid over it when it is generated again; the log names any edit that is not.");
         world.Notes.Add("Names embedded in historical prose and portrait DNA remain as written. Structural changes, government conversion and terrain regeneration use the normal generator workflow.");
+        world.StartHistory();
         return world;
     }
 
@@ -987,7 +988,128 @@ public sealed class LoadedWorld
             if (ReferenceEquals(title.Parent, parent)) _savedParent.Remove(title);
             else _savedParent[title] = title.Parent!;
         LastBackup = backup;
+        Checkpoint();
+        SavedAt = HistoryAt;
         return changes.Count;
+    }
+
+    // --- Undo and redo ---------------------------------------------------------------------------
+    //
+    // A step is the whole state of the edits after one thing the user did: every file's edit table
+    // and the de jure parents that moves changed. Edits are small against the files they are made
+    // to, so keeping the lot per step costs little and makes undo a restore rather than an inverse
+    // of each kind of edit. Nothing inside the model knows when "one thing" ends (a brush stroke
+    // is hundreds of writes), so whoever drives it calls Checkpoint when it has.
+
+    private sealed record Step(string Label, Dictionary<EditableWorldFile, EditableWorldFile.State> Files, Dictionary<WorldEntry, WorldEntry> Parents);
+
+    private const int MostSteps = 300;
+    private readonly List<Step> _steps = [];
+    private (WorldEntry Entry, WorldField Field)[] _watched = [];
+    private string[] _values = [];
+
+    /// <summary>What each step did, oldest first; the first is the world as opened.</summary>
+    public IReadOnlyList<string> History => [.. _steps.Select(s => s.Label)];
+
+    /// <summary>The step the world is at. Steps after it are what Redo would bring back.</summary>
+    public int HistoryAt { get; private set; }
+
+    /// <summary>The step the files on disk are at, or -1 when that step has been lost off the end of the list.</summary>
+    public int SavedAt { get; private set; }
+
+    public bool CanUndo => HistoryAt > 0;
+    public bool CanRedo => HistoryAt < _steps.Count - 1;
+
+    private void StartHistory()
+    {
+        _watched = [.. Entries.SelectMany(e => e.Fields.Select(f => (e, f)))];
+        _values = ReadWatched();
+        _steps.Add(Capture("Opened"));
+    }
+
+    private string[] ReadWatched()
+    {
+        var values = new string[_watched.Length];
+        for (int i = 0; i < values.Length; i++)
+        {
+            // A field that cannot be read just now (a reference an edit left dangling) is one
+            // the description does without.
+            try { values[i] = _watched[i].Field.Read(); }
+            catch { values[i] = ""; }
+        }
+        return values;
+    }
+
+    private Step Capture(string label) => new(label,
+        Files.Select(f => (File: f, State: f.Capture())).Where(f => !ReferenceEquals(f.State, EditableWorldFile.State.None))
+            .ToDictionary(f => f.File, f => f.State),
+        _fileParent.Where(p => !ReferenceEquals(p.Key.Parent, p.Value)).ToDictionary(p => p.Key, p => p.Key.Parent!));
+
+    private bool At(Step step) => Files.All(f => f.Is(step.Files.GetValueOrDefault(f, EditableWorldFile.State.None)));
+
+    /// <summary>
+    /// Ends a step: if anything has changed since the last one, records the world as it now is,
+    /// under <paramref name="label"/> or a description worked out from what changed, and forgets
+    /// whatever had been undone. Returns whether there was anything to record.
+    /// </summary>
+    public bool Checkpoint(string? label = null)
+    {
+        if (At(_steps[HistoryAt])) return false;
+        string[] now = ReadWatched();
+        label ??= Describe(now);
+        _values = now;
+        _steps.RemoveRange(HistoryAt + 1, _steps.Count - HistoryAt - 1);
+        if (SavedAt > HistoryAt) SavedAt = -1;
+        _steps.Add(Capture(label));
+        HistoryAt++;
+        if (_steps.Count > MostSteps)
+        {
+            _steps.RemoveAt(0);
+            HistoryAt--;
+            SavedAt = Math.Max(-1, SavedAt - 1);
+        }
+        return true;
+    }
+
+    // Anything not yet checkpointed becomes a step first, so undoing lands on the state before
+    // it and it can still be come back to.
+    public bool Undo() { Checkpoint(); return GoTo(HistoryAt - 1); }
+    public bool Redo() => !Checkpoint() && GoTo(HistoryAt + 1);
+
+    /// <summary>Puts the world at a step of <see cref="History"/>.</summary>
+    public bool GoTo(int step)
+    {
+        if (step < 0 || step >= _steps.Count || step == HistoryAt) return false;
+        var to = _steps[step];
+        foreach (var file in Files) file.Restore(to.Files.GetValueOrDefault(file, EditableWorldFile.State.None));
+        foreach (var (title, parent) in _fileParent) title.Parent = to.Parents.GetValueOrDefault(title, parent);
+        HistoryAt = step;
+        _values = ReadWatched();
+        return true;
+    }
+
+    /// <summary>What changed between the last step and now, in a line.</summary>
+    private string Describe(string[] now)
+    {
+        var changed = new List<int>();
+        for (int i = 0; i < now.Length; i++)
+            if (now[i] != _values[i]) changed.Add(i);
+        if (changed.Count == 0) return "Edit";
+        if (changed.Count == 1)
+        {
+            var (entry, field) = _watched[changed[0]];
+            string value = now[changed[0]].ReplaceLineEndings(" ");
+            if (value.Length > 28) value = value[..27] + "…";
+            return $"{Clip(entry.Name)}: {field.Name} → {(value.Length == 0 ? "(none)" : value)}";
+        }
+        var entries = changed.Select(i => _watched[i].Entry).Distinct().ToList();
+        var fields = changed.Select(i => _watched[i].Field.Name).Distinct().ToList();
+        string what = fields.Count == 1 ? char.ToUpperInvariant(fields[0][0]) + fields[0][1..] : $"{changed.Count} values";
+        if (entries.Count == 1) return $"{Clip(entries[0].Name)}: {what}";
+        string kind = entries.Select(e => e.Kind).Distinct().Count() == 1 ? entries[0].Kind.ToLowerInvariant() : "thing";
+        return $"{what} on {entries.Count} {(kind.EndsWith('y') ? kind[..^1] + "ies" : kind + "s")}";
+
+        static string Clip(string name) => name.Length > 24 ? name[..23] + "…" : name;
     }
 
     private static string Unquote(string value) => value.Length >= 2 && value[0] == '"' && value[^1] == '"' ? value[1..^1] : value;

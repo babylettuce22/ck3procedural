@@ -51,7 +51,7 @@ internal sealed class StartPage : Panel
     private readonly ModeCard _azgaar;
     private readonly ModeCard _quick;
     private readonly ModeCard _complex;
-    private readonly LinkButton _openWorld;
+    private readonly WideCard _openWorld;
     private readonly LinkButton _guide;
     private readonly LinkButton _updateWorld;
     private readonly Panel _rule = new() { BackColor = Theme.Border };
@@ -128,7 +128,16 @@ internal sealed class StartPage : Panel
             Available = true,
         };
 
-        _openWorld = new LinkButton { Name = "startOpenWorld", Glyph = "", Text = "Open a generated world…" };
+        // Not a fourth way to make a world but the way back into one already made, so it is a
+        // card of its own shape under the three rather than a fourth beside them.
+        _openWorld = new WideCard
+        {
+            Name = "startOpenWorld",
+            Glyph = "\uE70F",
+            Title = "Edit a world",
+            Tagline = "Open a world you have already made. Rename, repaint cultures, faiths and holdings, move titles — and keep it all when the world is regenerated.",
+            Action = "Choose a world",
+        };
         _updateWorld = new LinkButton { Name = "startUpdateWorld", Glyph = "", Text = "Update an old world…" };
         _guide = new LinkButton { Name = "startGuide", Glyph = "", Text = "Getting started" };
 
@@ -248,7 +257,9 @@ internal sealed class StartPage : Panel
     /// <summary>Everything in the column below the banner, top of the title to foot of the footer, at a column width.</summary>
     private int BodyHeight(int width)
         => _title.PreferredHeight + S(4) + StepPanel.Wrapped(_subtitle, width) + S(24)
-           + CardHeight(width) + S(16) + LinkRowHeight + S(18) + S(1) + S(10) + FooterHeight(width);
+           + CardHeight(width) + S(6) + WideCardHeight + S(12) + LinkRowHeight + S(18) + S(1) + S(10) + FooterHeight(width);
+
+    private int WideCardHeight => S(92);
 
     private ModeCard[] Cards => [_azgaar, _quick, _complex];
     private int CardGap => S(16);
@@ -336,11 +347,13 @@ internal sealed class StartPage : Panel
         _azgaar.Bounds = new Rectangle(x, y, cardW, cardH);
         _quick.Bounds = new Rectangle(x + cardW + gap, y, cardW, cardH);
         _complex.Bounds = new Rectangle(x + 2 * (cardW + gap), y, width - 2 * (cardW + gap), cardH);
-        y += cardH + S(16);
+        y += cardH + S(6);
 
-        _openWorld.Location = new Point(x, y + (linkH - _openWorld.Height) / 2);
-        _updateWorld.Location = new Point(_openWorld.Right + S(24), _openWorld.Top);
-        _guide.Location = new Point(_updateWorld.Right + S(24), _openWorld.Top);
+        _openWorld.Bounds = new Rectangle(x, y, width, WideCardHeight);
+        y += WideCardHeight + S(12);
+
+        _updateWorld.Location = new Point(x, y + (linkH - _updateWorld.Height) / 2);
+        _guide.Location = new Point(_updateWorld.Right + S(24), _updateWorld.Top);
         _remember.FitWidth();
         _remember.Location = new Point(x + width - _remember.Width, y + (linkH - _remember.Height) / 2);
         y += linkH + S(18);
@@ -748,6 +761,117 @@ internal sealed class StartPage : Panel
                 TextRenderer.DrawText(g, "", ArrowFont,
                     new Rectangle(actionRect.Right + S(8) + shift, actionY, S(16), S(18)), Theme.Accent, single);
             }
+
+            if (Focused && ShowFocusCues)
+            {
+                var ring = card;
+                ring.Inflate(S(3), S(3));
+                using var rp = Rounded(ring, S(14));
+                using var rpen = new Pen(Color.FromArgb(120, Theme.Accent), 2f) { DashStyle = DashStyle.Dot };
+                g.DrawPath(rpen, rp);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A card the width of the column and a third the height of the ones above it: glyph, title
+    /// and a line or two of what it is for on the left, its action on the right. Drawn to match
+    /// <see cref="ModeCard"/> — same surface, shadow, lift and focus ring — and a real button for
+    /// the same reasons.
+    /// </summary>
+    private sealed class WideCard : Button
+    {
+        private static readonly Font GlyphFont = new(GlyphFamily, 14f);
+        private static readonly Font CardTitle = new("Segoe UI Semibold", 12.5f);
+        private static readonly Font Body = new("Segoe UI", 9.5f);
+        private static readonly Font ActionFont = new("Segoe UI Semibold", 9.5f);
+        private static readonly Font ArrowFont = new(GlyphFamily, 9f);
+
+        private bool _hover;
+        private bool _pressed;
+
+        public WideCard()
+        {
+            Cursor = Cursors.Hand;
+            FlatStyle = FlatStyle.Flat;
+            UseVisualStyleBackColor = false;
+            BackColor = Theme.Background;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                     | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        }
+
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public string Glyph { get; init; } = "";
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public string Title { get => Text; init { Text = value; AccessibleName = value; } }
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public string Tagline { get; init; } = "";
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public string Action { get; init; } = "";
+
+        private int S(int logical) => logical * DeviceDpi / 96;
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Parent?.BackColor ?? Theme.Background);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            bool lit = _hover || Focused;
+            int lift = lit && !_pressed ? S(2) : 0;
+            var card = new RectangleF(S(4), S(4) - lift, Width - S(8) - 1, Height - S(10) - 1);
+
+            int layers = lit ? 6 : 3;
+            for (int i = layers; i >= 1; i--)
+            {
+                var shadow = card;
+                shadow.Offset(0, i * (lit ? 1.2f : 0.8f));
+                shadow.Inflate(i * 0.6f, i * 0.4f);
+                using var sp = Rounded(shadow, S(12) + i);
+                using var sb = new SolidBrush(Color.FromArgb(lit ? 7 : 5, 20, 40, 80));
+                g.FillPath(sb, sp);
+            }
+
+            using var path = Rounded(card, S(12));
+            using (var fill = new SolidBrush(Theme.Surface)) g.FillPath(fill, path);
+            using (var pen = new Pen(lit ? Theme.Accent : Theme.Border, lit ? 1.5f : 1f)) g.DrawPath(pen, path);
+
+            int pad = S(22);
+            int left = (int)card.X + pad;
+            int right = (int)card.Right - pad;
+            int middle = (int)(card.Y + card.Height / 2);
+
+            int disc = S(40);
+            var discRect = new Rectangle(left, middle - disc / 2, disc, disc);
+            using (var db = new SolidBrush(Theme.AccentSoft)) g.FillEllipse(db, discRect);
+            TextRenderer.DrawText(g, Glyph, GlyphFont, discRect, Theme.Accent,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+
+            // The action on the right, with its arrow; the words take what is left between.
+            const TextFormatFlags single = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+            var actionSize = TextRenderer.MeasureText(Action, ActionFont, Size.Empty, TextFormatFlags.NoPadding);
+            int arrow = S(8) + S(16);
+            var actionRect = new Rectangle(right - arrow - actionSize.Width, middle - S(9), actionSize.Width, S(18));
+            TextRenderer.DrawText(g, Action, ActionFont, actionRect, Theme.Accent, single);
+            TextRenderer.DrawText(g, "", ArrowFont,
+                new Rectangle(actionRect.Right + S(8) + (lit ? S(4) : 0), actionRect.Top, S(16), S(18)), Theme.Accent, single);
+
+            int textX = discRect.Right + S(14);
+            int textW = Math.Max(1, actionRect.Left - S(20) - textX);
+            const TextFormatFlags wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+            int titleH = TextRenderer.MeasureText(Text, CardTitle, Size.Empty, TextFormatFlags.NoPadding).Height;
+            int lineH = TextRenderer.MeasureText("Ag", Body, Size.Empty, TextFormatFlags.NoPadding).Height;
+            int tagH = Math.Min(2 * lineH, TextRenderer.MeasureText(Tagline, Body, new Size(textW, 0), wrap).Height);
+            int top = middle - (titleH + S(2) + tagH) / 2;
+            TextRenderer.DrawText(g, Text, CardTitle, new Rectangle(textX, top, textW, titleH), Theme.Text, single | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(g, Tagline, Body, new Rectangle(textX, top + titleH + S(2), textW, tagH), Theme.TextDim, wrap);
 
             if (Focused && ShowFocusCues)
             {

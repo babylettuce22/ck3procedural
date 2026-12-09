@@ -297,9 +297,18 @@ public sealed partial class MainForm
     /// copied into a world an older build wrote, everything generated left alone. See
     /// <see cref="Emit.StaticRefresh"/>.
     /// </summary>
-    private async Task UpdateOldWorldAsync(string? picked = null)
+    private Task UpdateOldWorldAsync(string? picked = null) => UpdateOldWorldAsync(picked, opening: false);
+
+    private enum UpdateOutcome { Cancelled, OpenAsIs, Updated, Failed }
+
+    /// <summary>
+    /// With <paramref name="opening"/>, the same question asked on the way into the editor: the
+    /// dialog gains "Open as it is", and a world that cannot be updated at all is simply opened
+    /// rather than explained.
+    /// </summary>
+    private async Task<UpdateOutcome> UpdateOldWorldAsync(string? picked, bool opening)
     {
-        if (_busy) return;
+        if (_busy) return UpdateOutcome.Cancelled;
         string modDir;
         if (picked is not null) modDir = picked;
         else
@@ -310,40 +319,44 @@ public sealed partial class MainForm
                 UseDescriptionForTitle = true,
                 SelectedPath = ModFolderToOpen() ?? _state.ModRoot ?? "",
             };
-            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            if (dialog.ShowDialog(this) != DialogResult.OK) return UpdateOutcome.Cancelled;
             modDir = dialog.SelectedPath;
         }
+
+        // On the way into the editor, a world that cannot be updated is not a problem to report.
+        if (opening && (!RunLog.WroteFolder(modDir) || RunLog.RecordedSettings(modDir) is null)) return UpdateOutcome.OpenAsIs;
 
         if (!RunLog.WroteFolder(modDir))
         {
             MessageBox.Show(this, "That folder has no generation record (proctool.txt), so it is not a world this tool wrote. Nothing was changed.",
                 "Not a generated world", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
+            return UpdateOutcome.Failed;
         }
         if (RunLog.RecordedSettings(modDir) is not { } json)
         {
             MessageBox.Show(this, "This world's record is too old to say which settings it was made with, so it can't be updated safely. Nothing was changed.",
                 "Can't update this world", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
+            return UpdateOutcome.Failed;
         }
         if (_loadedWorld is not null && string.Equals(Path.GetFullPath(_loadedWorld.World.DirectoryPath).TrimEnd('\\'),
                 Path.GetFullPath(modDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
         {
             MessageBox.Show(this, "That world is open in the editor. Close it first, then update it.",
                 "World is open", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
+            return UpdateOutcome.Failed;
         }
 
         var cfg = new Config.MapConfig();
         try { Preset.LoadJson(cfg, json); }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"This world's settings could not be read ({ex.Message}). Nothing was changed.",
+            if (!opening) MessageBox.Show(this, $"This world's settings could not be read ({ex.Message}). Nothing was changed.",
                 "Can't update this world", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
+            return opening ? UpdateOutcome.OpenAsIs : UpdateOutcome.Failed;
         }
 
         string from = RunLog.RecordedVersion(modDir) ?? "an unknown version";
+        if (RunLog.FilesVersion(modDir) is { } refreshed && refreshed != from) from += $", its files updated by {refreshed}";
         string to = RunLog.ToolVersion().Split('+')[0];
         // Whether the record is enough to generate the world again; if not, why not goes in the dialog.
         string? cannotRegenerate = null;
@@ -352,11 +365,15 @@ public sealed partial class MainForm
 
         var files = new TaskDialogButton("Update its files");
         var regenerate = new TaskDialogButton("Regenerate it") { Enabled = cannotRegenerate is null };
+        var asIs = new TaskDialogButton("Open as it is");
         var page = new TaskDialogPage
         {
-            Caption = "Update an old world",
-            Heading = $"Update \"{Path.GetFileName(modDir)}\" (written by {from}) to this version ({to})?",
-            Text = "Update its files copies in this version's fixes and hand-written content: events, decisions, mechanics "
+            Caption = opening ? "This world is from an older version" : "Update an old world",
+            Heading = opening
+                ? $"\"{Path.GetFileName(modDir)}\" was written by {from}. Update it to this version ({to}) before editing?"
+                : $"Update \"{Path.GetFileName(modDir)}\" (written by {from}) to this version ({to})?",
+            Text = (opening ? "It opens and edits fine as it is, and your edits survive an update made later; this is asked once.\n\n" : "")
+                 + "Update its files copies in this version's fixes and hand-written content: events, decisions, mechanics "
                  + "and interface. The map, realms, people, cultures, faiths and history stay exactly as they are, so "
                  + "features that are generated per world won't appear. Every file it replaces is backed up first.\n\n"
                  + "Regenerate it writes the whole world again from its own record (same heightmap, seed and settings), "
@@ -367,12 +384,16 @@ public sealed partial class MainForm
                      ? "Either is best done before starting a new campaign; a save in progress keeps most of its own state."
                      : "This world can't be regenerated from here: " + cannotRegenerate),
             Icon = TaskDialogIcon.Information,
-            Buttons = { files, regenerate, TaskDialogButton.Cancel },
             DefaultButton = files,
         };
+        page.Buttons.Add(files);
+        page.Buttons.Add(regenerate);
+        if (opening) page.Buttons.Add(asIs);
+        page.Buttons.Add(TaskDialogButton.Cancel);
         var answer = TaskDialog.ShowDialog(this, page);
-        if (answer == regenerate) { await RegenerateOldWorldAsync(modDir); return; }
-        if (answer != files) return;
+        if (answer == regenerate) return await RegenerateOldWorldAsync(modDir) ? UpdateOutcome.Updated : UpdateOutcome.Failed;
+        if (answer == asIs) return UpdateOutcome.OpenAsIs;
+        if (answer != files) return UpdateOutcome.Cancelled;
 
         string gameDir = _options.GameDir;
         try
@@ -389,10 +410,12 @@ public sealed partial class MainForm
             if (result.BackupDir is { } backup) summary += $"\n\nReplaced files were backed up to:\n{backup}";
             MessageBox.Show(this, $"\"{Path.GetFileName(modDir)}\" is updated. {summary}", "World updated",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return UpdateOutcome.Updated;
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, ex.Message, "Could not update the world", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return UpdateOutcome.Failed;
         }
         finally { UseWaitCursor = false; _busy = false; }
     }
@@ -403,9 +426,9 @@ public sealed partial class MainForm
     /// a second process, so it is exactly the write the record describes and nothing the window
     /// has loaded leaks into it; its output is kept beside the backups.
     /// </summary>
-    private async Task RegenerateOldWorldAsync(string modDir)
+    private async Task<bool> RegenerateOldWorldAsync(string modDir)
     {
-        if (Environment.ProcessPath is not { } exe) return;
+        if (Environment.ProcessPath is not { } exe) return false;
         string name = Path.GetFileName(modDir.TrimEnd('\\', '/'));
         string gameDir = _options.GameDir;
 
@@ -456,7 +479,7 @@ public sealed partial class MainForm
                     + "the thing they name still exists, and a campaign saved on the old world won't fit it. The world as "
                     + "it is now is backed up first.\n\nRegenerate anyway?",
                     "Not the same world", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-                if (go != DialogResult.Yes) { _status.Text = $"{name} was left as it was"; return; }
+                if (go != DialogResult.Yes) { _status.Text = $"{name} was left as it was"; return false; }
                 UseWaitCursor = true;
                 (code, lines) = await Run(force: true);
             }
@@ -473,7 +496,7 @@ public sealed partial class MainForm
                 _status.Text = $"{name} could not be regenerated";
                 MessageBox.Show(this, $"Regenerating \"{name}\" did not finish (exit code {code}).\n\n{last}\n\nThe full output is in:\n{log}",
                     "Could not regenerate the world", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
+                return false;
             }
 
             // The lines that say what became of the user's own work, and whether it is the same world.
@@ -482,10 +505,12 @@ public sealed partial class MainForm
             _status.Text = $"{name} regenerated with this version";
             MessageBox.Show(this, $"\"{name}\" is regenerated with this version.\n\n{string.Join("\n\n", summary)}",
                 "World regenerated", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return true;
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, ex.Message, "Could not regenerate the world", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return false;
         }
         finally { UseWaitCursor = false; _busy = false; }
     }

@@ -318,9 +318,22 @@ internal static class WorldEditorChecks
 
                 // The main window redirects Console.Out into its log box; keep ours.
                 var stdout = Console.Out;
-                using var form = new AppGUI.MainForm(new GenerationOptions());
+                using var form = new AppGUI.MainForm(new GenerationOptions()) { OpensToStartPage = false };
                 form.AdoptLoadedWorld(actualView);
                 form.RenderLoadedPreview(Path.Combine(root, "editor-preview.png"));
+                form.RenderLoadedStates(root);
+                using (var picker = new AppGUI.WorldPickerDialog(AppGUI.WorldPickerDialog.Scan(Path.GetDirectoryName(Path.GetFullPath(existing))!), null) { Opacity = 0, ShowInTaskbar = false })
+                {
+                    picker.Show();
+                    Application.DoEvents();
+                    using var shot = new Bitmap(picker.Width, picker.Height);
+                    picker.DrawToBitmap(shot, new Rectangle(0, 0, picker.Width, picker.Height));
+                    shot.Save(Path.Combine(root, "world-picker.png"), System.Drawing.Imaging.ImageFormat.Png);
+                    picker.Hide();
+                }
+                // The start page, where the editor's card is.
+                using (var launcher = new AppGUI.MainForm(new GenerationOptions()))
+                    launcher.RenderLoadedPreview(Path.Combine(root, "start-page.png"));
                 Console.SetOut(stdout);
                 Console.WriteLine("Editor preview: " + Path.Combine(root, "editor-preview.png"));
             }
@@ -404,6 +417,42 @@ internal static class WorldEditorChecks
         Check(world.Save(Path.Combine(Path.GetDirectoryName(mod)!, "move-backups")) == 1
               &&Encoding.UTF8.GetString(File.ReadAllBytes(titles)).TrimStart('﻿') == tree,
             "Moving everything back restores the file byte for byte");
+
+        // Which version a world is at, for the offer to update it on opening.
+        string aged = Path.Combine(Path.GetDirectoryName(mod)!, "aged");
+        Directory.CreateDirectory(aged);
+        string record = Path.Combine(aged, RunLog.FileName);
+        string current = RunLog.ToolVersion().Split('+')[0];
+        File.WriteAllText(record, "Tool version:  0.0.1+abc\r\nSeed: 1\r\n\r\nlog\r\n");
+        Check(RunLog.FilesVersion(aged) == "0.0.1" && RunLog.IsOlder(RunLog.FilesVersion(aged)), "A world from an earlier version reads as older");
+        RunLog.Append(aged, RunLog.StaticRefreshHeading, "Files: 1 updated");
+        Check(RunLog.RecordedVersion(aged) == "0.0.1" && RunLog.FilesVersion(aged) == current && !RunLog.IsOlder(RunLog.FilesVersion(aged)),
+            "Once its files are refreshed it is current, though still written by the old version");
+        Check(!RunLog.IsOlder(current) && !RunLog.IsOlder(null) && !RunLog.IsOlder("999.0.0"), "This version, no version and a newer one are not older");
+
+        // Undo and redo: steps end where the caller says, and cover values and moves alike.
+        var undo = LoadedWorld.Open(mod);
+        var county = undo.Titles["c_two"];
+        Check(undo.History.Count == 1 && !undo.CanUndo && !undo.CanRedo && !undo.Checkpoint(), "A world just opened has nothing to undo");
+        county.Field("color")!.Write!("1 2 3");
+        Check(undo.Checkpoint() && undo.History[1].Contains("→") && undo.CanUndo, "An edit becomes a described step");
+        county.Field(LoadedWorld.DeJureLiege)!.Write!("d_two");
+        undo.Titles["k_other"].Field("color")!.Write!("4 5 6");
+        Check(undo.Checkpoint("Two things at once") && undo.History.Count == 3, "Several writes make one step");
+        Check(undo.Undo() && county.Parent!.Key == "d_one" && county.Value("color") == "1 2 3"
+              && undo.Titles["k_other"].Value("color") != "4 5 6", "Undo takes back the whole step, the move with it");
+        Check(undo.Undo() && !undo.ChangedFiles.Any() && !undo.CanUndo && !undo.Undo(), "Undone to the start, nothing is left to save");
+        Check(undo.Redo() && undo.Redo() && county.Parent!.Key == "d_two" && undo.Titles["k_other"].Value("color") == "4 5 6" && !undo.CanRedo,
+            "Redo brings both steps back");
+        Check(undo.GoTo(1) && county.Parent!.Key == "d_one" && undo.HistoryAt == 1 && undo.CanRedo, "Any step can be gone to directly");
+        county.Field("color")!.Write!("7 7 7");
+        Check(undo.Checkpoint() && undo.History.Count == 3 && !undo.CanRedo, "A new edit after an undo drops what was undone");
+        county.Field("color")!.Write!("8 8 8");
+        Check(undo.Undo() && county.Value("color") == "7 7 7" && undo.CanRedo && undo.Redo() && county.Value("color") == "8 8 8",
+            "Undo of an edit nobody checkpointed still lands on the step before it");
+        Check(undo.Save(Path.Combine(Path.GetDirectoryName(mod)!, "move-backups")) == 1 && undo.SavedAt == undo.HistoryAt, "A save marks its step");
+        Check(undo.Undo() && undo.ChangedFiles.Any() && undo.SavedAt == undo.HistoryAt + 1, "Undo after a save is a change to save again");
+        Check(undo.Redo() && !undo.ChangedFiles.Any(), "Redo back to the saved step leaves nothing to save");
     }
 
     private static void Check(bool condition, string label) { if (!condition) throw new Exception(label); Console.WriteLine("PASS " + label); }

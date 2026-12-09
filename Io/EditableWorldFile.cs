@@ -182,6 +182,27 @@ public sealed class EditableWorldFile
         if (_savedEdits.TryGetValue(range, out string? value)) _edits[range] = value;
         else _edits.Remove(range);
     }
+    /// <summary>Everything done to the file and not what it was done to: cheap to keep many of.</summary>
+    public sealed record State(Dictionary<(int Start, int Length), string> Edits, List<((int Start, int Length) Cut, int To)> Moves)
+    {
+        public static readonly State None = new([], []);
+    }
+
+    /// <summary>The edits as they stand, for an undo step. A file nothing has been done to shares <see cref="State.None"/>.</summary>
+    public State Capture() => _edits.Count == 0 && _moves.Count == 0 ? State.None : new(new(_edits), [.. _moves]);
+
+    public bool Is(State state) => _edits.Count == state.Edits.Count
+        && _edits.All(e => state.Edits.TryGetValue(e.Key, out string? value) && value == e.Value)
+        && _moves.SequenceEqual(state.Moves);
+
+    public void Restore(State state)
+    {
+        _edits.Clear();
+        foreach (var edit in state.Edits) _edits.Add(edit.Key, edit.Value);
+        _moves.Clear();
+        _moves.AddRange(state.Moves);
+    }
+
     public void Accept(byte[] bytes)
     {
         SavedBytes = bytes;

@@ -574,7 +574,7 @@ public sealed partial class MainForm : ChromeForm
 
         // ---- File -----------------------------------------------------------------------
         var chooseHeightmap = MenuItem("Choose heightmap…", PickHeightmap);
-        var editWorld = MenuItem("Open generated world… (WIP)", () => OpenGeneratedWorldAsync().Forget("open generated world"));
+        var editWorld = MenuItem("Edit a world…",() => OpenGeneratedWorldAsync().Forget("open generated world"));
         var closeWorld = MenuItem("Return to generator", CloseLoadedWorld);
         var recent = Submenu("Recent heightmaps", RecentMenuItems);
         var azgaar = Submenu("Azgaar export", AzgaarMenuItems);
@@ -796,7 +796,7 @@ public sealed partial class MainForm : ChromeForm
             BackColor = Theme.Surface,
         };
 
-        var build = new FlowLayoutPanel
+        var build = _buildBar = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             Padding = Dpi.Pad(6, 5, 0, 5),
@@ -817,6 +817,9 @@ public sealed partial class MainForm : ChromeForm
         build.Controls.Add(Separator());
         build.Controls.Add(_preview);
         build.Controls.Add(_writeMod);
+        // An opened world's own pair; hidden while the window is a generator (ShowLoadedShell).
+        build.Controls.Add(_undo);
+        build.Controls.Add(_redo);
         build.Controls.Add(_cancel);
 
         var views = new FlowLayoutPanel
@@ -866,6 +869,8 @@ public sealed partial class MainForm : ChromeForm
             AutoSize = true,
             Padding = Dpi.Pad(6, 3, 0, 0),
             BackColor = Color.Transparent,
+            // Or the docked panel settles at one button wide and wraps Revert all below the bar, out of sight.
+            WrapContents = false,
         };
         buttons.Controls.Add(_overwrite);
         buttons.Controls.Add(_revertAll);
@@ -966,6 +971,9 @@ public sealed partial class MainForm : ChromeForm
         // top and left bars their edges before the grid takes what remains.
         var settings = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Surface };
         settings.Controls.Add(_grid);
+        settings.Controls.Add(BuildLoadedPane());
+        _settingsHeader = settingsHeader;
+        _presetsBar = presets;
         settings.Controls.Add(_calendar);
         _calendar.Bind(_options.Config);
         settings.Controls.Add(_sections);
@@ -1810,6 +1818,9 @@ public sealed partial class MainForm : ChromeForm
         if (_workspace == Workspace.History && !TypingInText() && _history.HandleKey(key)) return true;
 
         bool onMap = _workspace == Workspace.World && _worldView == WorldView.Map;
+
+        // In a text box Ctrl+Z is the box's own undo of what is being typed.
+        if (!_busy && !TypingInText() && HandleLoadedKey(key)) return true;
 
         switch (key)
         {
@@ -2847,6 +2858,25 @@ public sealed partial class MainForm : ChromeForm
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
             path = dialog.SelectedPath;
         }
+
+        // A world an older version wrote is offered its update on the way in, once per world per
+        // version: Open alone would otherwise never mention that there is one.
+        string worldKey = Path.GetFullPath(path).TrimEnd('\\').ToLowerInvariant();
+        string current = RunLog.ToolVersion().Split('+')[0];
+        bool alreadyOpen = _loadedWorld is not null
+            && Path.GetFullPath(_loadedWorld.World.DirectoryPath).TrimEnd('\\').ToLowerInvariant() == worldKey;
+        if (!alreadyOpen && RunLog.WroteFolder(path) && RunLog.IsOlder(RunLog.FilesVersion(path))
+            && _state.SkippedWorldUpdates.GetValueOrDefault(worldKey) != current)
+        {
+            var outcome = await UpdateOldWorldAsync(path, opening: true);
+            if (outcome is UpdateOutcome.Cancelled or UpdateOutcome.Failed) return;
+            if (outcome == UpdateOutcome.OpenAsIs)
+            {
+                _state.SkippedWorldUpdates[worldKey] = current;
+                _state.Save();
+            }
+        }
+
         try
         {
             if (_loadedWorld is not null && !ConfirmLoadedEdits()) return;
@@ -4470,6 +4500,7 @@ public sealed partial class MainForm : ChromeForm
             };
 
             inspector.Navigate += Inspect;
+            inspector.OwnerKeys = key => !_busy && HandleLoadedKey(key);
             if (inspector is TitleInspector created) created.FocusRealm += FocusRealmOnMap;
             _inspectors[kind] = inspector;
 
@@ -4482,7 +4513,7 @@ public sealed partial class MainForm : ChromeForm
         if (inspector is TitleInspector titles) titles.Realm = Realm;
         if (inspector is RulerInspector rulers) rulers.Realm = Realm;
 
-        if (loaded is not null) inspector.InspectLoaded(loaded, _loadedWorld!, LoadedEditsChanged);
+        if (loaded is not null) inspector.InspectLoaded(loaded, _loadedWorld!, () => LoadedEditsChanged());
         else inspector.Inspect(targets);
 
         if (!inspector.Visible) inspector.Show(this);
@@ -4510,7 +4541,7 @@ public sealed partial class MainForm : ChromeForm
 
     private void RevertAll()
     {
-        if (_loadedWorld is not null) { _loadedWorld.World.Revert(); LoadedEditsChanged(); return; }
+        if (_loadedWorld is not null) { _loadedWorld.World.Revert(); LoadedEditsChanged("Revert all to the last save"); return; }
         if (_edits.EditedCount == 0) return;
 
         var answer = MessageBox.Show(this,

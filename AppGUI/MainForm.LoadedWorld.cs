@@ -51,6 +51,7 @@ public sealed partial class MainForm
         Text = $"CK3 Procedural Map Tool — editing {Path.GetFileName(loaded.World.DirectoryPath)}";
         SelectLoadedView("Counties");
         ConfigureLoadedControls(true);
+        ShowLoadedShell(true);
         ShowLoadedPending();
         Console.WriteLine($"Opened existing world: {loaded.World.DirectoryPath}");
         Console.WriteLine($"  {loaded.World.Entries.Count:N0} entries; original files are unchanged.");
@@ -101,11 +102,11 @@ public sealed partial class MainForm
         ShowLegend(mode);
         ShowLoadedPaint();
         _viewer.ViewName = mode.Name;
-        _viewer.Cursor = mode.Clickable ? Cursors.Hand : Cursors.Default;
+        _viewer.Cursor = Brush is not null ? Cursors.Cross : mode.Clickable ? Cursors.Hand : Cursors.Default;
 
         if (switched)
         {
-            _status.Text = mode.Pick?.Kind switch
+            _status.Text = Brush is not null ? "Paint is on · the left button paints, the middle button pans" : mode.Pick?.Kind switch
             {
                 MapPick.Culture => "Click a county to inspect and edit its culture",
                 MapPick.Faith => "Click a county to inspect and edit its faith",
@@ -178,9 +179,18 @@ public sealed partial class MainForm
         return new Point(pixel.X * cols / Math.Max(1, shown.Width), pixel.Y * rows / Math.Max(1, shown.Height));
     }
 
-    private void LoadedEditsChanged()
+    private void LoadedEditsChanged() => LoadedEditsChanged(null);
+
+    /// <summary>
+    /// Everything that follows a change to the opened world, whoever made it: the change becomes
+    /// an undo step (under <paramref name="label"/>, or described from what changed), and the
+    /// tree, the pending bar, the map and the inspectors catch up. Also what follows an undo,
+    /// which is a change like any other except that it records no step.
+    /// </summary>
+    private void LoadedEditsChanged(string? label)
     {
         if (_loadedWorld is null) return;
+        _loadedWorld.World.Checkpoint(label);
         int structure = _loadedWorld.Restructured;
         _loadedWorld.RefreshShells();
         // A de jure move changes the tree's shape, not only its labels.
@@ -193,10 +203,15 @@ public sealed partial class MainForm
             if (_loadedWorld is null) return;
             // The ground is drawn from the terrain files, which no edit here touches: kept rather
             // than redrawn, which is seconds on a full-size map.
+            // The stale frames are dropped only once the fresh one is on show: handing the viewer
+            // nothing in between would make it refit, and an edit made zoomed in (a brush stroke
+            // above all) would throw the view back out to the whole map.
             _rendered.Remove("CK3 ground", out var ground);
-            ClearLoadedFrames();
+            var stale = _rendered.Values.ToList();
+            _rendered.Clear();
             if (ground is not null) _rendered["CK3 ground"] = ground;
             SelectLoadedView(_view);
+            foreach (var bitmap in stale) bitmap.Dispose();
             foreach (var inspector in _inspectors.Values) inspector.RefreshLoaded();
             // The 3D view's drape too; not the ground, which no edit here changes and is seconds to redraw.
             if (_drape.SelectedItem is string drape && drape != "CK3 ground") UpdateDrape();
@@ -208,10 +223,11 @@ public sealed partial class MainForm
         if (_loadedWorld is null) return;
         int count = _loadedWorld.World.ChangedFiles.Count();
         _pendingBar.Visible = count > 0;
-        _pendingText.Text = $"{count} changed files in the loaded world — only edited values will be saved";
+        _pendingText.Text = $"{count} changed {(count == 1 ? "file" : "files")} in the loaded world — only edited values will be saved";
         _overwrite.Text = "Save edits";
         _overwrite.Enabled = !_busy;
         _revertAll.Enabled = !_busy && count > 0;
+        ShowLoadedHistory();
     }
 
     private bool SaveLoadedWorld()
@@ -339,6 +355,7 @@ public sealed partial class MainForm
         _overwrite.Text = "Overwrite mod";
         _tips.SetToolTip(_preview, "Generate and preview without writing anything (F5)");
         _pendingBar.Visible = false;
+        ShowLoadedShell(false);
         RefreshSettings();
         // ApplySource restores the heightmap button's label and tooltip and re-enables every
         // control the loaded mode switched off, through SetEnabled.
@@ -379,6 +396,75 @@ public sealed partial class MainForm
         {
             Hide();
             Opacity = opacity;
+        }
+    }
+
+    /// <summary>
+    /// The editor's working states, one picture each, for the verification tool: every painted
+    /// view with its brush on and a stroke made across the middle of the map, and the inspector
+    /// of a county. Changes the opened world in memory and reverts it; nothing is saved.
+    /// </summary>
+    internal void RenderLoadedStates(string directory)
+    {
+        if (_loadedWorld is not { } loaded) return;
+        double opacity = Opacity;
+        Opacity = 0;
+        Show();
+        Application.DoEvents();
+        try
+        {
+            foreach (string view in new[] { "Cultures", "Faiths", "Holdings" })
+            {
+                if (!loaded.Available(view)) continue;
+                string field = LoadedWorldView.PaintField(view)!;
+                var choices = loaded.PaintChoices(field);
+                if (choices.Count == 0) continue;
+                _paintOn = true;
+                _paintValue[field] = choices[Math.Min(1, choices.Count - 1)].Key;
+                SelectLoadedView(view);
+                Application.DoEvents();
+                if (_rendered.TryGetValue(view, out var shown))
+                {
+                    _paintFrom = null; _paintLast = null; _painted = 0;
+                    // Sizes first: each change swaps the frame on show for a fresh one.
+                    int width = shown.Width, height = shown.Height;
+                    for (int x = width / 5; x < width * 4 / 5; x += 8) PaintTo(new PointF(x, height * 0.45f));
+                    _paintFrom = null;
+                    LoadedEditsChanged();
+                    Application.DoEvents();
+                }
+                Shot("editor-paint-" + view.ToLowerInvariant());
+            }
+            _paintOn = false;
+            SelectLoadedView("Counties");
+            if (loaded.Titles.Values.FirstOrDefault(t => t.Tier == "c") is { } county)
+            {
+                _titles.Reveal(county);
+                Application.DoEvents();
+                Shot("editor-county");
+                if (_inspectors.Values.FirstOrDefault(i => i.Visible) is { } inspector)
+                {
+                    using var bitmap = new Bitmap(inspector.Width, inspector.Height);
+                    inspector.DrawToBitmap(bitmap, new Rectangle(0, 0, inspector.Width, inspector.Height));
+                    bitmap.Save(Path.Combine(directory, "editor-county-inspector.png"), System.Drawing.Imaging.ImageFormat.Png);
+                    inspector.Hide();
+                }
+            }
+        }
+        finally
+        {
+            loaded.World.Revert();
+            LoadedEditsChanged();
+            Application.DoEvents();
+            Hide();
+            Opacity = opacity;
+        }
+
+        void Shot(string name)
+        {
+            using var bitmap = new Bitmap(Width, Height);
+            DrawToBitmap(bitmap, new Rectangle(0, 0, Width, Height));
+            bitmap.Save(Path.Combine(directory, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
         }
     }
 }

@@ -182,6 +182,33 @@ public static class RunLog
         return null;
     }
 
+    /// <summary>The heading <see cref="Emit.StaticRefresh"/> appends to the record; <see cref="FilesVersion"/> looks for it.</summary>
+    public const string StaticRefreshHeading = "Updated to this build's static files";
+
+    /// <summary>
+    /// The build a mod's hand-written files are at: the one that last refreshed them, or failing
+    /// that the one that wrote the mod. What generated the world is still <see cref="RecordedVersion"/>.
+    /// </summary>
+    public static string? FilesVersion(string modDir)
+    {
+        string? version = RecordedVersion(modDir);
+        string path = Path.Combine(modDir, FileName);
+        if (!File.Exists(path)) return version;
+        string heading = "==== " + StaticRefreshHeading;
+        foreach (string line in File.ReadLines(path))
+            if (line.StartsWith(heading, StringComparison.Ordinal) && line.LastIndexOf(" by ", StringComparison.Ordinal) is > 0 and var at)
+                version = line[(at + 4)..].TrimEnd('=', ' ').Split('+')[0];
+        return version;
+    }
+
+    /// <summary>Whether <paramref name="version"/> is behind this build. Versions that do not read as numbers are behind when they differ.</summary>
+    public static bool IsOlder(string? version)
+    {
+        string current = ToolVersion().Split('+')[0];
+        if (version is null || version == current) return false;
+        return !Version.TryParse(version, out var was) || !Version.TryParse(current, out var now) || was < now;
+    }
+
     /// <summary>
     /// Adds a dated section to the end of a mod's record, after its generation log, for work done
     /// to the mod since it was written. The header, and so <see cref="WroteFolder"/>, are untouched.
