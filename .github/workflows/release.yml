@@ -98,6 +98,10 @@ jobs:
         shell: pwsh
         run: |
           Get-ChildItem publish -Recurse -Include *.pdb | Remove-Item -Force
+          # createdump.exe is the runtime's crash-dump writer: it reads another process's memory
+          # into a file, which scanners (and Nexus's quarantine) treat as suspect. The app never
+          # runs it, and .NET only looks for it when a crash dump is requested.
+          Get-ChildItem publish -Recurse -Filter createdump.exe | Remove-Item -Force
           Copy-Item "launcher-out/CK3 Procedural Generator.exe" publish/ -Force
           Copy-Item LICENSE publish/ -Force
           Copy-Item README.md publish/ -Force
