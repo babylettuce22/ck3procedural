@@ -13,6 +13,10 @@ internal static class WorldEditorChecks
     {
         string root = Path.Combine(Path.GetTempPath(), "Ck3MapGen-world-editor-" + Guid.NewGuid().ToString("N"));
         string mod = Path.Combine(root, "fixture");
+        // The fixture is a stand-alone mod, not a generated world over the game: read it alone.
+        // The real mod given as `existing` is read the normal way, over the game.
+        LoadedWorld.ReadGameLayer = false;
+        CrashLog.Silent = true;
         try
         {
             void Write(string file, string text, bool bom = true)
@@ -56,7 +60,10 @@ internal static class WorldEditorChecks
             Check(opened.Count(p => p.Serious) == 0, "World check is quiet on a sound world" + string.Concat(opened.Select(p => "\n    " + p)));
             world.Holders["c_test"] = "gen_char_missing";
             var broken = WorldChecks.New(opened, WorldChecks.Run(world));
-            Check(broken.Count == 1 && broken[0].Serious && broken[0].Key == "c_test", "World check reports a holder who does not exist");
+            // Taking c_test from gen_char_0 also leaves them holding a kingdom with no county, which
+            // the "ruler needs land" check rightly reports as well; only the missing holder is asked here.
+            Check(broken.Any(p => p.Serious && p.Key == "c_test" && p.ToString().Contains("gen_char_missing")),
+                "World check reports a holder who does not exist" + string.Concat(broken.Select(p => "\n    " + p)));
             world.Holders["c_test"] = "gen_char_0";
             Check(WorldChecks.New(opened, WorldChecks.Run(world)).Count == 0, "World check reports only what is new");
             var raster = AppGUI.WorldRaster.Read(world);
@@ -278,11 +285,19 @@ internal static class WorldEditorChecks
 
             if (existing is not null)
             {
+                LoadedWorld.ReadGameLayer = true;
                 var actual = LoadedWorld.Open(existing);
-                var before = actual.Files.ToDictionary(f => f.Path, f => (Hash(f.Path), File.GetLastWriteTimeUtc(f.Path)));
+                // Inherited files are read from the game and must stay as they are, and nothing may
+                // be copied into the mod by a save with no edits.
+                var before = actual.Files.ToDictionary(f => f.SourcePath, f => (Hash(f.SourcePath), File.GetLastWriteTimeUtc(f.SourcePath)));
                 Check(actual.Save() == 0, "Existing world no-op save");
                 Check(before.All(p => p.Value == (Hash(p.Key), File.GetLastWriteTimeUtc(p.Key))), "Existing world byte/timestamp preservation");
-                Console.WriteLine($"Existing world: {actual.Entries.Count:N0} entries, {actual.Titles.Count:N0} titles, {actual.Files.Count} files.");
+                Check(actual.Files.Where(f => f.Inherited).All(f => !File.Exists(f.Path)), "No-op save copies no inherited file into the mod");
+                Console.WriteLine($"Existing world: {actual.Entries.Count:N0} entries, {actual.Titles.Count:N0} titles, {actual.Files.Count} files "
+                    + $"({actual.Files.Count(f => f.Inherited)} inherited, read from {string.Join(" + ", actual.Layers.Layers)}).");
+                Console.WriteLine($"  {actual.Characters.Count:N0} characters, {actual.Provinces.Count:N0} province histories, "
+                    + $"{actual.Entries.Count(e => e.Kind == "Culture"):N0} cultures, {actual.Entries.Count(e => e.Kind == "Faith"):N0} faiths, "
+                    + $"{actual.Holders.Count:N0} held titles; start {actual.StartDate} of {string.Join(", ", actual.StartDates)}.");
                 var actualView = new AppGUI.LoadedWorldView(actual);
                 Check(actualView.Realm is not null, "Existing world has a realm graph");
                 var counties = MapGen.Titles.Flatten(actualView.Roots).Where(t => t.Tier == "c").ToList();

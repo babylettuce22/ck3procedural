@@ -14,7 +14,7 @@ public static class Program
         // Before anything else: the exception mode must be set before the first control exists,
         // and the console must be attached before RunLog tees Console.Out.
         CrashLog.Install();
-        if (args.Length > 0 && !args.Contains("--gui") && !args.Contains("--edit-world"))
+        if (args.Length > 0 && !args.Contains("--gui") && !args.Contains("--edit-world") && !args.Contains("--edit-game"))
             CrashLog.AttachParentConsole();
 
         // --regenerate-world <mod> [--force]: write a world again from its own record. It becomes the
@@ -84,6 +84,61 @@ public static class Program
                     gui = true;
                     break;
 
+                // Reads a world's mod alone, not over the game install, the way the editor did
+                // before it read worlds in layers. Put it before the command it applies to.
+                case "--mod-only":
+                    LoadedWorld.ReadGameLayer = false;
+                    break;
+
+                // Read by StartDateArg wherever it appears; skipped here when it comes first.
+                case "--start-date" when i + 1 < args.Length:
+                    i++;
+                    break;
+
+                // --edit-game <folder> [--start-date 1066.9.15]: the base game in the world editor,
+                // edits saved into <folder> as a mod of copied game files.
+                case "--edit-game" when i + 1 < args.Length:
+                {
+                    try
+                    {
+                        var world = LoadedWorld.OpenGame(options.GameDir, args[++i], StartDateArg(args));
+                        if (GameLocator.IsGameDir(options.GameDir)) MapGen.VanillaVocabulary.Read(options.GameDir);
+                        ApplicationConfiguration.Initialize();
+                        AppGUI.Theme.ApplyColorMode();
+                        var form = new AppGUI.MainForm(options) { OpensToStartPage = false };
+                        var view = new AppGUI.LoadedWorldView(world) { GameDir = options.GameDir };
+                        form.Shown += (_, _) => form.AdoptLoadedWorld(view);
+                        System.Windows.Forms.Application.Run(form);
+                        return 0;
+                    }
+                    catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
+                }
+
+                // --check-game <folder> [--start-date d]: --check-world for the base game, read into <folder>.
+                case "--check-game" when i + 1 < args.Length:
+                {
+                    try
+                    {
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        var world = LoadedWorld.OpenGame(options.GameDir, args[i + 1], StartDateArg(args));
+                        Console.WriteLine($"Opened the game in {sw.Elapsed.TotalSeconds:F1} s: {world.Entries.Count:N0} entries, {world.Titles.Count:N0} titles, "
+                            + $"{world.Characters.Count:N0} characters, {world.Holders.Count:N0} held titles; start {world.StartDate} of {string.Join(", ", world.StartDates)}.");
+                        foreach (string note in world.Notes) Console.WriteLine("  " + note);
+                        var problems = WorldChecks.Run(world);
+                        foreach (var problem in problems.OrderByDescending(p => p.Serious))
+                            Console.WriteLine($"{(problem.Serious ? "PROBLEM" : "note   ")} {problem}");
+                        int serious = problems.Count(p => p.Serious);
+                        Console.WriteLine($"{serious} problem(s), {problems.Count - serious} note(s).");
+                        return serious > 0 ? 1 : 0;
+                    }
+                    catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+                }
+
+                // --verify-game-edit <folder>: opens the game into a new <folder>, edits a few
+                // values, saves, and checks that only copies of the edited game files were written.
+                case "--verify-game-edit" when i + 1 < args.Length:
+                    return Tools.GameEditChecks.Run(options.GameDir, args[i + 1]);
+
                 case "--edit-world" when i + 1 < args.Length:
                 {
                     try
@@ -142,7 +197,7 @@ public static class Program
                 {
                     try
                     {
-                        var problems = WorldChecks.Run(LoadedWorld.Open(args[i + 1]));
+                        var problems = WorldChecks.Run(LoadedWorld.Open(args[i + 1], startDate: StartDateArg(args)));
                         foreach (var problem in problems.OrderByDescending(p => p.Serious))
                             Console.WriteLine($"{(problem.Serious ? "PROBLEM" : "note   ")} {problem}");
                         int serious = problems.Count(p => p.Serious);
@@ -1426,4 +1481,8 @@ public static class Program
            || value.Contains(Path.AltDirectorySeparatorChar)
             ? value
             : Path.Combine(GenerationOptions.ModRoot, value);
+
+    /// <summary>The <c>--start-date</c> value, a bookmark date to open a world at; null for the earliest.</summary>
+    private static string? StartDateArg(string[] args)
+        => Array.IndexOf(args, "--start-date") is var at && at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
 }

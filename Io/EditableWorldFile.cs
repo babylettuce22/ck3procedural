@@ -29,19 +29,54 @@ public sealed class EditableWorldFile
     public bool IsNew { get; private set; }
 
     /// <summary>
+    /// Where the text came from. The same as <see cref="Path"/> for a file of the mod being
+    /// edited; a lower layer's file (see <see cref="Core.WorldLayers"/>) for one the mod
+    /// inherits, which a save copies whole into <see cref="Path"/>, where it takes that one's place.
+    /// </summary>
+    public string SourcePath { get; }
+
+    /// <summary>Whether the text is inherited from a lower layer rather than the mod's own.</summary>
+    public bool Inherited => !string.Equals(SourcePath, Path, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A file the editor shows but may not change: an inherited file, when the world is not
+    /// opened to copy those into its mod. <see cref="Set"/> refuses.
+    /// </summary>
+    public bool ReadOnly { get; }
+
+    /// <summary>
+    /// UTF-8 when the bytes are UTF-8, else Latin-1, which maps every byte to one character and
+    /// back, so a vanilla history file written in Windows-1252 still round-trips byte for byte.
+    /// </summary>
+    private readonly Encoding _encoding;
+
+    private static bool Decodes(byte[] bytes)
+    {
+        try { Utf8.GetCharCount(bytes); return true; }
+        catch (DecoderFallbackException) { return false; }
+    }
+
+    /// <summary>
     /// Opens the file at <paramref name="path"/>. With <paramref name="pending"/>, the text the
     /// editor works on is that and not the disk's: how a structural change (an entry added or
     /// removed, see <see cref="Core.WorldSurgery"/>) is carried into a reopened world without
     /// being written. The disk stays the baseline for saving, and a file that is not there at
     /// all is new.
     /// </summary>
-    public EditableWorldFile(string path, bool script, string? pending = null)
+    public EditableWorldFile(string path, bool script, string? pending = null, string? source = null, bool readOnly = false)
     {
         Path = System.IO.Path.GetFullPath(path);
+        SourcePath = source is null ? Path : System.IO.Path.GetFullPath(source);
+        ReadOnly = readOnly;
         IsNew = !File.Exists(Path);
         SavedBytes = IsNew ? [] : File.ReadAllBytes(Path);
-        Original = pending ?? Utf8.GetString(SavedBytes);
-        Restructured = pending is not null && (IsNew || !Utf8.GetBytes(pending).AsSpan().SequenceEqual(SavedBytes));
+        // A file read from a lower layer (the game, under a mod) is the text the editor starts
+        // from, while the place it saves to does not have it yet: the first save copies it there.
+        byte[] text = ReferenceEquals(SourcePath, Path) || SourcePath == Path ? SavedBytes
+            : File.Exists(SourcePath) ? File.ReadAllBytes(SourcePath) : [];
+        _encoding = Decodes(text) ? Utf8 : System.Text.Encoding.Latin1;
+        Original = pending ?? _encoding.GetString(text);
+        Restructured = pending is not null && (IsNew || !_encoding.GetBytes(pending).AsSpan().SequenceEqual(SavedBytes));
         if (!script) return;
         Script = GuiParser.Parse(Original, Path);
         if (Script.Print() != Original)
@@ -84,6 +119,8 @@ public sealed class EditableWorldFile
 
     public void Set((int Start, int Length) range, string value)
     {
+        if (ReadOnly && value != Read(range))
+            throw new ArgumentException($"{System.IO.Path.GetFileName(SourcePath)} comes from a lower layer ({SourcePath}) and this world is not opened to copy it into the mod.");
         if (value == Original.Substring(range.Start, range.Length)) _edits.Remove(range);
         else
         {
@@ -127,6 +164,8 @@ public sealed class EditableWorldFile
     /// </summary>
     public void Move((int Start, int Length) cut, int? to)
     {
+        if (ReadOnly && to is not null)
+            throw new ArgumentException($"{System.IO.Path.GetFileName(SourcePath)} comes from a lower layer and this world is not opened to copy it into the mod.");
         _moves.RemoveAll(m => m.Cut == cut);
         if (to is not { } point) return;
         if (point >= cut.Start && point <= cut.Start + cut.Length)
@@ -182,7 +221,7 @@ public sealed class EditableWorldFile
         }
     }
 
-    public byte[] Bytes() => Utf8.GetBytes(Render());
+    public byte[] Bytes() => _encoding.GetBytes(Render());
     // Compared by edit table rather than by re-rendering the file: this is asked after every
     // property change for every loaded file, and the character history alone is megabytes.
     public bool Changed => Restructured || _edits.Count != _savedEdits.Count

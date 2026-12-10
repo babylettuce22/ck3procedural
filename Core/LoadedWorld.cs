@@ -49,6 +49,23 @@ public sealed class LoadedWorld
     public string DirectoryPath { get; }
     public List<WorldEntry> Entries { get; } = [];
     public Dictionary<string, WorldEntry> Titles { get; } = [];
+
+    /// <summary>Titles landed_titles marks <c>landless = yes</c>: holy orders, mercenaries, heads of faith.</summary>
+    public HashSet<string> Landless { get; } = [];
+
+    /// <summary>
+    /// A title whose holder needs no land of their own: one marked <c>landless = yes</c>, or a
+    /// county outside any de jure tree with no baronies (CK3 1.21's noble-family and merchant
+    /// titles, <c>c_nf_*</c> and <c>c_merchant_*</c>). A county with no baronies inside the tree
+    /// is still a broken county.
+    /// </summary>
+    public bool IsLandless(string key)
+        => Landless.Contains(key)
+           || Titles.TryGetValue(key, out var title) && key[0] == 'c' && title.Parent is null
+              && !(_parents ??= Titles.Values.Select(t => t.Parent).OfType<WorldEntry>().ToHashSet()).Contains(title);
+
+    // Root counties cannot be moved (only titles with a de jure liege can), so this does not go stale.
+    private HashSet<WorldEntry>? _parents;
     public Dictionary<int, WorldEntry> Baronies { get; } = [];
     public Dictionary<int, WorldEntry> Provinces { get; } = [];
     public Dictionary<int, int> ProvinceByRgb { get; } = [];
@@ -85,64 +102,179 @@ public sealed class LoadedWorld
     public string? LastBackup { get; private set; }
     public IReadOnlyCollection<EditableWorldFile> Files => _files.Values;
     public IEnumerable<EditableWorldFile> ChangedFiles => Files.Where(f => f.Changed);
-    public string ProvinceMapPath => Path.Combine(DirectoryPath, "map_data", "provinces.png");
+    public string ProvinceMapPath => Layers.File("map_data/provinces.png")?.Path ?? Path.Combine(DirectoryPath, "map_data", "provinces.png");
 
-    private LoadedWorld(string path) => DirectoryPath = Path.GetFullPath(path);
+    /// <summary>
+    /// What the world is read from, bottom first, and the layer saves go to (<see cref="DirectoryPath"/>
+    /// is that layer's folder). A generated world is its mod over the game; the base game is the
+    /// game with a mod to save into over it.
+    /// </summary>
+    public WorldLayers Layers { get; }
+
+    /// <summary>The bookmark date the world is shown at, when one was asked for rather than the earliest.</summary>
+    public string? ChosenStartDate { get; private set; }
+
+    /// <summary>Every start date a bookmark names, earliest first.</summary>
+    public IReadOnlyList<string> StartDates => [.. _startDates.OrderBy(DateNumber)];
+    private readonly HashSet<string> _startDates = [];
+
+    private LoadedWorld(WorldLayers layers)
+    {
+        Layers = layers;
+        DirectoryPath = layers.Target.Root;
+    }
 
     /// <summary>Text some files are opened with in place of what is on disk, by full path; see <see cref="Restructure"/>.</summary>
     private IReadOnlyDictionary<string, string>? _pending;
 
-    public static LoadedWorld Open(string path) => Open(path, null);
-
-    private static LoadedWorld Open(string path, IReadOnlyDictionary<string, string>? pending)
+    /// <summary>
+    /// A generated (or any) mod, read the way the game loads it: over the game install when one is
+    /// found, so the files it inherits are part of the world too. <paramref name="withGame"/> false
+    /// reads the mod alone, as the editor did before layers.
+    /// </summary>
+    public static LoadedWorld Open(string path, bool? withGame = null, string? startDate = null)
     {
+        withGame ??= ReadGameLayer;
         if (File.Exists(path) && Path.GetFileName(path).Equals("descriptor.mod", StringComparison.OrdinalIgnoreCase))
             path = Path.GetDirectoryName(path)!;
-        var world = new LoadedWorld(path) { _pending = pending };
-        if (!File.Exists(Path.Combine(path, "descriptor.mod"))
-            || !File.Exists(world.ProvinceMapPath)
-            || !File.Exists(Path.Combine(path, "common", "landed_titles", "00_landed_titles.txt")))
-            throw new IOException("Choose a generated mod folder containing descriptor.mod, map_data/provinces.png and common/landed_titles/00_landed_titles.txt.");
+        if (!File.Exists(Path.Combine(path, "descriptor.mod")))
+            throw new IOException("Choose a mod folder containing descriptor.mod.");
+        var layers = withGame.Value ? WorldLayers.ModOverGame(path, GameLocator.FindGameDir()) : WorldLayers.ModOnly(path);
+        return Open(layers, null, startDate);
+    }
+
+    /// <summary>
+    /// Whether <see cref="Open(string, bool?, string?)"/> reads a mod over the game install by
+    /// default. The verification fixtures are tiny stand-alone mods and turn it off while they run;
+    /// <c>--mod-only</c> on the command line turns it off for an A/B against the old reading.
+    /// </summary>
+    public static bool ReadGameLayer { get; set; } = true;
+
+    /// <summary>
+    /// The base game, with <paramref name="targetDir"/> as the mod edits are saved into: an empty
+    /// folder, or a mod made this way before. Nothing is written until a save.
+    /// </summary>
+    public static LoadedWorld OpenGame(string gameDir, string targetDir, string? startDate = null)
+    {
+        GameEditMod.CheckTarget(targetDir);
+        var world = Open(WorldLayers.GameWithTarget(gameDir, targetDir), null, startDate);
+        world.Notes.Add($"This is the base game. Nothing in the game folder is changed: each file you edit is copied whole into {targetDir} on save, "
+            + "where it takes the game file's place. Load that mod in the launcher to play the edits.");
+        return world;
+    }
+
+    private static LoadedWorld Open(WorldLayers layers, IReadOnlyDictionary<string, string>? pending, string? startDate)
+    {
+        var world = new LoadedWorld(layers) { _pending = pending, ChosenStartDate = startDate };
+        if (!File.Exists(world.ProvinceMapPath) || layers.Folder("common/landed_titles").Count == 0)
+            throw new IOException("Choose a mod folder containing map_data/provinces.png and common/landed_titles, or one that loads over a game install that has them.");
 
         world.ReadLocalisation();
         world.ReadFlavorization();
         world.ReadBookmarks();
-        var titles = world.Read("common/landed_titles/00_landed_titles.txt");
-        foreach (var root in titles.Script!.Roots) world.AddTitle(titles, root, null);
-        world.ReadEntries("common/culture/cultures/00_generated_cultures.txt", "Culture");
-        world.ReadEntries("common/religion/religion_types/00_generated_religions.txt", "Religion");
+        if (startDate is not null) world.StartDate = startDate;
+        foreach (var source in layers.Folder("common/landed_titles"))
+        {
+            var titles = world.Read(source);
+            foreach (var root in titles.Script!.Roots) world.AddTitle(titles, root, null);
+        }
+        world.ReadEntries("common/culture/cultures", "Culture");
+        world.ReadEntries("common/religion/religion_types", "Religion");
         // CK3 1.20 moved faiths out of the religion file. A world written before that still nests
         // them, which ReadEntries picks up from the religion; one written after has both files.
-        if (File.Exists(Path.Combine(path, FaithTypesFile)))
+        if (layers.Folder("common/religion/faith_types").Count > 0)
         {
-            world.ReadEntries(FaithTypesFile, "Faith");
+            world.ReadEntries("common/religion/faith_types", "Faith");
             world.MirrorMainRites();
         }
-        world.ReadEntries("history/characters/00_generated_characters.txt", "Character");
-        world.ReadEntries("history/provinces/00_generated_provinces.txt", "Province");
-        world.ReadEntries("common/dynasties/00_generated_dynasties.txt", "Dynasty");
-        world.ReadEntries("common/dynasty_houses/00_generated_houses.txt", "House");
-        world.ReadEntries("common/religion/holy_site_types/01_generated_holy_sites.txt", "HolySite");
-        world.ReadEntries("common/coat_of_arms/coat_of_arms/00_generated_coas.txt", "CoatOfArms");
+        world.ReadEntries("history/characters", "Character");
+        world.ReadEntries("history/provinces", "Province");
+        world.ReadEntries("common/dynasties", "Dynasty");
+        world.ReadEntries("common/dynasty_houses", "House");
+        world.ReadEntries("common/religion/holy_site_types", "HolySite");
+        world.ReadEntries("common/coat_of_arms/coat_of_arms", "CoatOfArms");
         world.ReadInheritedIdentities();
         world.ReadNameLists();
         world.ReadTitleHistory();
         world.ReadDefinition();
+        world.FreezeInherited();
+        if (world._shadowed.Count > 0)
+            world.Notes.Add($"{world._shadowed.Count} keys are defined more than once across the files the game loads "
+                + $"(e.g. {string.Join(", ", world._shadowed.Take(5))}); the editor shows the last definition, except for titles, where it shows the first.");
         // Pending files nothing above reads (a new culture's history file) are still this
         // world's to save.
         foreach (string extra in pending?.Keys ?? [])
-            if (!world._files.ContainsKey(extra)) world.Read(extra, false);
-        world.Notes.Add("This edits the mod's starting world, not a CK3 save. Saved edits to names, colours, culture and faith properties, rulers, arms and holy sites are recorded beside the mod and laid over it when it is generated again; the log names any edit that is not.");
+            if (!world._files.ContainsKey(extra)) world.Read(Path.GetRelativePath(world.DirectoryPath, extra), false);
+        world.Notes.Add(RunLog.WroteFolder(world.DirectoryPath)
+            ? "This edits the mod's starting world, not a CK3 save. Saved edits to names, colours, culture and faith properties, rulers, arms and holy sites are recorded beside the mod and laid over it when it is generated again; the log names any edit that is not."
+            : "This edits the mod's starting world, not a CK3 save. This mod was not generated by this tool, so there is nothing to regenerate and edits are not recorded for that.");
         world.Notes.Add("Names embedded in historical prose and portrait DNA remain as written. Structural changes, government conversion and terrain regeneration use the normal generator workflow.");
         world.StartHistory();
         return world;
     }
 
+    /// <summary>
+    /// The file at <paramref name="relative"/> as the game loads it, keyed by where it saves (the
+    /// target layer). A file the target does not have is read from the layer that wins it, and is
+    /// read-only unless the world was opened to copy inherited files into its mod.
+    /// </summary>
     private EditableWorldFile Read(string relative, bool script = true)
+        => Read(Layers.File(relative) ?? new LayeredFile(WorldLayers.Normal(relative), Layers.TargetPath(relative), Layers.Target), script);
+
+    private EditableWorldFile Read(LayeredFile source, bool script = true)
     {
-        string path = Path.GetFullPath(Path.Combine(DirectoryPath, relative));
-        if (!_files.TryGetValue(path, out var file)) _files.Add(path, file = new(path, script, _pending?.GetValueOrDefault(path)));
+        string path = Layers.TargetPath(source.Relative);
+        if (!_files.TryGetValue(path, out var file))
+        {
+            bool inherited = !ReferenceEquals(source.Layer, Layers.Target);
+            _files.Add(path, file = new(path, script, _pending?.GetValueOrDefault(path),
+                inherited ? source.Path : null, readOnly: inherited && !Layers.CopyInherited));
+        }
         return file;
+    }
+
+    /// <summary>Keys met a second time while reading, across files and layers; see the note in <see cref="Open(WorldLayers, IReadOnlyDictionary{string, string}?, string?)"/>.</summary>
+    private readonly List<string> _shadowed = [];
+
+    /// <summary>
+    /// Puts <paramref name="entry"/> in <paramref name="index"/>, a later definition taking an
+    /// earlier one's place (the earlier entry leaves <see cref="Entries"/>), the way a database
+    /// loaded later overrides one loaded before it.
+    /// </summary>
+    private void Register<TKey>(Dictionary<TKey, WorldEntry> index, TKey key, WorldEntry entry) where TKey : notnull
+    {
+        if (index.TryGetValue(key, out var earlier))
+        {
+            Entries.Remove(earlier);
+            _shadowed.Add(key.ToString()!);
+        }
+        index[key] = entry;
+    }
+
+    /// <summary>
+    /// Entries read from a read-only file show their values but take no edits: the fields lose
+    /// their writers, so the grid shows them as fixed rather than refusing on commit.
+    /// </summary>
+    private void FreezeInherited()
+    {
+        var frozen = _files.Values.Where(f => f.ReadOnly).Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (frozen.Count == 0) return;
+        int count = 0;
+        foreach (var entry in Entries.Where(e => frozen.Contains(e.File)))
+        {
+            count++;
+            for (int i = 0; i < entry.Fields.Count; i++)
+            {
+                var f = entry.Fields[i];
+                if (f.Write is null) continue;
+                entry.Fields[i] = new WorldField
+                {
+                    Name = f.Name, Category = f.Category, Read = f.Read, Description = f.Description,
+                    ColorScale = f.ColorScale, IsList = f.IsList, Options = f.Options,
+                };
+            }
+        }
+        Notes.Add($"{count:N0} entries come from files this mod inherits (from {string.Join(", ", Layers.Layers.Where(l => !ReferenceEquals(l, Layers.Target)))}) and are shown read-only.");
     }
 
     // --- Structural changes ----------------------------------------------------------------------
@@ -165,9 +297,9 @@ public sealed class LoadedWorld
     /// <summary>The whole text of one of the world's files as the pending edits leave it, or null when the mod has no such file.</summary>
     public string? Text(string relative)
     {
-        string path = Path.GetFullPath(Path.Combine(DirectoryPath, relative));
+        string path = Layers.TargetPath(relative);
         if (_files.TryGetValue(path, out var file)) return file.Render();
-        return File.Exists(path) ? File.ReadAllText(path) : null;
+        return Layers.File(relative) is { } source ? File.ReadAllText(source.Path) : null;
     }
 
     /// <summary>
@@ -180,9 +312,9 @@ public sealed class LoadedWorld
         Checkpoint();
         var pending = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in ChangedFiles) pending[file.Path] = file.Render();
-        foreach (var (relative, text) in changed) pending[Path.GetFullPath(Path.Combine(DirectoryPath, relative))] = text;
+        foreach (var (relative, text) in changed) pending[Layers.TargetPath(relative)] = text;
 
-        var next = Open(DirectoryPath, pending);
+        var next = Open(Layers, pending, ChosenStartDate);
         next.RestructureLabel = label;
         next._steps[0] = next._steps[0] with { Label = label };
         next.Earlier = this;
@@ -230,42 +362,51 @@ public sealed class LoadedWorld
         // Load ordinary English files first, then explicit replacement localizations. Duplicate
         // keys at the same precedence are ambiguous, so do not silently edit one of them.
         var seen = new Dictionary<string, bool>();
-        foreach (string directory in new[] { "localization/english", "localization/english/replace", "localization/replace/english" })
+        var duplicates = new List<string>();
+        // The English folder and its subfolders (vanilla keeps most of its text in subfolders),
+        // ordinary files before replacements.
+        var sources = Layers.Folder("localization/english", "*_l_english.yml")
+            .Concat(Layers.Folder("localization/replace/english", "*_l_english.yml"))
+            .OrderBy(f => f.Relative.Contains("/replace/", StringComparison.OrdinalIgnoreCase) || f.Relative.StartsWith("localization/replace/", StringComparison.OrdinalIgnoreCase))
+            .DistinctBy(f => f.Relative, StringComparer.OrdinalIgnoreCase);
+        foreach (var source in sources)
         {
-            string root = Path.Combine(DirectoryPath, directory);
-            if (!Directory.Exists(root)) continue;
-            bool replacement = directory.Contains("replace");
-            foreach (string path in Directory.GetFiles(root, "*_l_english.yml").Order(StringComparer.Ordinal))
+            bool replacement = source.Relative.Contains("/replace/", StringComparison.OrdinalIgnoreCase)
+                               || source.Relative.StartsWith("localization/replace/", StringComparison.OrdinalIgnoreCase);
+            var file = Read(source, false);
+            foreach (Match m in Regex.Matches(file.Original,
+                         "(?m)^[ \\t]*([A-Za-z0-9_.-]+):[0-9]*[ \\t]+\"((?:\\\\.|[^\"\\\\\\r\\n])*)\""))
             {
-                var file = Read(path, false);
-                foreach (Match m in Regex.Matches(file.Original,
-                             "(?m)^[ \\t]*([A-Za-z0-9_.-]+):[0-9]*[ \\t]+\"((?:\\\\.|[^\"\\\\\\r\\n])*)\""))
+                string key = m.Groups[1].Value;
+                if (seen.TryGetValue(key, out bool wasReplacement) && wasReplacement == replacement)
                 {
-                    string key = m.Groups[1].Value;
-                    if (seen.TryGetValue(key, out bool wasReplacement) && wasReplacement == replacement)
-                    {
-                        _loc.Remove(key);
-                        Notes.Add($"Duplicate English localization is read-only: {key}");
-                        continue;
-                    }
-                    seen[key] = replacement;
-                    _loc[key] = (file, (m.Groups[2].Index, m.Groups[2].Length));
+                    _loc.Remove(key);
+                    duplicates.Add(key);
+                    continue;
                 }
+                seen[key] = replacement;
+                _loc[key] = (file, (m.Groups[2].Index, m.Groups[2].Length));
             }
         }
+        // One note per key buried a generated world's notes; the base game alone has hundreds.
+        if (duplicates.Count > 0)
+            Notes.Add(duplicates.Count <= 5
+                ? $"Duplicate English localization is read-only: {string.Join(", ", duplicates)}"
+                : $"{duplicates.Count:N0} English localization keys are defined twice at the same precedence and are read-only (e.g. {string.Join(", ", duplicates.Take(5))}).");
     }
 
     private void ReadBookmarks()
     {
         foreach (string directory in new[] { "common/bookmarks/bookmarks", "common/bookmarks/challenge_characters" })
         {
-            string root = Path.Combine(DirectoryPath, directory);
-            if (!Directory.Exists(root)) continue;
-            foreach (string path in Directory.GetFiles(root, "*.txt"))
+            foreach (var source in Layers.Folder(directory))
             {
-                var file = Read(path);
-                if (file.Script!.Roots.Select(n => n.Field("start_date")).FirstOrDefault(d => d is not null) is { } date
-                    && DateNumber(date) < DateNumber(StartDate)) StartDate = date;
+                var file = Read(source);
+                foreach (string date in file.Script!.Roots.Select(n => n.Field("start_date")).OfType<string>())
+                {
+                    _startDates.Add(date);
+                    if (ChosenStartDate is null && DateNumber(date) < DateNumber(StartDate)) StartDate = date;
+                }
                 foreach (var node in file.Script!.Roots.SelectMany(r => r.Descendants().Prepend(r)))
                 {
                     string? id = node.Field("history_id");
@@ -284,10 +425,19 @@ public sealed class LoadedWorld
     {
         if (!node.IsBlock || !Regex.IsMatch(node.Key, "^[bcdkeh]_")) return;
         int.TryParse(node.Field("province"), out int province);
+        // A title defined twice (vanilla has one, d_cd_san_vitale, twice in one file) keeps its
+        // first definition; anything new under the second still joins the tree under the first.
+        if (Titles.TryGetValue(node.Key, out var first))
+        {
+            _shadowed.Add(node.Key);
+            foreach (var child in node.Children) AddTitle(file, child, first);
+            return;
+        }
         var entry = new WorldEntry { Key = node.Key, Kind = "Title", File = file.Path, Parent = parent, ProvinceId = province };
-        if (!Titles.TryAdd(entry.Key, entry)) throw new FormatException($"Duplicate title: {entry.Key}");
-        if (province > 0 && !Baronies.TryAdd(province, entry)) throw new FormatException($"Duplicate province: {province}");
+        Titles.Add(entry.Key, entry);
+        if (province > 0 && !Baronies.TryAdd(province, entry)) _shadowed.Add($"province {province}");
         Entries.Add(entry);
+        if (node.Field("landless") == "yes") Landless.Add(entry.Key);
         AddName(entry, node.Key);
         AddLocalisation(entry, node.Key + "_adj", "Adjective");
         AddFields(entry, file, node, "color");
@@ -385,9 +535,6 @@ public sealed class LoadedWorld
                       "They can be assigned to provinces and characters, but their definitions are the base game's and are not edited here.");
     }
 
-    private const string FaithTypesFile = "common/religion/faith_types/00_generated_faiths.txt";
-    private const string RiteTypesFile = "common/religion/rite_types/00_generated_rites.txt";
-
     /// <summary>
     /// Keeps each generated faith's main rite in step with the faith as it is edited.
     ///
@@ -398,12 +545,12 @@ public sealed class LoadedWorld
     /// </summary>
     private void MirrorMainRites()
     {
-        if (!File.Exists(Path.Combine(DirectoryPath, RiteTypesFile))) return;
-        var file = Read(RiteTypesFile);
-
-        foreach (var rite in file.Script!.Roots.Where(n => n.IsBlock))
+        var faiths = Entries.Where(e => e.Kind == "Faith").GroupBy(e => e.Key).ToDictionary(g => g.Key, g => g.Last());
+        foreach (var source in Layers.Folder("common/religion/rite_types"))
+        foreach (var rite in Read(source).Script!.Roots.Where(n => n.IsBlock))
         {
-            if (Entries.FirstOrDefault(e => e.Kind == "Faith" && e.Key == rite.Key) is not { } faith) continue;
+            var file = Read(source);
+            if (!faiths.TryGetValue(rite.Key, out var faith)) continue;
 
             // New generated faiths keep their core tenets on the main rite, with ownership
             // selection pairs. Expose the intended tenets and re-emit the whole selection on edit.
@@ -454,7 +601,7 @@ public sealed class LoadedWorld
                 ? n.Children.SelectMany(c => c.Head)
                 : new[] { n.Field("tenet")! }));
         }
-        string? religionKey = Read(FaithTypesFile).Script!.Roots.FirstOrDefault(n => n.Key == faith.Key)?
+        string? religionKey = _files.GetValueOrDefault(faith.File)?.Script?.Roots.FirstOrDefault(n => n.Key == faith.Key)?
             .ChildrenNamed("faith_details").FirstOrDefault()?.Field("religion");
         faith.Fields.Add(new WorldField
         {
@@ -482,23 +629,33 @@ public sealed class LoadedWorld
         });
     }
 
-    private void ReadEntries(string relative, string kind)
+    /// <summary>
+    /// Every entry of one kind in <paramref name="folder"/>, across every file the game loads from
+    /// it. A key defined again later replaces the earlier entry (see <see cref="Register"/>). For
+    /// province history CK3 may merge the two; the prototype edits the later one only.
+    /// </summary>
+    private void ReadEntries(string folder, string kind)
     {
-        if (!File.Exists(Path.Combine(DirectoryPath, relative)))
+        var sources = Layers.Folder(folder);
+        if (sources.Count == 0)
         {
-            Notes.Add($"Not present in this world: {relative}");
+            Notes.Add($"Not present in this world: {folder}");
             return;
         }
-        var file = Read(relative);
-        foreach (var node in file.Script!.Roots.Where(n => n.IsBlock))
+        foreach (var source in sources)
         {
-            var entry = AddEntry(file, node, kind);
-            if (kind == "Religion")
+            var file = Read(source);
+            // Coat-of-arms files keep shared designs in a "template" block, which is not an entry.
+            foreach (var node in file.Script!.Roots.Where(n => n.IsBlock && !(kind == "CoatOfArms" && n.Key == "template")))
             {
-                foreach (var faith in node.ChildrenNamed("faiths").SelectMany(n => n.Children).Where(n => n.IsBlock))
-                    AddEntry(file, faith, "Faith");
+                var entry = AddEntry(file, node, kind);
+                if (kind == "Religion")
+                {
+                    foreach (var faith in node.ChildrenNamed("faiths").SelectMany(n => n.Children).Where(n => n.IsBlock))
+                        AddEntry(file, faith, "Faith");
+                }
+                if (kind == "Province" && int.TryParse(node.Key, out int id)) Register(Provinces, id, entry);
             }
-            if (kind == "Province" && int.TryParse(node.Key, out int id)) Provinces.Add(id, entry);
         }
     }
 
@@ -508,7 +665,7 @@ public sealed class LoadedWorld
         Entries.Add(entry);
         if (kind == "Character")
         {
-            Characters.Add(node.Key, entry);
+            Register(Characters, node.Key, entry);
             if (node.Children.FirstOrDefault(n => n.Key == "name" && n.Value is not null) is { } name)
             {
                 var range = file.ValueRange(name);
@@ -554,18 +711,18 @@ public sealed class LoadedWorld
         else if (kind == "Province") AddFields(entry, file, node, "culture", "religion", "faith", "holding", "special_district_slot", "special_building_slot", "special_building");
         else if (kind is "Dynasty" or "House")
         {
-            (kind == "Dynasty" ? Dynasties : Houses).Add(node.Key, entry);
+            Register(kind == "Dynasty" ? Dynasties : Houses, node.Key, entry);
             AddLocalisation(entry, Unquote(node.Field("name") ?? ""), "Name", description:
                 "The family name shown in game — one English localization line, which a dynasty and its main house share.");
         }
         else if (kind == "HolySite")
         {
-            HolySites.Add(node.Key, entry);
+            Register(HolySites, node.Key, entry);
             AddFields(entry, file, node, "county");
         }
         else if (kind == "CoatOfArms")
         {
-            Coats.Add(node.Key, entry);
+            Register(Coats, node.Key, entry);
             AddFields(entry, file, node, "pattern", "color1", "color2");
             var emblems = node.ChildrenNamed("colored_emblem").Where(n => n.IsBlock).ToList();
             for (int i = 0; i < emblems.Count; i++)
@@ -600,34 +757,46 @@ public sealed class LoadedWorld
 
     private void ReadTitleHistory()
     {
-        const string relative = "history/titles/00_generated_titles.txt";
-        if (!File.Exists(Path.Combine(DirectoryPath, relative))) return;
-        var file = Read(relative);
-        foreach (var node in file.Script!.Roots)
+        // A title's history may be split over files (the generator's sees file, vanilla's per-kingdom
+        // files with the odd title in two): the dated blocks of every file are taken together, a
+        // later file's block winning a tie of dates.
+        var blocks = new Dictionary<string, List<(EditableWorldFile File, GuiNode Date)>>();
+        foreach (var source in Layers.Folder("history/titles"))
         {
-            if (!Titles.TryGetValue(node.Key, out var entry)) continue;
-            var dates = node.Children.Where(n => n.IsBlock && DateNumber(n.Key) is > 0
-                && DateNumber(n.Key) <= DateNumber(StartDate)).OrderBy(n => DateNumber(n.Key)).ToList();
-            string? holder = dates.Select(n => n.Field("holder")).LastOrDefault(v => v is not null);
+            var file = Read(source);
+            foreach (var node in file.Script!.Roots.Where(n => n.IsBlock && Titles.ContainsKey(n.Key)))
+            {
+                if (!blocks.TryGetValue(node.Key, out var list)) blocks[node.Key] = list = [];
+                list.AddRange(node.Children.Where(n => n.IsBlock && DateNumber(n.Key) is > 0
+                    && DateNumber(n.Key) <= DateNumber(StartDate)).Select(n => (file, n)));
+            }
+        }
+        foreach (var (key, list) in blocks)
+        {
+            var entry = Titles[key];
+            var dates = list.OrderBy(d => DateNumber(d.Date.Key)).ToList();
+            string? holder = dates.Select(d => d.Date.Field("holder")).LastOrDefault(v => v is not null) is { } h ? Unquote(h) : null;
             if (holder is not null && holder != "0")
             {
-                Holders[node.Key] = holder;
+                Holders[key] = holder;
                 entry.Fields.Add(new WorldField { Name = "Holder", Category = "References",
                     Read = () => Characters.TryGetValue(holder, out var character) ? character.ToString() : holder });
             }
-            string? government = dates.Select(n => n.Field("government")).LastOrDefault(v => v is not null);
+            string? government = dates.Select(d => d.Date.Field("government")).LastOrDefault(v => v is not null);
             if (government is not null)
             {
-                Governments[node.Key] = government;
+                Governments[key] = government;
                 entry.Fields.Add(new WorldField { Name = "Government", Category = "References", Read = () => government });
             }
-            string? liege = dates.Select(n => n.Field("liege")).LastOrDefault(v => v is not null);
-            if (liege is not null && liege != "0") Lieges[node.Key] = liege;
+            // Vanilla quotes some lieges (liege = "k_england").
+            string? liege = dates.Select(d => d.Date.Field("liege")).LastOrDefault(v => v is not null) is { } l ? Unquote(l) : null;
+            if (liege is not null && liege != "0") Lieges[key] = liege;
             // CK3 1.21 renamed development to prosperity, same scale; a world written before it
             // still carries the old line. The field keeps its "Development" name for the editor.
-            if (dates.SelectMany(d => d.ChildrenNamed("change_prosperity_level").Concat(d.ChildrenNamed("change_development_level")))
-                    .LastOrDefault(n => !n.IsBlock && n.Value is not null) is { } level)
-                AddLeaf(entry, file, level, "Development", "Development", Range(0, 100),
+            if (dates.SelectMany(d => d.Date.ChildrenNamed("change_prosperity_level").Concat(d.Date.ChildrenNamed("change_development_level"))
+                        .Select(n => (d.File, Node: n)))
+                    .LastOrDefault(n => !n.Node.IsBlock && n.Node.Value is not null) is { Node: not null } level)
+                AddLeaf(entry, level.File, level.Node, "Development", "Development", Range(0, 100),
                     "The county's prosperity (development before CK3 1.21) at the start date — the change_prosperity_level line in its title history.");
         }
     }
@@ -701,13 +870,14 @@ public sealed class LoadedWorld
 
     private void ReadNameLists()
     {
-        const string relative = "common/culture/name_lists/00_generated_name_lists.txt";
-        if (!File.Exists(Path.Combine(DirectoryPath, relative))) return;
-        var file = Read(relative);
-        foreach (var node in file.Script!.Roots.Where(n => n.IsBlock))
-            _nameLists[node.Key] = (Tokens(node, "male_names"), Tokens(node, "female_names"));
+        foreach (var source in Layers.Folder("common/culture/name_lists"))
+        {
+            var file = Read(source);
+            foreach (var node in file.Script!.Roots.Where(n => n.IsBlock))
+                _nameLists[node.Key] = (Tokens(file, node, "male_names"), Tokens(file, node, "female_names"));
+        }
 
-        List<string> Tokens(GuiNode list, string key)
+        static List<string> Tokens(EditableWorldFile file, GuiNode list, string key)
             => list.ChildrenNamed(key).Where(n => n.IsBlock)
                 .SelectMany(n => Regex.Replace(file.Read(file.ValueRange(n)), "#[^\\r\\n]*", "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
                 .Select(Unquote).ToList();
@@ -737,10 +907,18 @@ public sealed class LoadedWorld
         string description = "English localization. Other text is preserved, including names embedded in historical prose.")
     {
         if (!_loc.TryGetValue(key, out var loc)) return;
+        // Text that refers to other text ($k_brunei$, "$dynn_Ampelas$ $c_nf_default_suffix$") shows
+        // as the game shows it; writing the shown text back unchanged leaves the reference alone.
+        string Shown() => Substitute(loc.File.Read(loc.Range));
         entry.Fields.Add(new WorldField
         {
-            Name = label, Category = category, Read = () => loc.File.Read(loc.Range),
-            Write = value => { ValidateName(value); loc.File.Set(loc.Range, value); },
+            Name = label, Category = category, Read = Shown,
+            Write = value =>
+            {
+                if (value == Shown()) return;
+                ValidateName(value);
+                loc.File.Set(loc.Range, value);
+            },
             Reset = () => loc.File.RevertRange(loc.Range),
             Description = description,
         });
@@ -766,8 +944,9 @@ public sealed class LoadedWorld
 
     private void ReadFlavorization()
     {
+        // Only the generator's own realm words (gen_flav_*) are bound; that file is the one to read.
         const string relative = "common/flavorization/zz_generated_flavorization.txt";
-        if (!File.Exists(Path.Combine(DirectoryPath, relative))) return;
+        if (Layers.File(relative) is null) return;
         var file = Read(relative);
         foreach (var node in file.Script!.Roots.Where(n => n.IsBlock && n.Key.StartsWith("gen_flav_")))
         {
@@ -1005,7 +1184,7 @@ public sealed class LoadedWorld
 
     private void ReadDefinition()
     {
-        string path = Path.Combine(DirectoryPath, "map_data", "definition.csv");
+        string path = Layers.File("map_data/definition.csv")?.Path ?? Path.Combine(DirectoryPath, "map_data", "definition.csv");
         foreach (string line in File.ReadLines(path))
         {
             var p = line.TrimStart('\uFEFF').Split(';');
@@ -1017,6 +1196,18 @@ public sealed class LoadedWorld
     }
 
     public string Localized(string key) => _loc.TryGetValue(key, out var loc) ? loc.File.Read(loc.Range) : key;
+
+    /// <summary>
+    /// <paramref name="text"/> with each <c>$key$</c> replaced by that key's English text, a few
+    /// levels deep. A reference to a key the world does not have, or a scripted one
+    /// (<c>$CHARACTER.GetName$</c>), is left as written.
+    /// </summary>
+    public string Substitute(string text, int depth = 3)
+    {
+        if (depth == 0 || !text.Contains('$')) return text;
+        return Regex.Replace(text, @"\$([A-Za-z0-9_]+)\$", m =>
+            _loc.TryGetValue(m.Groups[1].Value, out var loc) ? Substitute(loc.File.Read(loc.Range), depth - 1) : m.Value);
+    }
     public void Revert()
     {
         foreach (var file in Files) file.Revert();
@@ -1050,6 +1241,9 @@ public sealed class LoadedWorld
     {
         var changes = ChangedFiles.Select(f => (File: f, Bytes: f.Bytes())).ToList();
         if (changes.Count == 0) return 0;
+        // The base game's edits go into a mod of their own, made by the first save.
+        if (Layers.HasGame && Layers.CopyInherited)
+            GameEditMod.EnsureMod(DirectoryPath, Path.GetFileName(DirectoryPath.TrimEnd(Path.DirectorySeparatorChar)));
         foreach (var file in Files)
         {
             if (file.IsNew)

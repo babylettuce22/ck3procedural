@@ -2839,14 +2839,23 @@ public sealed partial class MainForm : ChromeForm
         // The worlds in the mod folder first, as a list; a folder dialog only when there are none
         // there or the one wanted is kept somewhere else.
         string? path = null;
+        string? startDate = null;
+        bool baseGame = false;
         var worlds = WorldPickerDialog.Scan(Directory.Exists(_modRoot) ? _modRoot : null);
-        if (worlds.Count > 0)
+        // Shown even with no worlds listed: it is also where the base game is opened from.
         {
             using var picker = new WorldPickerDialog(worlds, _lastModDir);
             if (picker.ShowDialog(this) != DialogResult.OK) return;
             if (picker.Chosen == WorldPickerDialog.Choice.Update) { await UpdateOldWorldAsync(picker.Picked); return; }
             if (picker.Chosen == WorldPickerDialog.Choice.Open) path = picker.Picked;
+            if (picker.Chosen == WorldPickerDialog.Choice.BaseGame)
+            {
+                if (AskBaseGameTarget() is not { } target) return;
+                (path, startDate, baseGame) = (target.Dir, target.StartDate, true);
+            }
         }
+        // A mod of base-game edits made before opens over the game again.
+        if (path is not null && Core.GameEditMod.Owns(path)) baseGame = true;
         if (path is null)
         {
             using var dialog = new FolderBrowserDialog
@@ -2896,7 +2905,8 @@ public sealed partial class MainForm : ChromeForm
                 // generator writes from; an opened mod has no world of its own to have built it.
                 if (MapGen.VanillaVocabulary.Current is null && Core.GameLocator.IsGameDir(gameDir))
                     MapGen.VanillaVocabulary.Read(gameDir);
-                return new LoadedWorldView(Core.LoadedWorld.Open(path))
+                var opened = baseGame ? Core.LoadedWorld.OpenGame(gameDir, path, startDate) : Core.LoadedWorld.Open(path);
+                return new LoadedWorldView(opened)
                 {
                     GameDir = Core.GameLocator.IsGameDir(gameDir) ? gameDir : null,
                 };
@@ -2910,6 +2920,47 @@ public sealed partial class MainForm : ChromeForm
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally { UseWaitCursor = false; _busy = false; SetEnabled(true); }
+    }
+
+    /// <summary>
+    /// What "Base game…" asks before opening: the name of the new mod the edits will be saved
+    /// into (a folder in the launcher's mod folder, which must be new or empty) and which
+    /// bookmark's date to show the world at.
+    /// </summary>
+    private (string Dir, string? StartDate)? AskBaseGameTarget()
+    {
+        string gameDir = _options.GameDir;
+        if (!Core.GameLocator.IsGameDir(gameDir))
+        {
+            MessageBox.Show(this, "No CK3 game folder is set, so there is no base game to open.", "Base game", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return null;
+        }
+        // The game's bookmark dates, read straight from its bookmark files: opening the world to
+        // learn them would read everything twice.
+        var dates = Directory.EnumerateFiles(Path.Combine(gameDir, "common", "bookmarks", "bookmarks"), "*.txt")
+            .SelectMany(f => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(f), @"start_date\s*=\s*([0-9]+\.[0-9]+\.[0-9]+)").Select(m => m.Groups[1].Value))
+            .Distinct().OrderBy(d => Core.LoadedWorld.DateNumber(d)).Select(d => (d, d)).ToList();
+        string root = Directory.Exists(_modRoot) ? _modRoot : Core.GameLocator.FindModRoot();
+        while (true)
+        {
+            var answers = AskDialog.Ask(this, "Edit the base game",
+                "Nothing in the game folder changes. Each file you edit is copied into a new mod, which takes the game file's place when it is loaded in the launcher.",
+                "Open",
+                new AskField("New mod's name", "Base game edits"),
+                new AskField("Start date", dates.FirstOrDefault().Item1 ?? "", dates.Count > 0 ? dates : null, Optional: true));
+            if (answers is null) return null;
+            string name = answers[0].Trim();
+            string dir = Path.Combine(root, string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)));
+            try
+            {
+                Core.GameEditMod.CheckTarget(dir);
+                return (dir, answers[1].Length > 0 ? answers[1] : null);
+            }
+            catch (IOException refused)
+            {
+                MessageBox.Show(this, refused.Message, "Base game", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
     }
 
     private void OpenModFolder()

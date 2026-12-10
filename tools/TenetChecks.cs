@@ -193,7 +193,7 @@ internal static class TenetChecks
             Write("descriptor.mod", "name=\"Tenet fixture\"\n");
             Write("common/landed_titles/00_landed_titles.txt", "k_fixture = { }\n");
             PngWriter.WriteRgb8(Path.Combine(root, "map_data/provinces.png"), 1, 1, [0, 0, 0]);
-            var world = LoadedWorld.Open(root);
+            var world = LoadedWorld.Open(root, withGame: false);
             var field = world.Entries.Single(e => e.Kind == "Faith" && e.Key == "fixture")
                 .Fields.Single(f => f.Name == "tenets");
             Check(field.Read().Contains(bga[0]), "Editor reads intended DLC tenets from the main rite");
@@ -204,7 +204,7 @@ internal static class TenetChecks
             Check(field.Read().Contains(bga[0]) && world.Save() == 0, "Editor reset preserves original selection pairs");
             field.Write!(bga[1] + " tenet_adaptive tenet_ancestor_worship");
             world.Save();
-            var reopened = LoadedWorld.Open(root);
+            var reopened = LoadedWorld.Open(root, withGame: false);
             Check(reopened.Entries.Single(e => e.Kind == "Faith").Value("tenets").Contains(bga[1]),
                 "Edited DLC tenets survive save and reopen");
             Console.WriteLine("Tenet checks passed. Fixture: " + root);

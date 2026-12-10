@@ -62,6 +62,22 @@ public static class PreviewRenderer
         int Width, int Height, Func<int, int> IdAt, int BaronyCount, int LandCount,
         List<Title> Titles, Func<Title, bool>? IsWild)
     {
+        /// <summary>
+        /// The province kinds when ids are not in the generator's order (baronies, then impassable
+        /// land, then water): <see cref="Core.DefaultMap"/>'s water and impassable lists, as the
+        /// base game and hand-made maps number their provinces. Null keeps the id ranges.
+        /// </summary>
+        public Core.DefaultMap? Kinds { get; init; }
+
+        /// <summary><see cref="Land"/> for a province that may be a barony, else <c>Water</c> or <c>Impassable</c>.</summary>
+        public int Classify(int id)
+        {
+            if (id < 1) return Water;
+            if (Kinds is { } kinds)
+                return kinds.Water.Contains(id) ? Water : kinds.Impassable.Contains(id) || id > BaronyCount ? Impassable : Land;
+            return id <= BaronyCount ? Land : id > LandCount ? Water : Impassable;
+        }
+
         public static ProvinceRaster From(GenerationResult result, MapGen.WildernessMap? wilderness)
         {
             var map = result.Provinces;
@@ -199,7 +215,7 @@ public static class PreviewRenderer
         int At(int i)
         {
             int id = idAt(i);
-            return id >= 1 && id <= baronyCount ? titleIndexOf[id] : id > landCount || id < 1 ? Water : Impassable;
+            return raster.Classify(id) is var kind && kind == Land ? titleIndexOf[id] : kind;
         }
 
         bool Edge(int i, int titleIndex)
@@ -251,7 +267,7 @@ public static class PreviewRenderer
         });
     }
 
-    private const int NoCounty = -1, Impassable = -2, Water = -3;
+    private const int NoCounty = -1, Impassable = -2, Water = -3, Land = -4;
 
     private static Image RenderTitles(GenerationResult result, string targetTier)
         => RenderTitles(result.Provinces, result.ProvinceOrder, result.BaronyCount, result.LandCount, result.Titles, targetTier);
@@ -402,7 +418,7 @@ public static class PreviewRenderer
         int At(int i)
         {
             int id = idAt(i);
-            return id >= 1 && id <= baronyCount ? countyOf[id] : id > landCount || id < 1 ? Water : Impassable;
+            return raster.Classify(id) is var kind && kind == Land ? countyOf[id] : kind;
         }
 
         bool Edge(int i, int county)
@@ -459,7 +475,7 @@ public static class PreviewRenderer
         int At(int i)
         {
             int id = idAt(i);
-            return id >= 1 && id <= baronyCount ? (known[id] ? id : NoCounty) : id > landCount || id < 1 ? Water : Impassable;
+            return raster.Classify(id) is var kind && kind == Land ? (known[id] ? id : NoCounty) : kind;
         }
 
         bool Edge(int i, int here)
