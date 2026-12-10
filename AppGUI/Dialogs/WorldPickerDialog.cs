@@ -16,7 +16,7 @@ namespace Ck3MapGen.AppGUI;
 /// </summary>
 internal sealed class WorldPickerDialog : ChromeForm
 {
-    public enum Choice { None, Open, Update, Browse }
+    public enum Choice { None, Open, Update, Browse, BaseGame }
 
     /// <summary>One written world, as its record describes it.</summary>
     public sealed record World(string Dir, string Name, string Version, DateTime Written, int Edits);
@@ -48,6 +48,7 @@ internal sealed class WorldPickerDialog : ChromeForm
     private readonly Button _open = Theme.MakeButton("Open", 84, primary: true);
     private readonly Button _update = Theme.MakeButton("Update…", 84);
     private readonly Button _browse = Theme.MakeButton("Browse…", 84);
+    private readonly Button _baseGame = Theme.MakeButton("Base game…", 100);
     private readonly Button _cancel = Theme.MakeButton("Cancel", 76);
 
     /// <summary>What was asked for, and of which world (<see cref="Picked"/>; null for Browse).</summary>
@@ -68,6 +69,13 @@ internal sealed class WorldPickerDialog : ChromeForm
         {
             try
             {
+                // A mod of edits to the base game, made by "Base game…", reopens over the game.
+                if (GameEditMod.Owns(dir))
+                {
+                    string marker = Path.Combine(dir, GameEditMod.MarkerFile);
+                    worlds.Add(new World(dir, Path.GetFileName(dir) + "  (base game edits)", "base game", File.GetLastWriteTime(marker), 0));
+                    continue;
+                }
                 if (!RunLog.WroteFolder(dir)) continue;
                 string record = Path.Combine(dir, RunLog.FileName);
 
@@ -145,21 +153,23 @@ internal sealed class WorldPickerDialog : ChromeForm
         var buttons = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 5,
+            ColumnCount = 6,
             RowCount = 1,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Theme.Background,
         };
         buttons.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        buttons.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         buttons.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         buttons.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         buttons.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         buttons.Controls.Add(_browse, 0, 0);
-        buttons.Controls.Add(_update, 2, 0);
-        buttons.Controls.Add(_cancel, 3, 0);
-        buttons.Controls.Add(_open, 4, 0);
+        buttons.Controls.Add(_baseGame, 1, 0);
+        buttons.Controls.Add(_update, 3, 0);
+        buttons.Controls.Add(_cancel, 4, 0);
+        buttons.Controls.Add(_open, 5, 0);
 
         layout.Controls.Add(_list, 0, 0);
         layout.Controls.Add(_path, 0, 1);
@@ -170,6 +180,9 @@ internal sealed class WorldPickerDialog : ChromeForm
         Controls.Add(new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Theme.Border });
         Controls.Add(CaptionBar = new TitleBar(this));
 
+        new WrappingToolTip { InitialDelay = 400 }.SetToolTip(_baseGame,
+            "Open the base game's own world to edit. Nothing in the game folder changes: the files you edit are\n"
+            + "copied into a new mod of your naming, which takes their place when it is loaded.");
         new WrappingToolTip { InitialDelay = 400 }.SetToolTip(_update,
             "Bring this world up to date with this version: either its hand-written files only, or the whole world\n"
             + "generated again from its own record with your edits carried across.");
@@ -185,6 +198,7 @@ internal sealed class WorldPickerDialog : ChromeForm
         _open.Click += (_, _) => Finish(Choice.Open);
         _update.Click += (_, _) => Finish(Choice.Update);
         _browse.Click += (_, _) => { Chosen = Choice.Browse; DialogResult = DialogResult.OK; Close(); };
+        _baseGame.Click += (_, _) => { Chosen = Choice.BaseGame; DialogResult = DialogResult.OK; Close(); };
         _cancel.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
 
         Describe();
@@ -195,7 +209,9 @@ internal sealed class WorldPickerDialog : ChromeForm
     private void Describe()
     {
         _path.Text = Selected?.Dir ?? "";
-        _open.Enabled = _update.Enabled = Selected is not null;
+        _open.Enabled = Selected is not null;
+        // A mod of base-game edits was never generated: there is nothing to update it from.
+        _update.Enabled = Selected is not null && !GameEditMod.Owns(Selected.Dir);
     }
 
     private void Finish(Choice choice)

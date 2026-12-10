@@ -90,7 +90,26 @@ public sealed class LoadedWorldView
 
         int baronyCount = world.Baronies.Keys.DefaultIfEmpty(0).Max();
         int landCount = Math.Max(baronyCount, ImpassableMax(world));
-        _provinces = new(Raster.Width, Raster.Height, i => Raster.Ids[i], baronyCount, landCount, Roots, IsWild);
+        // Water and impassable land as default.map declares them: the base game interleaves its
+        // ids, so the generator's id ranges would paint its seas as unknown land.
+        _provinces = new(Raster.Width, Raster.Height, i => Raster.Ids[i], baronyCount, landCount, Roots, IsWild)
+        {
+            Kinds = earlier?._provinces.Kinds ?? Kinds(world),
+        };
+    }
+
+    /// <summary>
+    /// default.map's water and impassable lists, with every other province that is no barony
+    /// counted impassable too: the base game has land with no barony (New Guinea) that its
+    /// default.map does not list, which would otherwise draw as a barony missing its county.
+    /// </summary>
+    private static Core.DefaultMap? Kinds(LoadedWorld world)
+    {
+        var kinds = Core.DefaultMap.Read(world.Layers.File("map_data/default.map")?.Path);
+        if (kinds is null) return null;
+        foreach (int id in world.ProvinceByRgb.Values)
+            if (!world.Baronies.ContainsKey(id) && !kinds.Water.Contains(id)) kinds.Impassable.Add(id);
+        return kinds;
     }
 
     /// <summary>
@@ -112,7 +131,8 @@ public sealed class LoadedWorldView
         foreach (var (character, titles) in held)
         {
             var primary = titles.OrderByDescending(Emit.HistoryWriter.Rank).First();
-            var seat = titles.FirstOrDefault(t => t.Tier == "c");
+            // Noble-family and merchant "counties" (landless, outside the de jure tree) are no seat.
+            var seat = titles.FirstOrDefault(t => t.Tier == "c" && !World.IsLandless(t.Key));
             for (var capital = primary; capital is not null && capital.Tier != "c";)
             {
                 string key = World.Titles[capital.Key].Value("capital");
@@ -129,13 +149,13 @@ public sealed class LoadedWorldView
         return RealmGraph.From(new RealmMap { HolderCounty = holderCounty, Liege = liege }, Counties, _recoloured);
     }
 
-    private IEnumerable<Title> Counties => MapGen.Titles.Flatten(Roots).Where(t => t.Tier == "c");
+    private IEnumerable<Title> Counties => MapGen.Titles.Flatten(Roots).Where(t => t.Tier == "c" && !World.IsLandless(t.Key));
 
     /// <summary>The highest impassable province id, from default.map, so the renderer greys it rather than drowning it.</summary>
     private static int ImpassableMax(LoadedWorld world)
     {
-        string path = Path.Combine(world.DirectoryPath, "map_data", "default.map");
-        if (!File.Exists(path)) return 0;
+        string? path = world.Layers.File("map_data/default.map")?.Path;
+        if (path is null) return 0;
         int max = 0;
         foreach (Match m in Regex.Matches(File.ReadAllText(path), @"impassable_(?:mountains|seas)\s*=\s*(?:RANGE|LIST)\s*\{([^}]*)\}"))
             foreach (string token in m.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
@@ -424,7 +444,7 @@ public sealed class LoadedWorldView
     /// </summary>
     public (Heightfield Source, Heightfield Packed) ReadHeightfields()
     {
-        string path = Path.Combine(World.DirectoryPath, "map_data", "heightmap.png");
+        string path = World.Layers.File("map_data/heightmap.png")?.Path ?? Path.Combine(World.DirectoryPath, "map_data", "heightmap.png");
         if (!File.Exists(path)) throw new FileNotFoundException("the mod has no map_data/heightmap.png", path);
 
         // L16 either way: an 8-bit heightmap widens by 257, which is the writer's own Step255.

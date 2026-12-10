@@ -2839,14 +2839,23 @@ public sealed partial class MainForm : ChromeForm
         // The worlds in the mod folder first, as a list; a folder dialog only when there are none
         // there or the one wanted is kept somewhere else.
         string? path = null;
+        string? startDate = null;
+        bool baseGame = false;
         var worlds = WorldPickerDialog.Scan(Directory.Exists(_modRoot) ? _modRoot : null);
-        if (worlds.Count > 0)
+        // Shown even with no worlds listed: it is also where the base game is opened from.
         {
             using var picker = new WorldPickerDialog(worlds, _lastModDir);
             if (picker.ShowDialog(this) != DialogResult.OK) return;
             if (picker.Chosen == WorldPickerDialog.Choice.Update) { await UpdateOldWorldAsync(picker.Picked); return; }
             if (picker.Chosen == WorldPickerDialog.Choice.Open) path = picker.Picked;
+            if (picker.Chosen == WorldPickerDialog.Choice.BaseGame)
+            {
+                if (AskBaseGameTarget() is not { } target) return;
+                (path, startDate, baseGame) = (target.Dir, target.StartDate, true);
+            }
         }
+        // A mod of base-game edits made before opens over the game again.
+        if (path is not null && Core.GameEditMod.Owns(path)) baseGame = true;
         if (path is null)
         {
             using var dialog = new FolderBrowserDialog
@@ -2896,7 +2905,8 @@ public sealed partial class MainForm : ChromeForm
                 // generator writes from; an opened mod has no world of its own to have built it.
                 if (MapGen.VanillaVocabulary.Current is null && Core.GameLocator.IsGameDir(gameDir))
                     MapGen.VanillaVocabulary.Read(gameDir);
-                return new LoadedWorldView(Core.LoadedWorld.Open(path))
+                var opened = baseGame ? Core.LoadedWorld.OpenGame(gameDir, path, startDate) : Core.LoadedWorld.Open(path);
+                return new LoadedWorldView(opened)
                 {
                     GameDir = Core.GameLocator.IsGameDir(gameDir) ? gameDir : null,
                 };
@@ -2910,6 +2920,47 @@ public sealed partial class MainForm : ChromeForm
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally { UseWaitCursor = false; _busy = false; SetEnabled(true); }
+    }
+
+    /// <summary>
+    /// What "Base game…" asks before opening: the name of the new mod the edits will be saved
+    /// into (a folder in the launcher's mod folder, which must be new or empty) and which
+    /// bookmark's date to show the world at.
+    /// </summary>
+    private (string Dir, string? StartDate)? AskBaseGameTarget()
+    {
+        string gameDir = _options.GameDir;
+        if (!Core.GameLocator.IsGameDir(gameDir))
+        {
+            MessageBox.Show(this, "No CK3 game folder is set, so there is no base game to open.", "Base game", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return null;
+        }
+        // The game's bookmark dates, read straight from its bookmark files: opening the world to
+        // learn them would read everything twice.
+        var dates = Directory.EnumerateFiles(Path.Combine(gameDir, "common", "bookmarks", "bookmarks"), "*.txt")
+            .SelectMany(f => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(f), @"start_date\s*=\s*([0-9]+\.[0-9]+\.[0-9]+)").Select(m => m.Groups[1].Value))
+            .Distinct().OrderBy(d => Core.LoadedWorld.DateNumber(d)).Select(d => (d, d)).ToList();
+        string root = Directory.Exists(_modRoot) ? _modRoot : Core.GameLocator.FindModRoot();
+        while (true)
+        {
+            var answers = AskDialog.Ask(this, "Edit the base game",
+                "Nothing in the game folder changes. Each file you edit is copied into a new mod, which takes the game file's place when it is loaded in the launcher.",
+                "Open",
+                new AskField("New mod's name", "Base game edits"),
+                new AskField("Start date", dates.FirstOrDefault().Item1 ?? "", dates.Count > 0 ? dates : null, Optional: true));
+            if (answers is null) return null;
+            string name = answers[0].Trim();
+            string dir = Path.Combine(root, string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)));
+            try
+            {
+                Core.GameEditMod.CheckTarget(dir);
+                return (dir, answers[1].Length > 0 ? answers[1] : null);
+            }
+            catch (IOException refused)
+            {
+                MessageBox.Show(this, refused.Message, "Base game", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
     }
 
     private void OpenModFolder()
@@ -4720,26 +4771,59 @@ public sealed partial class MainForm : ChromeForm
 
     private static Bitmap ToBitmap(PreviewRenderer.Image image) => PreviewRenderer.ToBitmap(image);
 
-    private sealed class TextBoxWriter(TextBox target) : TextWriter
+    /// <summary>
+    /// The console, into the log box. Text written from another thread before the box has a
+    /// window is held, not appended: InvokeRequired is false for a control with no window, so
+    /// appending then created the box's window on the worker thread, and showing the form later
+    /// failed with "Failed to set Win32 parent window" after a 20-second wait (seen opening the
+    /// base game, which logs from a worker while it loads).
+    /// </summary>
+    private sealed class TextBoxWriter : TextWriter
     {
+        private readonly TextBox _target;
+        private readonly int _uiThread = Environment.CurrentManagedThreadId;
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _held = new();
+
+        public TextBoxWriter(TextBox target)
+        {
+            _target = target;
+            _target.HandleCreated += (_, _) => Flush();
+        }
+
         public override System.Text.Encoding Encoding => System.Text.Encoding.UTF8;
 
         public override void Write(char value) => Write(value.ToString());
 
         public override void Write(string? value)
         {
-            if (string.IsNullOrEmpty(value) || target.IsDisposed) return;
+            if (string.IsNullOrEmpty(value) || _target.IsDisposed) return;
 
-            if (target.InvokeRequired) target.BeginInvoke(() => Append(value));
-            else Append(value);
+            if (_target.IsHandleCreated)
+            {
+                if (_target.InvokeRequired) _target.BeginInvoke(() => Append(value));
+                else Append(value);
+            }
+            else if (Environment.CurrentManagedThreadId == _uiThread) Append(value);
+            else _held.Enqueue(value);
         }
 
         public override void WriteLine(string? value) => Write((value ?? string.Empty) + "\r\n");
 
-        private void Append(string value)
+        /// <summary>Appends what was held while the box had no window, on the box's own thread.</summary>
+        public override void Flush()
         {
-            if (target.IsDisposed) return;
-            target.AppendText(value.Replace("\r\n", "\n").Replace("\n", "\r\n"));
+            if (_target.IsDisposed || _held.IsEmpty) return;
+            // No window yet: HandleCreated flushes. Touching the box here could be from a worker.
+            if (!_target.IsHandleCreated) return;
+            if (_target.InvokeRequired) { _target.BeginInvoke(Flush); return; }
+            while (_held.TryDequeue(out string? text)) Append(text, flush: false);
+        }
+
+        private void Append(string value, bool flush = true)
+        {
+            if (_target.IsDisposed) return;
+            if (flush) Flush();
+            _target.AppendText(value.Replace("\r\n", "\n").Replace("\n", "\r\n"));
         }
     }
 }

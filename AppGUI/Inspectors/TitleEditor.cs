@@ -189,9 +189,21 @@ public sealed class TitleEditor : UserControl
         _anchor = null;
         _flat = [.. Titles.Flatten(roots)];
 
+        // Titles with no land under them (noble families, merchants, holy orders, adventurers,
+        // a head of faith's seat) sit at the top of landed_titles: the base game has some 3,000,
+        // a generated world a few hundred. They go in one group, built when it is opened — a
+        // TreeView given thousands of top-level nodes failed to create its window.
+        var landless = roots.Where(r => !Titles.Flatten([r]).Any(t => t.Tier == "b")).ToList();
         _tree.BeginUpdate();
         _tree.Nodes.Clear();
-        foreach (var empire in roots) _tree.Nodes.Add(MakeNode(empire));
+        foreach (var empire in roots.Except(landless)) _tree.Nodes.Add(MakeNode(empire));
+        if (landless.Count > 0)
+        {
+            _landlessGroup = new TreeNode($"Titles without land ({landless.Count:N0})") { Tag = landless, ForeColor = Theme.TextDim };
+            _landlessGroup.Nodes.Add(new TreeNode("…"));
+            _tree.Nodes.Add(_landlessGroup);
+        }
+        else _landlessGroup = null;
         _tree.EndUpdate();
 
         _empty.Visible = false;
@@ -229,8 +241,19 @@ public sealed class TitleEditor : UserControl
         return node;
     }
 
+    /// <summary>The group the titles without land are kept in, its Tag their list; null when there are none.</summary>
+    private TreeNode? _landlessGroup;
+
     private void Populate(TreeNode? node)
     {
+        if (node?.Tag is List<Title> group && node.Nodes.Count == 1 && node.Nodes[0].Tag is null)
+        {
+            _tree.BeginUpdate();
+            node.Nodes.Clear();
+            foreach (var member in group) node.Nodes.Add(MakeNode(member));
+            _tree.EndUpdate();
+            return;
+        }
         if (node?.Tag is not Title title) return;
 
         // Real children rather than the placeholder: nothing to do.
@@ -264,6 +287,13 @@ public sealed class TitleEditor : UserControl
         var chain = new List<Title>();
         for (var t = title; t is not null; t = t.Parent) chain.Add(t);
         chain.Reverse();
+
+        // A title without land is under the group node, which has to be opened first.
+        if (_landlessGroup?.Tag is List<Title> group && group.Contains(chain[0]))
+        {
+            Populate(_landlessGroup);
+            _landlessGroup.Expand();
+        }
 
         foreach (var step in chain)
         {

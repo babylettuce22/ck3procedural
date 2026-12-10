@@ -23,6 +23,12 @@ public static class CrashLog
     private const int TailLines = 300;
     private const int KeepReports = 20;
 
+    /// <summary>
+    /// Reports are written but no dialog is shown: set by the verification harnesses, which draw
+    /// windows offscreen and must never leave a message box on the user's desktop.
+    /// </summary>
+    public static bool Silent { get; set; }
+
     public static string Folder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ck3MapGen");
 
@@ -85,7 +91,7 @@ public static class CrashLog
             path = null;
         }
 
-        if (showDialog && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+        if (showDialog && !Silent && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
         {
             try
             {

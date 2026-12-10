@@ -35,8 +35,11 @@ internal static class WorldSurgeryChecks
             int Serious(LoadedWorld w) => WorldChecks.New(problemsAtOpen, WorldChecks.Run(w)).Count(p => p.Serious);
             string Problems(LoadedWorld w) => string.Concat(WorldChecks.New(problemsAtOpen, WorldChecks.Run(w)).Where(p => p.Serious).Take(5).Select(p => "\n    " + p));
 
-            string culture = opened.Entries.First(e => e.Kind == "Culture").Key;
-            string faith = opened.Entries.First(e => e.Kind == "Faith").Key;
+            // One of the world's own cultures; vanilla's, read under the mod, are not the subject here.
+            string culture = opened.Entries.First(e => e.Kind == "Culture"
+                && e.File.Replace('\\', '/').EndsWith(WorldSurgery.CulturesFile, StringComparison.OrdinalIgnoreCase)).Key;
+            string faith = opened.Entries.First(e => e.Kind == "Faith"
+                && e.File.Replace('\\', '/').EndsWith(WorldSurgery.FaithsFile, StringComparison.OrdinalIgnoreCase)).Key;
             string duchy = opened.Titles.Keys.First(k => k[0] == 'd' && opened.Holders.ContainsKey(k));
             string wasHolder = opened.Holders[duchy];
             string county = opened.Titles.Keys.First(k => k[0] == 'c');
@@ -141,7 +144,9 @@ internal static class WorldSurgeryChecks
             string newCulture = s.DuplicateCulture(culture, "Testish");
             string newFaith = s.DuplicateFaith(faith, "Testism");
             world = s.Apply("Copy a culture and a faith");
-            var cultures = world.Entries.Where(e => e.Kind == "Culture").ToList();
+            // The world's own culture file: vanilla's culture files, read under the mod, load after it.
+            var cultures = world.Entries.Where(e => e.Kind == "Culture"
+                && e.File.Replace('\\', '/').EndsWith(WorldSurgery.CulturesFile, StringComparison.OrdinalIgnoreCase)).ToList();
             Check(cultures[^1].Key == newCulture && cultures[^1].Name == "Testish" && cultures[^1].Value("ethos") == cultures.First(c => c.Key == culture).Value("ethos"),
                 "A copied culture is last in the file, with its own name");
             Check(world.Entries.Any(e => e.Kind == "Faith" && e.Key == newFaith && e.Name == "Testism"), "A copied faith has its own name");
@@ -167,7 +172,13 @@ internal static class WorldSurgeryChecks
             Check(s.Notes.Any(n => n.Contains("still named")), "Files the editor does not rewrite are listed: " + s.Notes.Last()[..Math.Min(140, s.Notes.Last().Length)]);
             Reject(() => new WorldSurgery(world).DeleteCulture(middle, middle), "A culture cannot replace itself");
 
-            string otherFaith = world.Entries.First(e => e.Kind == "Faith" && e.Key != faith && e.Key != newFaith).Key;
+            string otherFaith = world.Entries.First(e => e.Kind == "Faith" && e.Key != faith && e.Key != newFaith
+                && e.File.Replace('\\', '/').EndsWith(WorldSurgery.FaithsFile, StringComparison.OrdinalIgnoreCase)).Key;
+            // A faith the world inherits from the game is shown, not removed.
+            string vanillaFaith = world.Entries.First(e => e.Kind == "Faith"
+                && !e.File.Replace('\\', '/').EndsWith(WorldSurgery.FaithsFile, StringComparison.OrdinalIgnoreCase)
+                && !e.File.Replace('\\', '/').Contains("/religion_types/00_generated", StringComparison.OrdinalIgnoreCase)).Key;
+            Reject(() => new WorldSurgery(world).DeleteFaith(vanillaFaith, newFaith), "A faith inherited from the game cannot be removed");
             s = new WorldSurgery(world);
             s.DeleteFaith(otherFaith, newFaith);
             var fewerFaiths = s.Apply("Remove a faith");

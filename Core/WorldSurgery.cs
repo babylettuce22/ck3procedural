@@ -84,12 +84,38 @@ public sealed class WorldSurgery(LoadedWorld world)
 
     private bool Has(string relative) => _texts.ContainsKey(relative) || world.Text(relative) is not null;
 
+    /// <summary>
+    /// A file to splice, as the game loads it. One the world does not have yet starts empty: the
+    /// base game has no 00_generated_characters.txt, so the first person added to it creates the
+    /// file in the mod being saved into. One inherited from a lower layer is copied there whole.
+    /// </summary>
     private Doc Open(string relative)
     {
         if (!_docs.TryGetValue(relative, out var doc))
-            _docs[relative] = doc = new Doc(relative, Read(relative), Path.Combine(world.DirectoryPath, relative));
+        {
+            if (world.Layers.File(relative) is { } source && !ReferenceEquals(source.Layer, world.Layers.Target) && !world.Layers.CopyInherited)
+                throw new ArgumentException($"{relative} comes from {source.Layer} and this world is not opened to copy it into the mod.");
+            _docs[relative] = doc = new Doc(relative, _texts.GetValueOrDefault(relative) ?? world.Text(relative) ?? "", world.Layers.TargetPath(relative));
+        }
         return doc;
     }
+
+    /// <summary>
+    /// A file to read from, never to splice: one inherited from a lower layer is fine here even
+    /// when the world may not change it.
+    /// </summary>
+    private Doc Peek(string relative)
+        => _docs.TryGetValue(relative, out var doc) ? doc
+            : new Doc(relative, Read(relative), world.Layers.TargetPath(relative));
+
+    /// <summary>
+    /// The file an existing entry is written in, relative to its layer, or <paramref name="fallback"/>
+    /// when there is no such entry. A generated world keeps people and titles in several files
+    /// (the sees, the heads of faith, the wilderness); vanilla in hundreds.
+    /// </summary>
+    private string FileOf(string kind, string key, string fallback)
+        => world.Entries.FirstOrDefault(e => e.Kind == kind && e.Key == key) is { } entry
+           && world.Layers.RelativeOf(entry.File) is { } relative ? relative : fallback;
 
     /// <summary>Renders the open documents into the text table, so a later operation reads what an earlier one did.</summary>
     private void Flush()
@@ -183,10 +209,11 @@ public sealed class WorldSurgery(LoadedWorld world)
     {
         var entry = world.Houses.GetValueOrDefault(house) ?? throw new ArgumentException($"There is no house {house} in this world.");
         string dynasty = entry.Value("dynasty");
-        var houses = Open(HousesFile);
+        var houses = Open(FileOf("House", house, HousesFile));
         houses.Remove(houses.Root(house)!);
         bool last = !world.Houses.Values.Any(h => h.Key != house && h.Value("dynasty") == dynasty);
-        if (last && Open(DynastiesFile).Root(dynasty) is { } node) Open(DynastiesFile).Remove(node);
+        string dynastiesFile = FileOf("Dynasty", dynasty, DynastiesFile);
+        if (last && Open(dynastiesFile).Root(dynasty) is { } node) Open(dynastiesFile).Remove(node);
 
         var characters = Open(CharactersFile);
         int members = 0;
@@ -202,7 +229,7 @@ public sealed class WorldSurgery(LoadedWorld world)
         // A dynasty and its founding house share one name line; it goes only with the last of them.
         string name = GuiNode.Unquote(houses.Root(house)!.Field("name") ?? "");
         bool shared = houses.Roots.Any(n => n.IsBlock && n.Key != house && GuiNode.Unquote(n.Field("name") ?? "") == name)
-                      || Open(DynastiesFile).Roots.Any(n => n.IsBlock && !(last && n.Key == dynasty) && GuiNode.Unquote(n.Field("name") ?? "") == name);
+                      || Open(dynastiesFile).Roots.Any(n => n.IsBlock && !(last && n.Key == dynasty) && GuiNode.Unquote(n.Field("name") ?? "") == name);
         if (name.Length > 0 && !shared) RemoveLoc(k => k == name);
         Mentions(house);
         if (last) Mentions(dynasty);
@@ -285,8 +312,9 @@ public sealed class WorldSurgery(LoadedWorld world)
         if (world.IsBookmarked(id))
             throw new ArgumentException($"{world.Characters[id].Name} is one of the start screen's featured characters.");
 
-        var characters = Open(CharactersFile);
-        characters.Remove(characters.Root(id) ?? throw new ArgumentException($"{id} is not in {CharactersFile}."));
+        string file = FileOf("Character", id, CharactersFile);
+        var characters = Open(file);
+        characters.Remove(characters.Root(id) ?? throw new ArgumentException($"{id} is not in {file}."));
         int links = 0;
         foreach (var other in characters.Roots.Where(n => n.IsBlock && n.Key != id))
         {
@@ -328,7 +356,7 @@ public sealed class WorldSurgery(LoadedWorld world)
         if (key == "dynasty_house" && value is not null && !world.Houses.ContainsKey(value) && !_made.Contains(value))
             throw new ArgumentException($"There is no house {value} in this world.");
 
-        var characters = Open(CharactersFile);
+        var characters = Open(FileOf("Character", id, CharactersFile));
         var node = characters.Root(id) ?? throw new ArgumentException($"There is no character {id} in this world.");
         var lines = node.Children.Where(n => !n.IsBlock && n.Key == key).ToList();
         if (value is null) { foreach (var line in lines) characters.Remove(line); return; }
@@ -359,7 +387,7 @@ public sealed class WorldSurgery(LoadedWorld world)
     public void SetTrait(string id, string trait, bool has)
     {
         if (!Regex.IsMatch(trait, "^[A-Za-z0-9_]+$")) throw new ArgumentException("A trait is one CK3 key.");
-        var characters = Open(CharactersFile);
+        var characters = Open(FileOf("Character", id, CharactersFile));
         var node = characters.Root(id) ?? throw new ArgumentException($"There is no character {id} in this world.");
         var lines = node.Children.Where(n => !n.IsBlock && n.Key == "trait" && n.Value == trait).ToList();
         if (has && lines.Count == 0)
@@ -375,7 +403,7 @@ public sealed class WorldSurgery(LoadedWorld world)
     /// <summary>Moves a character's birth or death, adds a death, or (null) takes the death away.</summary>
     public void SetLifeDate(string id, bool death, string? date)
     {
-        var characters = Open(CharactersFile);
+        var characters = Open(FileOf("Character", id, CharactersFile));
         var node = characters.Root(id) ?? throw new ArgumentException($"There is no character {id} in this world.");
         string mark = death ? "death" : "birth";
         var block = node.Children.FirstOrDefault(n => n.IsBlock && IsDate(n.Key) && n.Children.Any(c => c.Key == mark));
@@ -397,7 +425,7 @@ public sealed class WorldSurgery(LoadedWorld world)
         if (id == spouse) throw new ArgumentException("Nobody marries themselves.");
         if (!world.Characters.ContainsKey(spouse)) throw new ArgumentException($"There is no character {spouse} in this world.");
         if (Spouses(world, id).Contains(spouse)) throw new ArgumentException("They are already married.");
-        var characters = Open(CharactersFile);
+        var characters = Open(FileOf("Character", id, CharactersFile));
         var node = characters.Root(id) ?? throw new ArgumentException($"There is no character {id} in this world.");
         date = Date(date);
         string block = $"\n\t{date} = {{\n\t\tadd_spouse = {spouse}\n\t}}";
@@ -410,10 +438,10 @@ public sealed class WorldSurgery(LoadedWorld world)
     /// <summary>Removes the marriage between two characters, whichever of them it is written on.</summary>
     public void Unmarry(string id, string spouse)
     {
-        var characters = Open(CharactersFile);
         int removed = 0;
         foreach (var (a, b) in new[] { (id, spouse), (spouse, id) })
         {
+            var characters = Open(FileOf("Character", a, CharactersFile));
             if (characters.Root(a) is not { } node) continue;
             foreach (var date in node.Children.Where(n => n.IsBlock && IsDate(n.Key)))
             {
@@ -450,14 +478,16 @@ public sealed class WorldSurgery(LoadedWorld world)
         string stem = $"{tier}_{Made}_{slug}";
         string key = world.Titles.ContainsKey(stem) ? Fresh(stem + "_", world.Titles.ContainsKey) : stem;
 
-        var titles = Open(TitlesFile);
+        // A new title goes in the file its de jure liege is in, or the main titles file.
+        string titlesFile = parent is null ? TitlesFile : FileOf("Title", parent, TitlesFile);
+        var titles = Open(titlesFile);
         GuiNode? under = null;
         if (parent is not null)
         {
             if (!world.Titles.ContainsKey(parent)) throw new ArgumentException($"There is no title {parent} in this world.");
             if ("bcdkeh".IndexOf(parent[0]) <= "bcdkeh".IndexOf(tier)) throw new ArgumentException("Its de jure liege has to be of a higher tier.");
             under = titles.Roots.SelectMany(r => r.Descendants().Prepend(r)).FirstOrDefault(n => n.IsBlock && n.Key == parent)
-                    ?? throw new ArgumentException($"{parent} is not in {TitlesFile}.");
+                    ?? throw new ArgumentException($"{parent} is not in {titlesFile}.");
         }
         int depth = 0;
         for (var n = under; n is not null; n = n.Parent) depth++;
@@ -483,11 +513,14 @@ public sealed class WorldSurgery(LoadedWorld world)
         if (children.Count > 0)
             throw new ArgumentException($"{title.Name} still has {children.Count} title(s) under it de jure ({string.Join(", ", children.Take(3).Select(c => c.Name))}{(children.Count > 3 ? "…" : "")}). Move them to another liege first.");
 
-        var titles = Open(TitlesFile);
+        var titles = Open(FileOf("Title", key, TitlesFile));
         titles.Remove(titles.Roots.SelectMany(r => r.Descendants().Prepend(r)).First(n => n.IsBlock && n.Key == key));
-        if (Has(TitleHistoryFile))
+        // Vassals' liege lines are retargeted in the file that holds this title's history; a
+        // vassal whose history is in another file is named by Mentions below.
+        string historyFile = HistoryFileOf(key);
+        if (Has(historyFile))
         {
-            var history = Open(TitleHistoryFile);
+            var history = Open(historyFile);
             if (history.Root(key) is { } own) history.Remove(own);
             string above = world.Lieges.GetValueOrDefault(key) ?? "0";
             int vassals = 0;
@@ -501,6 +534,19 @@ public sealed class WorldSurgery(LoadedWorld world)
         }
         RemoveLoc(k => k == key || k == key + "_adj" || k.StartsWith($"gen_flav_{key}_", StringComparison.Ordinal));
         Mentions(key);
+    }
+
+    /// <summary>
+    /// The title-history file that has the last block for <paramref name="title"/> (vanilla has one
+    /// per kingdom, a generated world a separate one for its sees), or the generated file when none does.
+    /// </summary>
+    private string HistoryFileOf(string title)
+    {
+        var head = new Regex($@"(?m)^{Regex.Escape(title)}[ \t]*=[ \t]*\{{");
+        foreach (var file in world.Layers.Folder("history/titles").Reverse())
+            if ((_texts.GetValueOrDefault(file.Relative) ?? world.Text(file.Relative)) is { } text && head.IsMatch(text))
+                return file.Relative;
+        return TitleHistoryFile;
     }
 
     /// <summary>Who holds a title at the start date; null leaves it with no holder.</summary>
@@ -540,7 +586,7 @@ public sealed class WorldSurgery(LoadedWorld world)
     /// <summary>Sets one line of a title's history as it stands at the start date, adding the block or the date when there is none.</summary>
     private void SetHistory(string title, string key, string value)
     {
-        var history = Open(TitleHistoryFile);
+        var history = Open(HistoryFileOf(title));
         if (history.Root(title) is not { } node)
         {
             history.AppendRoot($"{title} = {{\n\t{StartDate} = {{\n\t\t{key} = {value}\n\t}}\n}}");
@@ -573,11 +619,15 @@ public sealed class WorldSurgery(LoadedWorld world)
     {
         name = Clean(name);
         Entry("Culture", source);
-        var cultures = Open(CulturesFile);
-        var node = cultures.Root(source) ?? throw new ArgumentException($"{source} is not in {CulturesFile}.");
+        // The original may be in any culture file, the game's included (a vanilla culture a
+        // generated world inherits); the copy always goes into the world's own culture file.
+        var from = Peek(FileOf("Culture", source, CulturesFile));
+        var node = from.Root(source) ?? throw new ArgumentException($"{source} is not in {from.Relative}.");
         string key = Fresh($"gen_culture_{Made}_", k => world.Entries.Any(e => e.Kind == "Culture" && e.Key == k));
-        var range = cultures.File.NodeRange(node);
-        cultures.AppendRoot(key + cultures.Text.Substring(range.Start + source.Length, range.Length - source.Length));
+        var range = from.File.NodeRange(node);
+        string body = from.Text.Substring(range.Start + source.Length, range.Length - source.Length);
+        var cultures = Open(CulturesFile);
+        cultures.AppendRoot(key + body);
 
         string history = $"history/cultures/{source}.txt";
         if (world.Text(history) is { } innovations)
@@ -593,10 +643,11 @@ public sealed class WorldSurgery(LoadedWorld world)
         Entry("Culture", key);
         if (replacement == key) throw new ArgumentException("Choose another culture to take its place.");
         Entry("Culture", replacement, world.InheritedCultures);
-        var cultures = Open(CulturesFile);
-        cultures.Remove(cultures.Root(key) ?? throw new ArgumentException($"{key} is not in {CulturesFile}."));
-        int moved = Retarget(ProvincesFile, "culture", key, replacement) + Retarget(CharactersFile, "culture", key, replacement)
-                    + Retarget(DynastiesFile, "culture", key, replacement);
+        string culturesFile = FileOf("Culture", key, CulturesFile);
+        var cultures = Open(culturesFile);
+        cultures.Remove(cultures.Root(key) ?? throw new ArgumentException($"{key} is not in {culturesFile}."));
+        int moved = RetargetAll("history/provinces", "culture", key, replacement) + RetargetAll("history/characters", "culture", key, replacement)
+                    + RetargetAll("common/dynasties", "culture", key, replacement);
         if (moved > 0) Notes.Add($"{moved} counties, people and dynasties are now {world.Localized(replacement)}.");
         if (world.Text($"history/cultures/{key}.txt") is not null) _texts[$"history/cultures/{key}.txt"] = "";
         RemoveLoc(k => k == key || k.StartsWith(key + "_", StringComparison.Ordinal));
@@ -609,8 +660,9 @@ public sealed class WorldSurgery(LoadedWorld world)
     {
         name = Clean(name);
         Entry("Faith", source);
+        var from = Peek(FileOf("Faith", source, FaithsFile));
+        var node = from.Root(source) ?? throw new ArgumentException($"{source} is not in {from.Relative}: it is written the way CK3 had faiths before 1.20 (inside its religion), which this cannot copy.");
         var faiths = Open(FaithsFile);
-        var node = faiths.Root(source) ?? throw new ArgumentException($"{source} is not in {FaithsFile}: it is written the way CK3 had faiths before 1.20, which this cannot copy.");
         string key = Fresh($"gen_faith_{Made}_", k => world.Entries.Any(e => e.Kind == "Faith" && e.Key == k));
         string Copy(Doc doc, GuiNode from)
         {
@@ -619,7 +671,7 @@ public sealed class WorldSurgery(LoadedWorld world)
             // The faith's own key inside its block (main_rite, the rite's faith line); its icon stays the original's art.
             return key + Regex.Replace(body, $@"\b(main_rite|faith)(\s*=\s*){Regex.Escape(source)}\b", $"$1$2{key}");
         }
-        faiths.AppendRoot(Copy(faiths, node));
+        faiths.AppendRoot(Copy(from, node));
         if (Has(RitesFile) && Open(RitesFile) is { } rites && rites.Root(source) is { } rite) rites.AppendRoot(Copy(rites, rite));
         CloneLoc(source, key, name);
         Notes.Add("The new faith shares the original's holy sites, icon, tenets and doctrines until you change them.");
@@ -632,15 +684,34 @@ public sealed class WorldSurgery(LoadedWorld world)
         Entry("Faith", key);
         if (replacement == key) throw new ArgumentException("Choose another faith to take its place.");
         Entry("Faith", replacement, world.InheritedFaiths);
-        var faiths = Open(FaithsFile);
-        faiths.Remove(faiths.Root(key) ?? throw new ArgumentException($"{key} is not in {FaithsFile}: it is written the way CK3 had faiths before 1.20, which this cannot remove."));
+        string faithsFile = FileOf("Faith", key, FaithsFile);
+        var faiths = Open(faithsFile);
+        faiths.Remove(faiths.Root(key) ?? throw new ArgumentException($"{key} is not in {faithsFile}: it is written the way CK3 had faiths before 1.20, which this cannot remove."));
         if (Has(RitesFile) && Open(RitesFile) is { } rites && rites.Root(key) is { } rite) rites.Remove(rite);
-        int moved = Retarget(ProvincesFile, "faith", key, replacement) + Retarget(ProvincesFile, "religion", key, replacement)
-                    + Retarget(CharactersFile, "religion", key, replacement) + Retarget(CharactersFile, "faith", key, replacement);
-        Retarget(ProvincesFile, "rite", key, replacement);
+        int moved = RetargetAll("history/provinces", "faith", key, replacement) + RetargetAll("history/provinces", "religion", key, replacement)
+                    + RetargetAll("history/characters", "religion", key, replacement) + RetargetAll("history/characters", "faith", key, replacement);
+        RetargetAll("history/provinces", "rite", key, replacement);
         if (moved > 0) Notes.Add($"{moved} counties and people now follow {world.Localized(replacement)}.");
         RemoveLoc(k => k == key || k.StartsWith(key + "_", StringComparison.Ordinal));
         Mentions(key);
+    }
+
+    /// <summary>
+    /// <see cref="Retarget"/> over every file the game loads from <paramref name="folder"/> that
+    /// this world may change: the mod's own (the sees, heads of faith and wilderness people live
+    /// in files of their own), and inherited ones only when it copies those into the mod.
+    /// </summary>
+    private int RetargetAll(string folder, string key, string was, string now)
+    {
+        int count = 0;
+        foreach (var file in world.Layers.Folder(folder))
+        {
+            if (!ReferenceEquals(file.Layer, world.Layers.Target) && !world.Layers.CopyInherited) continue;
+            string? text = _texts.GetValueOrDefault(file.Relative) ?? world.Text(file.Relative);
+            if (text is null || !text.Contains(was, StringComparison.Ordinal)) continue;
+            count += Retarget(file.Relative, key, was, now);
+        }
+        return count;
     }
 
     /// <summary>Points every <c>key = was</c> line in a file, at any depth, at <paramref name="now"/>. Returns how many.</summary>

@@ -34,23 +34,30 @@ public static class WorldChecks
         faiths.UnionWith(world.InheritedFaiths);
         int start = Date(world.StartDate);
         var parents = world.Titles.Values.Where(t => t.Parent is not null).Select(t => t.Parent!).ToHashSet();
+        // Each holder's highest title; an unheld title counts as its own.
+        var primary = world.Holders.Where(h => h.Value != "0").GroupBy(h => h.Value)
+            .ToDictionary(g => g.Key, g => g.Select(h => h.Key).MaxBy(Rank)!);
+        bool IsPrimary(string title) => !world.Holders.TryGetValue(title, out string? holder) || holder == "0"
+                                        || primary.GetValueOrDefault(holder) is not { } top || Rank(top) == Rank(title);
 
         // The editor opens the generated rulers' file; the mod's other character files hold the
         // wilderness and ruins holders, heads of faith and the like, who are just as real.
+        // Since the editor reads every file the game loads (LoadedWorld.Layers) these are normally
+        // in Characters already; the scan stays for a character whose block the parser skipped.
         var elsewhere = new HashSet<string>(StringComparer.Ordinal);
-        string history = Path.Combine(world.DirectoryPath, "history", "characters");
-        if (Directory.Exists(history))
-            foreach (string file in Directory.GetFiles(history, "*.txt"))
-                foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
-                             File.ReadAllText(file), @"(?m)^([A-Za-z0-9_.-]+)[ \t]*=[ \t]*\{"))
-                    elsewhere.Add(m.Groups[1].Value);
+        foreach (var file in world.Layers.Folder("history/characters"))
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                         File.ReadAllText(file.Path), @"(?m)^([A-Za-z0-9_.-]+)[ \t]*=[ \t]*\{"))
+                elsewhere.Add(m.Groups[1].Value);
 
         // --- People: land under every ruler, and parents older than their children --------------
 
         // The game refuses a ruler with no county or barony ("should hold at least one landed
         // title") and starts them with the bare title: a king of nothing.
         foreach (var held in world.Holders.Where(h => h.Value != "0").GroupBy(h => h.Value))
-            if (world.Characters.TryGetValue(held.Key, out var ruler) && !held.Any(h => h.Key[0] is 'c' or 'b'))
+            // Landless titles (holy orders, mercenaries, noble families, merchants) are meant to be held without land.
+            if (world.Characters.TryGetValue(held.Key, out var ruler) && !held.Any(h => h.Key[0] is 'c' or 'b')
+                && !held.All(h => world.IsLandless(h.Key)))
                 Serious(ruler, $"holds {string.Join(", ", held.Select(h => world.Titles.GetValueOrDefault(h.Key)?.Name ?? h.Key).Take(3))} but no county, and a ruler needs land of their own");
 
         foreach (var child in world.Characters.Values)
@@ -79,7 +86,10 @@ public static class WorldChecks
                     Serious(title, $"is held by {character.Name}, who is not born until {character.Value("Birth date")}");
             }
 
-            if (world.Lieges.TryGetValue(title.Key, out string? liege))
+            // CK3 takes a ruler's liege from their primary (highest) title only, and vanilla leaves
+            // stale liege lines on lower ones (c_middlesex under an unheld k_england in 867). A
+            // liege line anywhere else changes nothing in game, so it is not judged.
+            if (world.Lieges.TryGetValue(title.Key, out string? liege) && IsPrimary(title.Key))
             {
                 if (!world.Titles.ContainsKey(liege))
                     Serious(title, $"has the liege {liege}, which is not a title in this world");
@@ -99,7 +109,7 @@ public static class WorldChecks
                     Note(title, $"has its capital, {county.Name}, outside its own de jure land");
             }
 
-            if (title.Key[0] == 'c' && !parents.Contains(title))
+            if (title.Key[0] == 'c' && !parents.Contains(title) && !world.IsLandless(title.Key))
                 Serious(title, "is a county with no baronies");
         }
 

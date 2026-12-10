@@ -137,7 +137,11 @@ public sealed partial class MainForm
             int people = world.Characters.Count;
 
             string child = "";
-            check(RunSurgery("Add Testa", s => child = s.AddCharacter(new("Testa", true, ruler.Value("culture"), ruler.Value("religion"), "890.1.1")
+            // Born twenty years after the parent: a fixed date failed WorldSurgery's age rule on any
+            // real world whose top ruler was born after 878.
+            int parentBorn = LoadedWorld.DateNumber(ruler.Value("Birth date")) / 10000;
+            string birth = parentBorn > 0 ? $"{parentBorn + 20}.1.1" : "890.1.1";
+            check(RunSurgery("Add Testa", s => child = s.AddCharacter(new("Testa", true, ruler.Value("culture"), ruler.Value("religion"), birth)
                 { Father = mother ? null : top, Mother = mother ? top : null, House = ruler.Value("dynasty_house") is { Length: > 0 } house ? house : null })),
                 "A structural change runs through the window");
             check(!ReferenceEquals(_loadedWorld, loaded) && _loadedWorld!.World.Characters.Count == people + 1 && _undo.Enabled
