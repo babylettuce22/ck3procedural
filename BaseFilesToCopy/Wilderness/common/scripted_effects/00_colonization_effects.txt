@@ -116,6 +116,27 @@ wilderness_setup_on_start_effect = {
 	add_trait = wilderness
 	add_trait = incapable
 
+	# Before the court sweep below, so the barons this turns out of their holdings go with it.
+	#
+	# At game start the people it dispossesses are all the engine's own: history writes every
+	# non-capital barony of wild or ruined land as `holding = none`, yet a 1354 start of a world
+	# whose history had ruined ten counties (test2, 2026-12-10) opened with cities and temples on
+	# them, each under a generated baron as the ruins dummy's vassal. Nobody wrote those people, so
+	# nothing is lost by sending them away with their households; a player is never one of them.
+	wilderness_clear_stray_holdings_effect = yes
+	every_in_list = {
+		list = wilderness_dispossessed
+		limit = {
+			is_alive = yes
+			is_ai = yes
+			is_landed = no
+		}
+		every_courtier_or_guest = {
+			death = { death_reason = death_vanished }
+		}
+		death = { death_reason = death_vanished }
+	}
+
 	every_courtier_or_guest = {
 		death = { death_reason = death_vanished }
 	}
@@ -135,6 +156,42 @@ wilderness_setup_on_start_effect = {
 				limit = { has_holding_type = wilderness_holding }
 				wilderness_seed_province_effect = yes
 			}
+		}
+	}
+}
+
+# Character scope: a dummy. Takes away every holding but the capital's in each county it holds, as
+# abandon_county_effect does when a county is given up in play, and puts whoever held one in the
+# list `wilderness_dispossessed` for the caller to deal with.
+#
+# A dummy's county is one holding and empty baronies. Anything else standing there is a barony
+# with a holder, and that holder is the dummy's vassal, or (once the yearly sweep has released
+# him) an independent ruler in the middle of the ruins. It also undoes the dummy's own
+# precondition: wilderness_government's required_county_holdings lists castle, city and church,
+# so one city in a ruined county lets more holdings be built beside it. A 1360 save of test2 had
+# four new castles in ruins that way.
+#
+# Wilderness holdings are left alone: valid_holdings is that and nothing else, so one off the
+# capital is the dummy's own ground, not a stray.
+wilderness_clear_stray_holdings_effect = {
+	every_held_title = {
+		limit = { tier = tier_county }
+
+		every_county_province = {
+			limit = {
+				has_holding = yes
+				is_county_capital = no
+				NOT = { has_holding_type = wilderness_holding }
+			}
+			barony ?= {
+				holder ?= {
+					if = {
+						limit = { NOT = { has_trait = wilderness } }
+						add_to_list = wilderness_dispossessed
+					}
+				}
+			}
+			remove_holding = yes
 		}
 	}
 }

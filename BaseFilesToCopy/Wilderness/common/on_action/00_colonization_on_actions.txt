@@ -85,6 +85,15 @@ wilderness_nickname_strip = {
 # cost is a single pass over rulers rather than anything per-county.
 wilderness_yearly_cleanup = {
 	effect = {
+		# Holdings that should not stand on wild or ruined ground, whoever built them: see
+		# wilderness_clear_stray_holdings_effect. First, so a dispossessed baron who lands in the
+		# dummy's court is swept with the rest of it straight after. One who was independent stays
+		# alive and landless: unlike at game start, he can be somebody real.
+		every_ruler = {
+			limit = { has_trait = wilderness }
+			wilderness_clear_stray_holdings_effect = yes
+		}
+
 		every_ruler = {
 			limit = {
 				has_trait = wilderness
