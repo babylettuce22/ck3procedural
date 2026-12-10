@@ -433,7 +433,7 @@ public static partial class ContentWriter
         // --- Calendar ---
 
         Core.Stage.Time("culture files", () => CultureWriter.WriteAll(modDir, cfg, generatedCultures.Declared(),
-            world.Ethnicities, world.Vocabulary, new Rng(cfg.Seed ^ 0x0C1A), retinues?.Innovations));
+            world.Ethnicities, world.Vocabulary, new Rng(cfg.Seed ^ 0x0C1A), retinues?.Innovations, written.TradeGoods));
 
         // The sees were rebuilt on the history's world in ApplyRealms; everything declared from them
         // follows, or the title history below names sees and rites the files no longer declare.

@@ -71,6 +71,22 @@ public sealed partial class MainForm
         };
         actions.Controls.Add(check);
 
+        var people = Theme.MakeButton("People…", 76);
+        people.Click += (_, _) => ShowPeople();
+        _tips.SetToolTip(people, "Everyone in the world's history: family trees, marriages, traits, and who holds which title.");
+        actions.Controls.Add(people);
+
+        var add = Theme.MakeButton("Add or remove ▾", 126);
+        var addMenu = BuildLoadedAddMenu();
+        add.Click += (_, _) => addMenu.Show(add, new Point(0, add.Height));
+        _tips.SetToolTip(add, "New titles and dynasties, a culture or faith copied to start a new one, and removing them.");
+        actions.Controls.Add(add);
+
+        var fresh = Theme.MakeButton("Regenerate fresh…", 132);
+        fresh.Click += async (_, _) => await RegenerateLoadedFreshAsync();
+        _tips.SetToolTip(fresh, "Write this world again as the generator makes it, leaving out every edit and hand-changed file (all backed up), then reopen it.");
+        actions.Controls.Add(fresh);
+
         var caption = new Label
         {
             Text = "Changes",
@@ -163,8 +179,9 @@ public sealed partial class MainForm
     {
         if (_loadedWorld is not { } loaded) return;
         var world = loaded.World;
-        _undo.Enabled = !_busy && world.CanUndo;
-        _redo.Enabled = !_busy && world.CanRedo;
+        // A structural change is a step too: undo crosses to the world before it.
+        _undo.Enabled = !_busy && (world.CanUndo || world.Earlier is not null);
+        _redo.Enabled = !_busy && (world.CanRedo || world.Later is not null);
 
         _changesFilling = true;
         try
@@ -191,7 +208,7 @@ public sealed partial class MainForm
         var world = loaded.World;
         if (!(redo ? world.Redo() : world.Undo()))
         {
-            _status.Text = redo ? "Nothing to redo" : "Nothing to undo";
+            if (!StepAcrossWorlds(redo)) _status.Text = redo ? "Nothing to redo" : "Nothing to undo";
             return;
         }
         string label = world.History[redo ? world.HistoryAt : world.HistoryAt + 1];

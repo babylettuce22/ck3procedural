@@ -22,16 +22,25 @@ namespace Ck3MapGen.Emit;
 public static class StaticRefresh
 {
     public sealed record Result(
-        IReadOnlyList<string> Sets, int Updated, int Added, int Unchanged, bool GuiRefreshed, string? BackupDir);
+        IReadOnlyList<string> Sets, int Updated, int Added, int Unchanged, bool GuiRefreshed, string? BackupDir)
+    {
+        /// <summary>What the refresh meant for campaigns saved on the world.</summary>
+        public Core.SaveVerdict? Saves { get; init; }
+    }
 
     /// <summary>
     /// Refreshes <paramref name="modDir"/> in place. <paramref name="cfg"/> is the world's own
     /// settings, read from its record: they decide which sets it was meant to have.
     /// </summary>
-    public static Result Run(string modDir, string gameDir, MapConfig cfg)
+    public static Result Run(string modDir, string gameDir, MapConfig cfg, bool force = false)
     {
         if (!Core.RunLog.WroteFolder(modDir))
             throw new InvalidOperationException($"{modDir} was not written by this tool (it has no generation record), so it was left alone.");
+
+        // Before anything is touched: would campaigns saved on this world still fit it?
+        var saves = SaveCheck(modDir, cfg);
+        foreach (string line in saves.Lines()) Console.WriteLine(line);
+        if (!saves.Safe && !force) throw new Core.SaveBreakingException(saves);
 
         using var tracked = Core.ModManifest.Track(modDir);
 
@@ -100,8 +109,33 @@ public static class StaticRefresh
             + $"Sets:           {string.Join(", ", sets)}\n"
             + $"Files:          {result.Updated} updated, {result.Added} added, {result.Unchanged} already current\n"
             + $"GUI patches:    {(game ? "rewritten" : "skipped, game folder not found")}\n"
-            + $"Backup:         {result.BackupDir ?? "(nothing replaced)"}");
-        return result;
+            + $"Backup:         {result.BackupDir ?? "(nothing replaced)"}\n"
+            + string.Join("\n", saves.Lines()));
+        return result with { Saves = saves };
+    }
+
+    /// <summary>
+    /// What a refresh of <paramref name="modDir"/> would do to campaigns saved on it
+    /// (<see cref="Core.SaveSurface"/>), worked out from this build's files without writing any.
+    /// Only script under <c>common</c> counts, and of that only what the refresh would replace or add.
+    /// </summary>
+    public static Core.SaveVerdict SaveCheck(string modDir, MapConfig cfg)
+    {
+        var incoming = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string set in StaticFileWriter.SetsFor(cfg).Where(set => Ships(modDir, set)))
+        {
+            foreach (var (source, relative) in StaticFileWriter.FilesOf(set))
+            {
+                string path = relative.Replace('\\', '/');
+                if (!path.StartsWith("common/", StringComparison.OrdinalIgnoreCase)
+                    || !path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)
+                    || StaticFileWriter.WrittenPerWorld(relative) || incoming.ContainsKey(path)) continue;
+                string target = Path.Combine(modDir, relative);
+                if (File.Exists(target) && SameContent(source, target)) continue;
+                incoming[path] = File.ReadAllText(source);
+            }
+        }
+        return Core.SaveSurface.Read(modDir).Against(Core.SaveSurface.Read(modDir, incoming));
     }
 
     /// <summary>

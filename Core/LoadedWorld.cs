@@ -89,11 +89,16 @@ public sealed class LoadedWorld
 
     private LoadedWorld(string path) => DirectoryPath = Path.GetFullPath(path);
 
-    public static LoadedWorld Open(string path)
+    /// <summary>Text some files are opened with in place of what is on disk, by full path; see <see cref="Restructure"/>.</summary>
+    private IReadOnlyDictionary<string, string>? _pending;
+
+    public static LoadedWorld Open(string path) => Open(path, null);
+
+    private static LoadedWorld Open(string path, IReadOnlyDictionary<string, string>? pending)
     {
         if (File.Exists(path) && Path.GetFileName(path).Equals("descriptor.mod", StringComparison.OrdinalIgnoreCase))
             path = Path.GetDirectoryName(path)!;
-        var world = new LoadedWorld(path);
+        var world = new LoadedWorld(path) { _pending = pending };
         if (!File.Exists(Path.Combine(path, "descriptor.mod"))
             || !File.Exists(world.ProvinceMapPath)
             || !File.Exists(Path.Combine(path, "common", "landed_titles", "00_landed_titles.txt")))
@@ -123,6 +128,10 @@ public sealed class LoadedWorld
         world.ReadNameLists();
         world.ReadTitleHistory();
         world.ReadDefinition();
+        // Pending files nothing above reads (a new culture's history file) are still this
+        // world's to save.
+        foreach (string extra in pending?.Keys ?? [])
+            if (!world._files.ContainsKey(extra)) world.Read(extra, false);
         world.Notes.Add("This edits the mod's starting world, not a CK3 save. Saved edits to names, colours, culture and faith properties, rulers, arms and holy sites are recorded beside the mod and laid over it when it is generated again; the log names any edit that is not.");
         world.Notes.Add("Names embedded in historical prose and portrait DNA remain as written. Structural changes, government conversion and terrain regeneration use the normal generator workflow.");
         world.StartHistory();
@@ -132,9 +141,89 @@ public sealed class LoadedWorld
     private EditableWorldFile Read(string relative, bool script = true)
     {
         string path = Path.GetFullPath(Path.Combine(DirectoryPath, relative));
-        if (!_files.TryGetValue(path, out var file)) _files.Add(path, file = new(path, script));
+        if (!_files.TryGetValue(path, out var file)) _files.Add(path, file = new(path, script, _pending?.GetValueOrDefault(path)));
         return file;
     }
+
+    // --- Structural changes ----------------------------------------------------------------------
+    //
+    // Every field above is bound, when the world is opened, to a range of a file as it then was.
+    // Adding or removing an entry does not fit that: there is no range for what is not there yet.
+    // So a structural change is made to the files' text (Core.WorldSurgery) and the world is
+    // opened again over that text, unsaved. The new world is a new object; the one it came from
+    // stays as it was, and the two are linked so undo can step back across the change.
+
+    /// <summary>The world this one was restructured from, for undo; cut loose by a save.</summary>
+    public LoadedWorld? Earlier { get; private set; }
+
+    /// <summary>The world a restructure of this one made, for redo, while this one is still as it was then.</summary>
+    public LoadedWorld? Later { get; private set; }
+
+    /// <summary>What the restructure that made this world did, or null for a world opened from disk.</summary>
+    public string? RestructureLabel { get; private set; }
+
+    /// <summary>The whole text of one of the world's files as the pending edits leave it, or null when the mod has no such file.</summary>
+    public string? Text(string relative)
+    {
+        string path = Path.GetFullPath(Path.Combine(DirectoryPath, relative));
+        if (_files.TryGetValue(path, out var file)) return file.Render();
+        return File.Exists(path) ? File.ReadAllText(path) : null;
+    }
+
+    /// <summary>
+    /// This world with some files' text replaced (<paramref name="changed"/>, by path relative to
+    /// the mod), opened afresh and not saved. Pending edits come along. Throws, leaving this world
+    /// as it was, when the new text does not open as a world.
+    /// </summary>
+    public LoadedWorld Restructure(string label, IReadOnlyDictionary<string, string> changed)
+    {
+        Checkpoint();
+        var pending = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in ChangedFiles) pending[file.Path] = file.Render();
+        foreach (var (relative, text) in changed) pending[Path.GetFullPath(Path.Combine(DirectoryPath, relative))] = text;
+
+        var next = Open(DirectoryPath, pending);
+        next.RestructureLabel = label;
+        next._steps[0] = next._steps[0] with { Label = label };
+        next.Earlier = this;
+        next.SavedAt = -1;
+        Later = next;
+        return next;
+    }
+
+    // --- What the structural edits ask of the model ----------------------------------------------
+
+    private readonly List<(string Character, string Spouse, string Date)> _marriages = [];
+
+    /// <summary>Every marriage the character history writes, on whichever partner it is written.</summary>
+    public IReadOnlyList<(string Character, string Spouse, string Date)> Marriages => _marriages;
+
+    /// <summary>Everyone a character is married to, with the date, whichever of the two the line is on.</summary>
+    public IReadOnlyList<(string Spouse, string Date)> MarriagesOf(string id)
+        => [.. _marriages.Where(m => m.Character == id).Select(m => (m.Spouse, m.Date)),
+            .. _marriages.Where(m => m.Spouse == id).Select(m => (m.Character, m.Date))];
+
+    public IReadOnlyList<string> SpousesOf(string id) => [.. MarriagesOf(id).Select(m => m.Spouse).Distinct()];
+
+    /// <summary>The children the character history gives someone, oldest first.</summary>
+    public IReadOnlyList<WorldEntry> ChildrenOf(string id)
+        => [.. Characters.Values.Where(c => c.Value("father") == id || c.Value("mother") == id)
+            .OrderBy(c => DateNumber(c.Value("Birth date")))];
+
+    public bool IsBookmarked(string character) => _bookmarkCharacters.ContainsKey(character);
+
+    public IReadOnlyCollection<string> LocKeys => _loc.Keys;
+
+    /// <summary>The English localisation files of the mod, by path relative to it.</summary>
+    public IReadOnlyList<string> LocFiles => [.. _loc.Values.Select(l => Relative(l.File)).Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>The file a loc key is in, relative to the mod, or null when the mod has no such key.</summary>
+    public string? LocFile(string key) => _loc.TryGetValue(key, out var loc) ? Relative(loc.File) : null;
+
+    private string Relative(EditableWorldFile file) => Path.GetRelativePath(DirectoryPath, file.Path).Replace('\\', '/');
+
+    /// <summary>Whether putting the world back to its last save takes reopening it: a restructure has not been saved.</summary>
+    public bool RevertNeedsReopen => Files.Any(f => f.Restructured);
 
     private void ReadLocalisation()
     {
@@ -455,6 +544,9 @@ public sealed class LoadedWorld
             // Religion and culture can also appear on bookmark companions; update those exact
             // references when a character is edited, without rebuilding the cast or its portraits.
             AddFields(entry, file, node, "culture", "religion");
+            foreach (var date in node.Children.Where(n => n.IsBlock && DateNumber(n.Key) > 0))
+                foreach (var spouse in date.Children.Where(n => !n.IsBlock && n.Value is not null && n.Key.Contains("spouse") && !n.Key.StartsWith("remove")))
+                    _marriages.Add((node.Key, spouse.Value!, date.Key));
             foreach (var date in node.Children.Where(n => n.IsBlock && (n.Field("birth") == "yes" || n.Field("death") == "yes")))
                 entry.Fields.Add(new WorldField { Name = date.Field("birth") == "yes" ? "Birth date" : "Death date", Category = "History", Read = () => date.Key });
             AddStanding(entry, file, node);
@@ -517,7 +609,7 @@ public sealed class LoadedWorld
             var dates = node.Children.Where(n => n.IsBlock && DateNumber(n.Key) is > 0
                 && DateNumber(n.Key) <= DateNumber(StartDate)).OrderBy(n => DateNumber(n.Key)).ToList();
             string? holder = dates.Select(n => n.Field("holder")).LastOrDefault(v => v is not null);
-            if (holder is not null)
+            if (holder is not null && holder != "0")
             {
                 Holders[node.Key] = holder;
                 entry.Fields.Add(new WorldField { Name = "Holder", Category = "References",
@@ -630,7 +722,7 @@ public sealed class LoadedWorld
         return keys.Select(k => Localized(k)).Where(n => !n.StartsWith("cul_") && n.Length > 0).ToList();
     }
 
-    private static int DateNumber(string date)
+    internal static int DateNumber(string date)
     {
         var parts = date.Split('.');
         return parts.Length == 3 && int.TryParse(parts[0], out int y) && int.TryParse(parts[1], out int m)
@@ -932,6 +1024,26 @@ public sealed class LoadedWorld
         foreach (var (title, parent) in _fileParent) title.Parent = _savedParent.GetValueOrDefault(title) ?? parent;
     }
 
+    /// <summary>
+    /// What saving the pending edits would do to campaigns already saved on this world
+    /// (<see cref="SaveSurface"/>): the files on disk against the files as they would be written.
+    /// </summary>
+    public SaveVerdict SaveCheck()
+    {
+        var pending = ChangedFiles.ToDictionary(f => Path.GetRelativePath(DirectoryPath, f.Path), f => f.Render(), StringComparer.OrdinalIgnoreCase);
+        return SaveSurface.Read(DirectoryPath).Against(SaveSurface.Read(DirectoryPath, pending));
+    }
+
+    /// <summary>
+    /// Whether the pending edits include any that a campaign in progress never sees, because its
+    /// save holds its own copy: a de jure move, or anything in the history files (a county's
+    /// culture, faith and holdings, who holds what). Names and colours do reach a running campaign.
+    /// </summary>
+    public bool PendingNewGamesOnly
+        => _fileParent.Any(p => !ReferenceEquals(p.Key.Parent, _savedParent.GetValueOrDefault(p.Key) ?? p.Value))
+           || ChangedFiles.Any(f => Path.GetRelativePath(DirectoryPath, f.Path).Replace('\\', '/')
+               .StartsWith("history/", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>All preflight checks precede writes. Backups live outside the mod. Each replacement
     /// is atomic; failure rolls already committed files back and leaves edits pending.</summary>
     public int Save(string? backupRoot = null)
@@ -939,8 +1051,15 @@ public sealed class LoadedWorld
         var changes = ChangedFiles.Select(f => (File: f, Bytes: f.Bytes())).ToList();
         if (changes.Count == 0) return 0;
         foreach (var file in Files)
+        {
+            if (file.IsNew)
+            {
+                if (File.Exists(file.Path)) throw new IOException($"Created outside the editor: {file.Path}. Reopen the world to load the current files; nothing was saved.");
+                continue;
+            }
             if (!File.Exists(file.Path) || !File.ReadAllBytes(file.Path).AsSpan().SequenceEqual(file.SavedBytes))
                 throw new IOException($"Changed outside the editor: {file.Path}. Reopen the world to load the current files; nothing was saved.");
+        }
         foreach (var change in changes.Where(c => c.File.Script is not null))
             _ = GuiParser.Parse(System.Text.Encoding.UTF8.GetString(change.Bytes), change.File.Path);
 
@@ -953,15 +1072,25 @@ public sealed class LoadedWorld
         {
             foreach (var change in changes)
             {
-                string copy = Path.Combine(backup, Path.GetRelativePath(DirectoryPath, change.File.Path));
-                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
-                File.WriteAllBytes(copy, change.File.SavedBytes);
+                if (!change.File.IsNew)
+                {
+                    string copy = Path.Combine(backup, Path.GetRelativePath(DirectoryPath, change.File.Path));
+                    Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                    File.WriteAllBytes(copy, change.File.SavedBytes);
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(change.File.Path)!);
                 string temp = change.File.Path + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 staged.Add((change.File, change.Bytes, temp));
                 File.WriteAllBytes(temp, change.Bytes);
             }
             foreach (var change in staged)
             {
+                if (change.File.IsNew)
+                {
+                    File.Move(change.Temp, change.File.Path);
+                    committed.Add(change.File);
+                    continue;
+                }
                 // Recheck immediately before replacement as well as during preflight.
                 if (!File.ReadAllBytes(change.File.Path).AsSpan().SequenceEqual(change.File.SavedBytes))
                     throw new IOException($"Changed while saving: {change.File.Path}");
@@ -973,7 +1102,11 @@ public sealed class LoadedWorld
         {
             var errors = new List<Exception> { failure };
             foreach (var file in committed)
-                try { File.WriteAllBytes(file.Path, file.SavedBytes); }
+                try
+                {
+                    if (file.IsNew) File.Delete(file.Path);
+                    else File.WriteAllBytes(file.Path, file.SavedBytes);
+                }
                 catch (Exception rollback) { errors.Add(rollback); }
             if (errors.Count > 1) throw new AggregateException($"Save failed; restore originals from {backup}", errors);
             throw;
@@ -990,6 +1123,11 @@ public sealed class LoadedWorld
         LastBackup = backup;
         Checkpoint();
         SavedAt = HistoryAt;
+        // The worlds on either side of a restructure still hold the files as they were on disk
+        // before this save, so they can no longer be saved from: undo stops here.
+        if (Earlier is not null) Earlier.Later = null;
+        Earlier = null;
+        Later = null;
         return changes.Count;
     }
 
@@ -1059,6 +1197,7 @@ public sealed class LoadedWorld
         label ??= Describe(now);
         _values = now;
         _steps.RemoveRange(HistoryAt + 1, _steps.Count - HistoryAt - 1);
+        Later = null;   // a new edit here is another future than the restructure that was undone
         if (SavedAt > HistoryAt) SavedAt = -1;
         _steps.Add(Capture(label));
         HistoryAt++;

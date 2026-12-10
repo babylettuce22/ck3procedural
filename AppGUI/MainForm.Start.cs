@@ -365,6 +365,7 @@ public sealed partial class MainForm
 
         var files = new TaskDialogButton("Update its files");
         var regenerate = new TaskDialogButton("Regenerate it") { Enabled = cannotRegenerate is null };
+        var fresh = new TaskDialogButton("Regenerate fresh") { Enabled = cannotRegenerate is null };
         var asIs = new TaskDialogButton("Open as it is");
         var page = new TaskDialogPage
         {
@@ -380,6 +381,8 @@ public sealed partial class MainForm
                  + "so it gains everything this version generates. Edits saved in the world editor and files you changed "
                  + "by hand are carried across, and the world as it is now is backed up first. It takes as long as "
                  + "generating it did. If this version would no longer make the same map, it stops and asks.\n\n"
+                 + "Regenerate fresh does the same but carries nothing across: the world comes out as the generator "
+                 + "makes it, without your editor edits or hand-changed files. They are backed up, not put back.\n\n"
                  + (cannotRegenerate is null
                      ? "Either is best done before starting a new campaign; a save in progress keeps most of its own state."
                      : "This world can't be regenerated from here: " + cannotRegenerate),
@@ -388,10 +391,29 @@ public sealed partial class MainForm
         };
         page.Buttons.Add(files);
         page.Buttons.Add(regenerate);
+        page.Buttons.Add(fresh);
         if (opening) page.Buttons.Add(asIs);
         page.Buttons.Add(TaskDialogButton.Cancel);
         var answer = TaskDialog.ShowDialog(this, page);
         if (answer == regenerate) return await RegenerateOldWorldAsync(modDir) ? UpdateOutcome.Updated : UpdateOutcome.Failed;
+        if (answer == fresh)
+        {
+            // Said in numbers before anything is dropped; a world with nothing to lose is not asked.
+            int edits = 0, byHand = 0;
+            try
+            {
+                edits = EditOverlay.Load(Path.Combine(modDir, EditOverlay.FileName))?.Count ?? 0;
+                byHand = Core.ModManifest.Scan(modDir)?.Count ?? 0;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
+            if (edits + byHand > 0 && MessageBox.Show(this,
+                    $"\"{Path.GetFileName(modDir)}\" has {edits} saved editor edit{(edits == 1 ? "" : "s")} and {byHand} file{(byHand == 1 ? "" : "s")} changed by hand. "
+                    + "A fresh regenerate leaves them out of the new world, along with anything added or removed in the world editor. "
+                    + "The world as it is now is backed up first.\n\nRegenerate fresh?",
+                    "Regenerate fresh", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK)
+                return UpdateOutcome.Cancelled;
+            return await RegenerateOldWorldAsync(modDir, fresh: true) ? UpdateOutcome.Updated : UpdateOutcome.Failed;
+        }
         if (answer == asIs) return UpdateOutcome.OpenAsIs;
         if (answer != files) return UpdateOutcome.Cancelled;
 
@@ -400,12 +422,31 @@ public sealed partial class MainForm
         {
             _busy = true;
             UseWaitCursor = true;
-            var result = await Task.Run(() => Emit.StaticRefresh.Run(modDir, gameDir, cfg));
+            Emit.StaticRefresh.Result result;
+            try { result = await Task.Run(() => Emit.StaticRefresh.Run(modDir, gameDir, cfg)); }
+            catch (Core.SaveBreakingException breaking)
+            {
+                // Nothing was written. The user may have no campaign on this world, so it is theirs to decide.
+                UseWaitCursor = false;
+                var go = MessageBox.Show(this,
+                    breaking.Message + "\n\nIf you have no campaign in progress on this world, updating is fine. Update anyway?",
+                    "This update would break saved campaigns", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (go != DialogResult.Yes) { _status.Text = $"{Path.GetFileName(modDir)} was left as it was"; return UpdateOutcome.Cancelled; }
+                UseWaitCursor = true;
+                result = await Task.Run(() => Emit.StaticRefresh.Run(modDir, gameDir, cfg, force: true));
+            }
             UseWaitCursor = false;
 
             string summary = result.Updated + result.Added == 0
                 ? "Its hand-written files were already current."
                 : $"{result.Updated} file(s) updated and {result.Added} added.";
+            summary += result.Saves switch
+            {
+                { Safe: false } => "\n\nCampaigns saved on this world before the update will not load correctly.",
+                { Losses.Count: > 0 } saves => "\n\nCampaigns saved on this world still load. A few things this version no longer has "
+                                               + "will be dropped from them:\n" + string.Join("\n", saves.Losses.Take(8)),
+                _ => "\n\nCampaigns saved on this world still fit it.",
+            };
             if (!result.GuiRefreshed) summary += "\n\nThe game folder wasn't found, so the interface patches were not refreshed.";
             if (result.BackupDir is { } backup) summary += $"\n\nReplaced files were backed up to:\n{backup}";
             MessageBox.Show(this, $"\"{Path.GetFileName(modDir)}\" is updated. {summary}", "World updated",
@@ -426,7 +467,7 @@ public sealed partial class MainForm
     /// a second process, so it is exactly the write the record describes and nothing the window
     /// has loaded leaks into it; its output is kept beside the backups.
     /// </summary>
-    private async Task<bool> RegenerateOldWorldAsync(string modDir)
+    private async Task<bool> RegenerateOldWorldAsync(string modDir, bool fresh = false)
     {
         if (Environment.ProcessPath is not { } exe) return false;
         string name = Path.GetFileName(modDir.TrimEnd('\\', '/'));
@@ -442,6 +483,7 @@ public sealed partial class MainForm
             info.ArgumentList.Add("--regenerate-world");
             info.ArgumentList.Add(modDir);
             if (force) info.ArgumentList.Add("--force");
+            if (fresh) info.ArgumentList.Add("--fresh");
             if (Core.GameLocator.IsGameDir(gameDir)) { info.ArgumentList.Add("--game"); info.ArgumentList.Add(gameDir); }
 
             var lines = new List<string>();
@@ -475,8 +517,9 @@ public sealed partial class MainForm
                 string why = lines.LastOrDefault(l => l.StartsWith("Same-world check", StringComparison.Ordinal)) ?? "";
                 var go = MessageBox.Show(this,
                     $"This version no longer makes the same map from \"{name}\"'s record, so nothing was changed.\n\n{why}\n\n"
-                    + "Regenerating anyway gives a different world in the same folder: saved edits are carried only where "
-                    + "the thing they name still exists, and a campaign saved on the old world won't fit it. The world as "
+                    + "Regenerating anyway gives a different world in the same folder: "
+                    + (fresh ? "" : "saved edits are carried only where the thing they name still exists, and ")
+                    + "a campaign saved on the old world won't fit it. The world as "
                     + "it is now is backed up first.\n\nRegenerate anyway?",
                     "Not the same world", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
                 if (go != DialogResult.Yes) { _status.Text = $"{name} was left as it was"; return false; }
@@ -500,11 +543,17 @@ public sealed partial class MainForm
             }
 
             // The lines that say what became of the user's own work, and whether it is the same world.
-            string[] tell = ["edits:", "not carried:", "hand edits:", "The same world", "Not entirely the same world", "is backed up to"];
+            string[] tell = ["edits:", "not carried:", "hand edits:", "The same world", "Not entirely the same world", "is backed up to",
+                Core.SaveVerdict.Prefix];
             var summary = lines.Select(l => l.Trim()).Where(l => tell.Any(t => l.Contains(t, StringComparison.Ordinal))).ToList();
+
+            // The save check can only speak after a regenerate has written; the backup is the way back.
+            bool breaks = lines.Any(l => l.StartsWith(Core.SaveVerdict.Prefix, StringComparison.Ordinal) && l.Contains("NOT SAFE", StringComparison.Ordinal));
             _status.Text = $"{name} regenerated with this version";
-            MessageBox.Show(this, $"\"{name}\" is regenerated with this version.\n\n{string.Join("\n\n", summary)}",
-                "World regenerated", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, $"\"{name}\" is regenerated with this version."
+                + (breaks ? " Campaigns saved on it before this will not load correctly; the world as it was is in the backup named below." : "")
+                + $"\n\n{string.Join("\n\n", summary)}",
+                "World regenerated", MessageBoxButtons.OK, breaks ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
             return true;
         }
         catch (Exception ex)

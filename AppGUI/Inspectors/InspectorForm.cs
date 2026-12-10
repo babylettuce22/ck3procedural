@@ -202,6 +202,25 @@ public abstract class InspectorForm : ChromeForm
         Rebuild();
     }
 
+    /// <summary>
+    /// After the opened mod was restructured into another view of itself: the same things, found
+    /// again by kind and key in the new world. What no longer exists drops out, and a window
+    /// left with nothing closes.
+    /// </summary>
+    internal void Retarget(LoadedWorldView world, Action changed)
+    {
+        if (Loaded is null) return;
+        var wanted = Selection.OfType<WorldEntry>().Select(e => (e.Kind, e.Key)).ToHashSet();
+        var entries = world.World.Entries.Where(e => wanted.Contains((e.Kind, e.Key))).ToList();
+        if (entries.Count == 0)
+        {
+            Inspect([]);
+            Hide();
+            return;
+        }
+        InspectLoaded(entries, world, changed);
+    }
+
     /// <summary>After an edit elsewhere in the opened mod: values and the caption follow the files.</summary>
     internal void RefreshLoaded()
     {

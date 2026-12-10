@@ -109,6 +109,30 @@ back across a save, and across **Revert all**. While a world is open the window 
 generator's heightmap, seed, preview and settings leave the toolbar and the left pane, which shows
 the world, a **Check world** button and the change list instead.
 
+An opened world can also gain and lose things. **Add or remove** on the left pane makes a new
+duchy, kingdom or empire (empty until titles are moved under it de jure, or titular), a new dynasty
+with its founding house, and a new culture or faith as a copy of one the world has, under its own
+name; it removes a title that has nothing left under it, a house (its members become lowborn), and
+a culture or faith, whose counties and people go to the one named in its place. A copied culture is
+added last in its file, the one place a campaign already saved on the world can take it. Counties
+and baronies belong to the map and are neither added nor removed. Generated text elsewhere in the
+mod that still names a removed key is listed in the log, not rewritten.
+
+**People** opens everyone in the world's character history: a searchable list, rulers first, and
+for whoever is picked a family tree of grandparents, parents, spouses and children, each a click
+away. From there a person is added (alone, or as a child of the one on show) or deleted, given a
+father, mother or house, married or unmarried on a date, given or stripped of a trait, and has
+their birth and death dates changed; a title is granted to them, taken from them, or put under
+another liege or none, all as of the start date. Double-clicking anyone opens the ordinary
+inspector for their name, skills, culture, faith and gold. The editor refuses a parent who
+descends from the child, a mother who is a man, a circle of lieges, and deleting someone a title
+or the start screen still names.
+
+Each of these is one undo step like any other edit; **Revert all** takes the world back to how it
+was opened. They are saved in the mod's own files and are not recorded for a regenerate: generating
+the mod again writes the generator's own people and titles. `--verify-world-surgery <directory>`
+exercises every one of them on a throwaway copy of a written world.
+
 Before a save, the edited world is checked across its files: title holders who do not exist, are
 dead or are not yet born at the start date; lieges that are missing, unheld or do not outrank
 their vassal; capitals and holy sites that are not counties of this world; cultures and faiths
@@ -148,9 +172,36 @@ world again from its own record: the same heightmap, seed and settings, with sav
 hand-edited files carried across. Before clearing anything it checks that this version still cuts
 the same counties from the map and stops if it does not (`--force` writes anyway), and it backs up
 everything except `gfx` first. Afterwards it reports how many titles, cultures, faiths and rulers
-came back under the same key and name. A world whose heightmap came from the Forge or a noise
+came back under the same key and name. *Regenerate fresh* (`--regenerate-world <mod folder>
+--fresh`) is the same write with nothing carried across: the world comes out as the generator
+makes it, without the edits saved in the world editor, anything added or removed there, or files
+changed by hand. It says how many of each it is about to leave out and asks first; all of them are
+in the backup, and the edits file is taken out of the mod so a later regenerate does not bring them
+back. A history accepted for the world is part of its record and stays. The same thing is a button
+in the world editor, **Regenerate fresh…** on the left pane: it lists what will be left out, unsaved
+changes included, regenerates, and reopens the world. A world whose heightmap came from the Forge or a noise
 source has no file path on record, so it is regenerated from the window instead: load the same
 source and Write mod onto the same folder.
+
+**Saved campaigns** are protected by a save check on all three ways a written world changes. It
+compares what a save holds on to in the world's files, before and after, by rules measured in the
+game (CK3 1.21.1) and not assumed:
+
+- Cultures are matched to a save by their place in the list, not by name. One added ahead of the
+  others, or one removed, silently swaps every later culture's people. Adding one last is safe.
+- Titles are matched by key. A key that disappears takes that title's saved state with it, and a
+  barony moved to another province moves land between counties.
+- A struggle removed while one is under way crashes the campaign on its first day.
+- Anything else removed (a trait, building, modifier, law and so on) is dropped from the campaign
+  and the game plays on. This is reported, not refused.
+
+*Update its files* runs the check first and changes nothing if a save would break, unless you say
+to go ahead (`--force` on the command line). *Regenerate it* can only know once it has written, so
+it reports the verdict afterwards and points to the backup. The world editor asks before a save
+that would break campaigns, and after a save says when edits only reach new games: a campaign in
+progress picks up names and colours, but keeps its own de jure map and its own county culture,
+faith and holdings. `--save-check <world as it was> <world as it is>` runs the same comparison on
+any two copies of a world, and exits with 1 when a save would break.
 
 This is an editor for the generator's output layout, not an arbitrary CK3 mod or save-game
 editor. Opening a world requires `descriptor.mod`, `map_data/provinces.png`, and
@@ -206,6 +257,28 @@ Run `python tools/verify_synod_registration.py --game "<CK3 game directory>"` to
 vanilla fallback bodies, references, persistent links, and localization encoding. This checks
 source compatibility; [the runtime checklist](synod-registration-checks.md) covers actual elections,
 title changes, and save/reload behavior in CK3.
+
+### What a heritage's people want
+
+CK3 1.21 gives every heritage trade-good tastes: its housing wants a comfort food, its courts a
+finery and its temples a votive good, and many have a regional custom besides (castles that want
+wine, garrisons that want horses). A need that is met pays out in popular opinion, prosperity,
+prestige or tax, and raises that good's price in the local market. Generated heritages get the
+same: one housing, one court-finery and one votive taste each, and up to two customs.
+
+A people tends to want what its homeland has. Each taste is a seeded draw weighted by how common
+vanilla makes it and by how much richer the heritage's home counties are in the good (or in what
+the good is made from) than the world at large, so most needs can be met at home and some have to
+be traded for. Fantasy races lean the draw (dwarves towards gold and gems, wood elves honey and
+amber, gnomes copper and ceramics) and each has a custom of its own, such as dwarven castles and
+cities wanting gold for their mints. Customs that sit on tribal buildings are only given to
+undeveloped peoples.
+
+Only vanilla's own tastes are used, so the heritage tooltip and the buildings describe them
+without anything being overridden. Vanilla heritages placed on the map keep their own. The
+generation log tallies the world's choices under `heritage demands`, and each heritage's block in
+`common/culture/pillars/00_generated_pillars.txt` has a comment saying what its home is rich in.
+The same seed and settings give the same tastes.
 
 ## Azgaar imports
 

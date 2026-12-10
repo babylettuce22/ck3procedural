@@ -53,15 +53,32 @@ public sealed class LoadedEditCarry
     private readonly Dictionary<WorldField, string> _opened = new(ReferenceEqualityComparer.Instance);
     private readonly string? _base;
 
-    public LoadedEditCarry(LoadedWorld world)
+    /// <param name="earlier">
+    /// The carry of the world this one was restructured from. The fields are new objects, but a
+    /// value edited before the restructure is still an edit: what it was opened with comes from
+    /// there, matched by entry and field name, and so does the base overlay.
+    /// </param>
+    public LoadedEditCarry(LoadedWorld world, LoadedEditCarry? earlier = null)
     {
         _world = world;
+        var before = earlier?.OpenedByName();
         foreach (var entry in world.Entries)
             foreach (var field in entry.Fields)
-                if (field.Write is not null) _opened[field] = field.Read();
+                if (field.Write is not null)
+                    _opened[field] = before is not null && before.TryGetValue((entry.Kind, entry.Key, field.Name), out string? was) ? was : field.Read();
 
+        if (earlier is not null) { _base = earlier._base; return; }
         string path = Path.Combine(world.DirectoryPath, EditOverlay.FileName);
         if (File.Exists(path)) _base = File.ReadAllText(path);
+    }
+
+    private Dictionary<(string Kind, string Key, string Field), string> OpenedByName()
+    {
+        var result = new Dictionary<(string, string, string), string>();
+        foreach (var entry in _world.Entries)
+            foreach (var field in entry.Fields)
+                if (_opened.TryGetValue(field, out string? was)) result.TryAdd((entry.Kind, entry.Key, field.Name), was);
+        return result;
     }
 
     /// <summary>

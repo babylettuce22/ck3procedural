@@ -583,6 +583,193 @@ public static class TerrainTextureWriter
         });
     }
 
+    /// <summary>A forward neighbour holding a material at or above this (of 255) obliges this
+    /// texel to carry it too — see <see cref="LeadIn"/>. Just under the shader's cut-in: it
+    /// multiplies every layer by smoothstep(0, 0.1, mask), so an entry below ~0.05 is mostly
+    /// hidden and one above it is a visible step.</summary>
+    private const int LeadInTrigger = 12;
+
+    /// <summary>The weight a led-in material is given. Low enough that its own entry, one texel
+    /// further back, falls under the same smoothstep.</summary>
+    private const int LeadInWeight = 8;
+
+    /// <summary>
+    /// Give every texel a faint share of any material its forward neighbours carry, so nothing
+    /// enters the shader's blend at full weight.
+    ///
+    /// CalculateDetails draws only the four materials of the texel a pixel falls in, and folds in
+    /// the texels at +u, +v and +u+v only where they hold the same index. That is one-sided. A
+    /// material this texel holds and the next lacks fades to nothing across the texel, which is
+    /// smooth. A material this texel lacks and the next holds is not drawn here at all, and then
+    /// appears at the next texel's full weight on the texel edge — a hard step on the west and
+    /// north side of every patch, on the grid. The height blend then lets a layer at a third of
+    /// the mask take the whole pixel, so a modest entry draws as a solid block. Measured on a
+    /// shipped map (2026-12-09), 44% of texels carrying coastal cliff rock had such an entry at a
+    /// visible weight, against vanilla's 13-28%: the blocky shore.
+    ///
+    /// <see cref="Reconcile"/> cannot fix this: its vote hands a material held by one neighbour
+    /// about a ninth of that weight, which loses the four-slot cut wherever the ground is busy.
+    /// So this runs last and is directional. A texel missing such a material takes it at
+    /// <see cref="LeadInWeight"/>, in a dead slot if it has one, otherwise in place of the
+    /// faintest material that none of its own forward neighbours hold visibly — dropping that
+    /// one is itself the smooth direction, so the trade never makes a new step. Where every slot
+    /// is needed forward the texel is left alone. The sum stays 255.
+    ///
+    /// The buffers are bottom-up (WriteTga's origin), so +v is the row below: y - 1.
+    /// </summary>
+    private static (long Needed, long Placed, long Capped) LeadIn(byte[] index, byte[] intensity, int width, int height)
+    {
+        var srcIndex = (byte[])index.Clone();
+        var srcWeight = (byte[])intensity.Clone();
+        long needed = 0, placed = 0;
+
+        Parallel.For(0, height, () => (Needed: 0L, Placed: 0L), (y, _, local) =>
+        {
+            // Allocated once per row — see Reconcile.
+            Span<byte> fm = stackalloc byte[12];
+            Span<int> fw = stackalloc int[12];
+            Span<byte> tm = stackalloc byte[4];
+            Span<int> tw = stackalloc int[4];
+            Span<int> tf = stackalloc int[4];
+
+            for (int x = 0; x < width; x++)
+            {
+                long at = ((long)y * width + x) * 4;
+
+                int total = 0;
+                for (int k = 0; k < 4; k++)
+                {
+                    tm[k] = srcIndex[at + k];
+                    tw[k] = tm[k] == TerrainPalette.Unused ? 0 : srcWeight[at + k];
+                    tf[k] = 0;
+                    total += tw[k];
+                }
+                if (total == 0) continue;
+
+                // What the three forward texels hold, heaviest weight per material.
+                int n = 0;
+                for (int f = 0; f < 3; f++)
+                {
+                    int xx = f == 1 ? x : x + 1;
+                    int yy = f == 0 ? y : y - 1;
+                    if (xx >= width || yy < 0) continue;
+
+                    long o = ((long)yy * width + xx) * 4;
+                    for (int slot = 0; slot < 4; slot++)
+                    {
+                        byte m = srcIndex[o + slot];
+                        int w = srcWeight[o + slot];
+                        if (m == TerrainPalette.Unused || w == 0) continue;
+
+                        int found = -1;
+                        for (int i = 0; i < n; i++) if (fm[i] == m) { found = i; break; }
+                        if (found < 0) { fm[n] = m; fw[n] = w; n++; }
+                        else if (w > fw[found]) fw[found] = w;
+                    }
+                }
+
+                // Match them against this texel's own slots; what is left over is missing here.
+                for (int i = 0; i < n; i++)
+                    for (int k = 0; k < 4; k++)
+                        if (tw[k] > 0 && tm[k] == fm[i]) { tf[k] = fw[i]; fw[i] = 0; break; }
+
+                bool changed = false;
+                while (true)
+                {
+                    int want = -1;
+                    for (int i = 0; i < n; i++)
+                        if (fw[i] >= LeadInTrigger && (want < 0 || fw[i] > fw[want])) want = i;
+                    if (want < 0) break;
+                    local.Needed++;
+
+                    int heaviest = 0;
+                    for (int k = 1; k < 4; k++) if (tw[k] > tw[heaviest]) heaviest = k;
+
+                    // A dead slot first; otherwise the faintest one nothing ahead still needs.
+                    int slot = -1;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        if (k == heaviest) continue;
+                        if (tw[k] == 0) { slot = k; break; }
+                        if (tf[k] >= LeadInTrigger) continue;
+                        if (slot < 0 || tw[k] < tw[slot]) slot = k;
+                    }
+
+                    int give = tw[heaviest] + (slot < 0 ? 0 : tw[slot]) - LeadInWeight;
+                    if (slot >= 0 && give >= 1 && give <= 255)
+                    {
+                        tw[heaviest] = give;
+                        tm[slot] = fm[want];
+                        tw[slot] = LeadInWeight;
+                        tf[slot] = fw[want];
+                        changed = true;
+                        local.Placed++;
+                    }
+                    fw[want] = 0;
+                }
+
+                if (!changed) continue;
+                for (int k = 0; k < 4; k++)
+                {
+                    index[at + k] = tw[k] > 0 ? tm[k] : TerrainPalette.Unused;
+                    intensity[at + k] = (byte)tw[k];
+                }
+            }
+            return local;
+        }, local =>
+        {
+            Interlocked.Add(ref needed, local.Needed);
+            Interlocked.Add(ref placed, local.Placed);
+        });
+
+        // Where the texel behind had no slot to spare, the entering texel becomes the lead-in
+        // itself: its share of the material drops to the lead-in weight and the rest goes to its
+        // heaviest other layer. The patch gives up its outermost west or north texel, and the
+        // texel after it now has a holder behind it. Only weights change here and only set
+        // membership is read from the neighbours, so this is safe in place.
+        long capped = 0;
+        Parallel.For(0, height, () => 0L, (y, _, local) =>
+        {
+            for (int x = 0; x < width; x++)
+            {
+                long at = ((long)y * width + x) * 4;
+
+                for (int k = 0; k < 4; k++)
+                {
+                    byte m = index[at + k];
+                    if (m == TerrainPalette.Unused || intensity[at + k] < LeadInTrigger) continue;
+
+                    bool held = true;
+                    for (int b = 0; b < 3 && held; b++)
+                    {
+                        int xx = b == 1 ? x : x - 1;
+                        int yy = b == 0 ? y : y + 1;
+                        if (xx < 0 || yy >= height) continue;
+
+                        long o = ((long)yy * width + xx) * 4;
+                        held = index[o] == m || index[o + 1] == m || index[o + 2] == m || index[o + 3] == m;
+                    }
+                    if (held) continue;
+
+                    int other = -1;
+                    for (int j = 0; j < 4; j++)
+                        if (j != k && index[at + j] != TerrainPalette.Unused &&
+                            (other < 0 || intensity[at + j] > intensity[at + other])) other = j;
+
+                    int moved = intensity[at + k] - LeadInWeight;
+                    if (other < 0 || intensity[at + other] == 0 || intensity[at + other] + moved > 255) continue;
+
+                    intensity[at + other] = (byte)(intensity[at + other] + moved);
+                    intensity[at + k] = LeadInWeight;
+                    local++;
+                }
+            }
+            return local;
+        }, local => Interlocked.Add(ref capped, local));
+
+        return (needed, placed, capped);
+    }
+
     /// <summary>
     /// settings.terrain, sized for this map instead of inherited from vanilla's.
     ///
@@ -1663,6 +1850,11 @@ public static class TerrainTextureWriter
                 for (int pass = 0; pass < ReconcilePasses; pass++)
                     Reconcile(index, intensity, width, height);
                 ScatterWeights(index, intensity, width, height, 0.3);
+
+                // Last, so nothing after it can take a lead-in back out.
+                var (needed, placed, capped) = LeadIn(index, intensity, width, height);
+                Console.WriteLine($"  terrain: lead-in placed {placed:N0} of {needed:N0} missing forward materials, " +
+                    $"{capped:N0} entering texels capped instead");
             });
 
             Core.Stage.Detail("  · detail tga encode", () =>

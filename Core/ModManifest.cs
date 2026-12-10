@@ -226,6 +226,21 @@ public static class ModManifest
     }
 
     /// <summary>
+    /// For a write that is meant to come out as the tool makes it (a fresh regenerate): forgets
+    /// the hand edits <see cref="BeginWrite"/> found, so <see cref="FinishWrite"/> puts none back.
+    /// Their copies stay in the backup folder. Returns how many there were.
+    /// </summary>
+    public static int DropHandEdits(string modDir)
+    {
+        Pending? pending;
+        lock (Waiting) Waiting.Remove(Path.GetFullPath(modDir), out pending);
+        if (pending is null) return 0;
+        Console.WriteLine($"  hand edits: {pending.Edits.Count} not put back, because this is a fresh regenerate"
+                          + (pending.Edits.Modified.Count + pending.Edits.Added.Count > 0 ? $"; their copies are in {pending.Backup}" : ""));
+        return pending.Edits.Count;
+    }
+
+    /// <summary>
     /// After a full write and everything laid over it: records what the tool wrote, then puts the
     /// hand edits <see cref="BeginWrite"/> found back wherever the tool wrote the same file it had
     /// before. The manifest keeps the tool's version of those files, so they are still hand edits

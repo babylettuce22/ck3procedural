@@ -439,6 +439,127 @@ public static class Faiths
         "catholic_gfx", "orthodox_gfx", "islamic_gfx",
     };
 
+    /// <summary>The stream <see cref="Build"/> draws from. Named because <see cref="ReligionGround"/> must open the same one.</summary>
+    public static Rng Stream(MapConfig cfg) => new(cfg.Seed ^ 0x0FA1);
+
+    /// <summary>
+    /// Which religion each county will belong to, as a region number, before any religion exists:
+    /// the first thing <see cref="Build"/> draws, drawn here the same way from the same stream, so
+    /// the realm formation can read it (<see cref="MapConfig.FaithShapesRealms"/>). Realms are
+    /// grown before governments and governments before faiths, and everything about a religion
+    /// past its ground — how many faiths, their doctrines, their heads — reads the governments, so
+    /// the ground is all that can be known this early. It is also the divide that matters most: a
+    /// realm of two religions is two worlds, one of two heresies is a quarrel.
+    ///
+    /// Null for an Azgaar export, whose religions are the export's and are not partitioned here.
+    /// Nothing checks that Build's opening lines and these stay the same but the two being side
+    /// by side: change one, change the other.
+    /// </summary>
+    public static Dictionary<Title, int>? ReligionGround(List<Title> empires, ProvinceMap provinces, int[] order,
+        int landCount, TerrainClass[] provinceTerrain, MapConfig cfg, AzgaarImport? azgaar)
+    {
+        if (azgaar is not null) return null;
+
+        var counties = Titles.Flatten(empires).Where(t => t.Tier == "c").ToList();
+        var graph = CountyNetwork.Graph(counties, provinces, order, landCount, provinceTerrain, Resistance,
+            cfg.FaithTerrainWeight);
+
+        int faithTarget = Math.Max(1, (int)Math.Round(counties.Count / cfg.CountiesPerFaith));
+        int religionTarget = Math.Max(1, (int)Math.Round(faithTarget / cfg.FaithsPerReligion));
+
+        var religionOf = RegionGrowth.Partition(graph, Enumerable.Range(0, counties.Count).ToList(),
+            religionTarget, Stream(cfg), out _);
+
+        var ground = new Dictionary<Title, int>(counties.Count);
+        for (int i = 0; i < counties.Count; i++) ground[counties[i]] = religionOf[i];
+        return ground;
+    }
+
+    /// <summary>The chance a vassal's seat has taken his liege's faith: a heresy of the same religion, then another religion altogether.</summary>
+    private const double LeanKin = 0.6, LeanForeign = 0.3;
+
+    /// <summary>No faith gives up more than this share of the counties it was drawn with to its neighbours' lieges.</summary>
+    private const double LeanMaxLoss = 0.25;
+
+    /// <summary>
+    /// A vassal's seat leans to his liege's faith (<see cref="MapConfig.FaithShapesRealms"/>).
+    ///
+    /// Faiths are drawn over the map with no knowledge of who rules it, and a ruler prays as his
+    /// seat does, so every realm border that is not also a faith border puts lords under a liege
+    /// of another faith. Some of that is a world worth having; all of it, on the first day, is
+    /// every court on the map at odds with its crown. Here the court converts and the county with
+    /// it: the seat county alone, never the rest of what the vassal holds, which is how a
+    /// conversion from above looks a generation in.
+    ///
+    /// Lieges first, so a duke who took his king's faith is who his own counts lean to. A seat
+    /// holy to its own faith, or its head's, stays; so does everything of a faith too small to
+    /// spare a county, and no faith loses more than <see cref="LeanMaxLoss"/> of its ground.
+    /// Holy sites were placed before this runs and none is moved by it.
+    ///
+    /// Draws from its own stream, after the faiths are final and before anything reads a
+    /// ruler's faith.
+    /// </summary>
+    public static void LeanToLieges(FaithMap faiths, RealmMap realms, MapConfig cfg)
+    {
+        var rng = new Rng(cfg.Seed ^ 0x1EA7);
+
+        // Every ruler by seat, with the seat of the ruler he answers to.
+        var liegeSeat = new Dictionary<Title, Title>();
+        foreach (var seat in realms.HolderCounty.Values.Distinct())
+        {
+            if (!faiths.ByCounty.ContainsKey(seat)) continue;
+            var primary = Emit.HistoryWriter.Primary(seat, realms);
+            if (realms.Liege.TryGetValue(primary, out var lord)
+                && realms.HolderCounty.TryGetValue(lord, out var lordSeat) && lordSeat != seat)
+                liegeSeat[seat] = lordSeat;
+        }
+
+        int Depth(Title seat)
+        {
+            int depth = 0;
+            for (var at = seat; liegeSeat.TryGetValue(at, out var up) && depth < 16; at = up) depth++;
+            return depth;
+        }
+
+        var fixedSeats = new HashSet<Title>();
+        foreach (var faith in faiths.Faiths)
+        {
+            foreach (var (_, county) in faith.HolySites)
+                if (faiths.ByCounty.GetValueOrDefault(county) == faith) fixedSeats.Add(county);
+            if (faith.Head is { } head)
+            {
+                fixedSeats.Add(head.Seat);
+                if (head.LandedSeat is { } landed) fixedSeats.Add(landed);
+            }
+        }
+
+        var spare = faiths.Faiths.ToDictionary(f => f, f => (int)(f.Counties.Count * LeanMaxLoss));
+        int crossed = 0, kin = 0, foreign = 0;
+
+        foreach (var seat in liegeSeat.Keys.OrderBy(Depth).ThenBy(s => s.Index))
+        {
+            var mine = faiths.ByCounty[seat];
+            if (!faiths.ByCounty.TryGetValue(liegeSeat[seat], out var lords) || lords == mine) continue;
+            if (mine.Key == UnsettledFaithKey || lords.Key == UnsettledFaithKey) continue;
+            crossed++;
+
+            // Drawn whether or not the seat may move, so one faith running out of ground to give
+            // does not shift every roll after it.
+            bool sameReligion = mine.Religion == lords.Religion;
+            bool roll = rng.Chance(sameReligion ? LeanKin : LeanForeign);
+            if (!roll || fixedSeats.Contains(seat) || spare.GetValueOrDefault(mine) <= 0) continue;
+
+            spare[mine]--;
+            mine.Counties.Remove(seat);
+            lords.Counties.Add(seat);
+            faiths.ByCounty[seat] = lords;
+            if (sameReligion) kin++; else foreign++;
+        }
+
+        Console.WriteLine($"  faith leaning: {kin + foreign} of {crossed} vassals seated in another faith than their liege's " +
+                          $"took it ({kin} from a faith of the same religion, {foreign} from another religion)");
+    }
+
     public static FaithMap Build(List<Title> empires, ProvinceMap provinces, int[] order,
         int landCount, TerrainClass[] provinceTerrain, Dictionary<Title, int> development,
         GovernmentMap governments, VanillaVocabulary vocab, WildernessMap wilderness,

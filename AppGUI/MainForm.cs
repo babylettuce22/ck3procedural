@@ -4541,7 +4541,13 @@ public sealed partial class MainForm : ChromeForm
 
     private void RevertAll()
     {
-        if (_loadedWorld is not null) { _loadedWorld.World.Revert(); LoadedEditsChanged("Revert all to the last save"); return; }
+        if (_loadedWorld is not null)
+        {
+            if (_loadedWorld.World.RevertNeedsReopen) { RevertLoadedStructure(); return; }
+            _loadedWorld.World.Revert();
+            LoadedEditsChanged("Revert all to the last save");
+            return;
+        }
         if (_edits.EditedCount == 0) return;
 
         var answer = MessageBox.Show(this,

@@ -143,6 +143,21 @@ wilderness_yearly_cleanup = {
 			end_diarchy = yes
 		}
 
+		# And schemes. The nine interactions in vanilla's 00_scheme_interactions.txt are guarded at
+		# their target test (InteractionWriter.PatchSchemeInteractions), after an AI count was seen
+		# learning "the Language of The Wilds" from the dummy. This ends whatever is already
+		# running in a save from before that guard, and anything started by a scheme interaction
+		# in another file that turns out to reach a dummy too.
+		every_ruler = {
+			limit = {
+				has_trait = wilderness
+				any_targeting_scheme = { always = yes }
+			}
+			every_targeting_scheme = {
+				end_scheme = yes
+			}
+		}
+
 		# And nicknames, for anything the five-year hook above missed — a save made before it
 		# existed, or a nickname from one of the other sources (commanders, activities, events).
 		every_ruler = {

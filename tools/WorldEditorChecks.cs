@@ -322,6 +322,8 @@ internal static class WorldEditorChecks
                 form.AdoptLoadedWorld(actualView);
                 form.RenderLoadedPreview(Path.Combine(root, "editor-preview.png"));
                 form.RenderLoadedStates(root);
+                var passed = new List<string>();
+                form.RenderLoadedPeople(root, (ok, label) => { if (!ok) throw new Exception(label); passed.Add(label); });
                 using (var picker = new AppGUI.WorldPickerDialog(AppGUI.WorldPickerDialog.Scan(Path.GetDirectoryName(Path.GetFullPath(existing))!), null) { Opacity = 0, ShowInTaskbar = false })
                 {
                     picker.Show();
@@ -335,6 +337,7 @@ internal static class WorldEditorChecks
                 using (var launcher = new AppGUI.MainForm(new GenerationOptions()))
                     launcher.RenderLoadedPreview(Path.Combine(root, "start-page.png"));
                 Console.SetOut(stdout);
+                foreach (string label in passed) Console.WriteLine("PASS " + label);
                 Console.WriteLine("Editor preview: " + Path.Combine(root, "editor-preview.png"));
             }
             Console.WriteLine("World editor checks passed. Fixture: " + root);

@@ -20,8 +20,15 @@ public static class Program
         // --regenerate-world <mod> [--force]: write a world again from its own record. It becomes the
         // ordinary flags that record describes, in place, so anything given after it still applies
         // and the run below is the same run any other write is. See Core.Regeneration.
-        bool regenerate = false, force = false;
+        // With --fresh the world comes out as this build makes it: edits saved in the world editor
+        // and files changed by hand are not carried across (both are in the backup).
+        bool regenerate = false, force = false, fresh = args.Contains("--fresh");
         string? recordedModName = null;
+        if (fresh && Array.IndexOf(args, "--regenerate-world") < 0)
+        {
+            Console.Error.WriteLine("--fresh goes with --regenerate-world <mod>.");
+            return 1;
+        }
         if (Array.IndexOf(args, "--regenerate-world") is >= 0 and var regenerateAt && regenerateAt + 1 < args.Length)
         {
             try
@@ -104,11 +111,28 @@ public static class Program
                         var recorded = new MapConfig();
                         AppGUI.Preset.LoadJson(recorded, RunLog.RecordedSettings(dir)
                             ?? throw new InvalidOperationException($"{dir} has no recorded settings to update by."));
-                        var result = Emit.StaticRefresh.Run(dir, options.GameDir, recorded);
+                        // Refuses, with nothing written, when campaigns saved on the world would
+                        // break (Core.SaveSurface); --force, given anywhere, writes it anyway.
+                        var result = Emit.StaticRefresh.Run(dir, options.GameDir, recorded, args.Contains("--force"));
                         Console.WriteLine($"Updated {dir}: sets {string.Join(", ", result.Sets)}; {result.Updated} updated, "
                                           + $"{result.Added} added, {result.Unchanged} current; GUI {(result.GuiRefreshed ? "rewritten" : "skipped")}; "
                                           + $"backup {result.BackupDir ?? "(none)"}");
                         return 0;
+                    }
+                    catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
+                }
+
+                // --save-check <world as it was> <world as it is>: what the difference between two
+                // copies of a world does to campaigns saved on the first (Core.SaveSurface). Exit
+                // code 1 when a save would break. Also how a release is checked: the same seed
+                // written by the last release and by this build.
+                case "--save-check" when i + 2 < args.Length:
+                {
+                    try
+                    {
+                        var verdict = SaveSurface.Read(args[i + 1]).Against(SaveSurface.Read(args[i + 2]));
+                        foreach (string line in verdict.Lines()) Console.WriteLine(line);
+                        return verdict.Safe ? 0 : 1;
                     }
                     catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
                 }
@@ -128,6 +152,14 @@ public static class Program
                     catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
                 }
 
+                // --verify-world-surgery <mod> [--keep <folder>]: adds, links and removes things in a
+                // throwaway copy of a written world; --keep lays the edited files over a folder.
+                case "--verify-world-surgery" when i + 1 < args.Length:
+                {
+                    int keep = Array.IndexOf(args, "--keep");
+                    return Tools.WorldSurgeryChecks.Run(args[i + 1], keep >= 0 && keep + 1 < args.Length ? args[keep + 1] : null);
+                }
+
                 case "--verify-world-editor":
                     return Tools.WorldEditorChecks.Run(i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[++i] : null);
 
@@ -142,6 +174,9 @@ public static class Program
 
                 case "--verify-inspiration":
                     return Tools.InspirationChecks.Run();
+
+                case "--verify-save-surface":
+                    return Tools.SaveSurfaceChecks.Run(i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[++i] : null);
 
                 case "--verify-tenets":
                     return Tools.TenetChecks.Run(options.GameDir);
@@ -275,6 +310,10 @@ public static class Program
                 // With --regenerate-world: write even when this build makes a different world.
                 case "--force":
                     force = true;
+                    break;
+
+                // With --regenerate-world: read at the top, where the regenerate is set up.
+                case "--fresh":
                     break;
 
                 case "--gui-only": 
@@ -618,6 +657,12 @@ public static class Program
                 // is the only cheap way to see what the simulation actually changed.
                 case "--no-formation":
                     cfg.SimulateFormation = false;
+                    break;
+
+                // Realms grown on culture alone and vassals left in the faith their seat was drawn
+                // with: the world as it was made before faith had a say. For the same comparison.
+                case "--no-faith-realms":
+                    cfg.FaithShapesRealms = false;
                     break;
 
                 // The two dials on that simulation. Exposed for the same reason: the only way to
@@ -1134,8 +1179,12 @@ public static class Program
                 // world built and the old one still on disk untouched, because past this point the
                 // folder is cleared.
                 WorldIdentity? before = null;
+                SaveSurface? savesBefore = null;
                 if (regenerate)
                 {
+                    // What saved campaigns hold on to, read while the old files are still there.
+                    try { savesBefore = SaveSurface.Read(modDir); }
+                    catch (IOException) { }
                     before = WorldIdentity.Read(modDir);
                     if (before is null)
                         Console.WriteLine("Same-world check skipped: the mod on disk could not be read as a generated world.");
@@ -1160,12 +1209,28 @@ public static class Program
                 }
 
                 var written = Generator.WriteMod(result, options, modDir);
-                ReplayEdits(result, written, modDir, options);
+                if (fresh)
+                {
+                    // The backup above holds the edits file; left in the mod it would be replayed
+                    // by the next ordinary write, which is what fresh is asked to be rid of.
+                    string overlayPath = Path.Combine(modDir, AppGUI.EditOverlay.FileName);
+                    int dropped = AppGUI.EditOverlay.Load(overlayPath)?.Count ?? 0;
+                    if (File.Exists(overlayPath)) File.Delete(overlayPath);
+                    Console.WriteLine($"  edits: {dropped} saved in the world editor were not carried over, because this is a fresh regenerate; "
+                                      + $"{AppGUI.EditOverlay.FileName} is in the backup");
+                    ModManifest.DropHandEdits(modDir);
+                }
+                else ReplayEdits(result, written, modDir, options);
                 if (historyYears.Count > 0) AcceptHistory(result, written, modDir, options.GameDir, historyYears, historyRules, historyNomads);
 
                 // Last: records what was written, and puts back files changed by hand before it.
                 ModManifest.FinishWrite(modDir);
                 if (before is not null && WorldIdentity.Read(modDir) is { } after) Console.WriteLine(before.Against(after));
+
+                // The write decides the keys, so this can only be said afterwards; the backup
+                // taken above is the way back when it comes out badly.
+                if (savesBefore is not null)
+                    foreach (string line in savesBefore.Against(SaveSurface.Read(modDir)).Lines()) Console.WriteLine(line);
             }
             if (debugImages ?? modDir is null)
                 Core.Stage.Time("debug images", () => Generator.WriteDebugImages(result, outDir, scale));

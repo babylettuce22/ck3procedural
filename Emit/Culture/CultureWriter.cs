@@ -24,9 +24,16 @@ public static class CultureWriter
     /// only vanilla's, exactly as before <see cref="InnovationMap"/> existed.</param>
     public static void WriteAll(string modDir, MapConfig cfg, CultureMap cultures,
         EthnicityMap ethnicityMap, VanillaVocabulary vocab, Rng rng,
-        InnovationMap? generated = null)
+        InnovationMap? generated = null, IReadOnlyDictionary<Title, List<string>>? tradeGoods = null)
     {
-        WritePillars(modDir, cultures);
+        // Each heritage's trade-good tastes, from its home counties' goods and its race. Races only
+        // where they are on: every heritage is Human otherwise, and is drawn as one either way.
+        var demands = HeritageDemands.Assign(cfg.Seed, cultures, tradeGoods,
+            cfg.EnableFantasyEthnicities && cfg.RaceMode != MapConfig.FantasyRaceMode.HumanOnly
+                ? h => ethnicityMap.ByHeritage.TryGetValue(h, out var def) ? def.Archetype : RaceArchetype.Human
+                : null);
+
+        WritePillars(modDir, cultures, demands);
         WriteCultures(modDir, cultures, ethnicityMap);
         WriteNameLists(modDir, cultures);
         WriteHistory(modDir, cfg, cultures, vocab, rng, generated);
@@ -34,6 +41,8 @@ public static class CultureWriter
 
         Console.WriteLine($"  cultures written: {cultures.Cultures.Count} cultures, " +
                           $"{cultures.Heritages.Count} heritages and languages");
+        foreach (string line in HeritageDemands.Summary(demands))
+            Console.WriteLine($"    heritage demands, {line}");
     }
 
     /// <summary>
@@ -41,9 +50,12 @@ public static class CultureWriter
     ///
     /// Both are near-empty declarations by design: a pillar's gameplay lives in the triggers and
     /// modifiers that reference it, and the two scripted triggers here are vanilla's own, so the
-    /// generated pillars behave exactly as base-game ones do in the culture interface.
+    /// generated pillars behave exactly as base-game ones do in the culture interface. The one
+    /// thing a heritage carries itself is its parameters: the trade goods its people's housing,
+    /// courts and temples want (<see cref="HeritageDemands"/>), which vanilla's buildings read.
     /// </summary>
-    private static void WritePillars(string modDir, CultureMap cultures)
+    private static void WritePillars(string modDir, CultureMap cultures,
+        IReadOnlyDictionary<Heritage, HeritageDemands.Pick> demands)
     {
         string dir = Path.Combine(modDir, "common", "culture", "pillars");
         Directory.CreateDirectory(dir);
@@ -62,7 +74,12 @@ public static class CultureWriter
                 // ignores whitespace, so this was never a functional bug -- only an invisible one.
                 b.Field("audio_parameter", AudioParameterFor(heritage));
 
-                using (b.Block("parameters")) { }
+                demands.TryGetValue(heritage, out var demand);
+                if (demand is not null) b.Comment(demand.Reason);
+
+                using (b.Block("parameters"))
+                    foreach (string parameter in demand?.Parameters ?? [])
+                        b.Field(parameter, "yes");
 
                 using (b.Block("is_shown"))
                     b.Inline("heritage_is_shown_trigger", $"HERITAGE = {heritage.Key}");

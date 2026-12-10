@@ -19,11 +19,29 @@ public sealed class EditableWorldFile
     public byte[] SavedBytes { get; private set; }
     public GuiDocument? Script { get; }
 
-    public EditableWorldFile(string path, bool script)
+    /// <summary>
+    /// Whether the text the ranges address is already not what is on disk: a file opened over
+    /// pending text (see the constructor), until a save writes it.
+    /// </summary>
+    public bool Restructured { get; private set; }
+
+    /// <summary>A file the mod does not have yet: nothing on disk to check against or back up.</summary>
+    public bool IsNew { get; private set; }
+
+    /// <summary>
+    /// Opens the file at <paramref name="path"/>. With <paramref name="pending"/>, the text the
+    /// editor works on is that and not the disk's: how a structural change (an entry added or
+    /// removed, see <see cref="Core.WorldSurgery"/>) is carried into a reopened world without
+    /// being written. The disk stays the baseline for saving, and a file that is not there at
+    /// all is new.
+    /// </summary>
+    public EditableWorldFile(string path, bool script, string? pending = null)
     {
         Path = System.IO.Path.GetFullPath(path);
-        SavedBytes = File.ReadAllBytes(Path);
-        Original = Utf8.GetString(SavedBytes);
+        IsNew = !File.Exists(Path);
+        SavedBytes = IsNew ? [] : File.ReadAllBytes(Path);
+        Original = pending ?? Utf8.GetString(SavedBytes);
+        Restructured = pending is not null && (IsNew || !Utf8.GetBytes(pending).AsSpan().SequenceEqual(SavedBytes));
         if (!script) return;
         Script = GuiParser.Parse(Original, Path);
         if (Script.Print() != Original)
@@ -167,7 +185,7 @@ public sealed class EditableWorldFile
     public byte[] Bytes() => Utf8.GetBytes(Render());
     // Compared by edit table rather than by re-rendering the file: this is asked after every
     // property change for every loaded file, and the character history alone is megabytes.
-    public bool Changed => _edits.Count != _savedEdits.Count
+    public bool Changed => Restructured || _edits.Count != _savedEdits.Count
         || _edits.Any(e => !_savedEdits.TryGetValue(e.Key, out string? saved) || saved != e.Value)
         || !_moves.SequenceEqual(_savedMoves);
     public void Revert()
@@ -206,6 +224,8 @@ public sealed class EditableWorldFile
     public void Accept(byte[] bytes)
     {
         SavedBytes = bytes;
+        Restructured = false;
+        IsNew = false;
         _savedEdits = new(_edits);
         _savedMoves = [.. _moves];
     }

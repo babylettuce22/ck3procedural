@@ -191,7 +191,8 @@ public static class Realms
         int baronyCount = 0,
         AzgaarImport? azgaar = null,
         CultureMap? cultures = null,
-        StatedCountries? stated = null)
+        StatedCountries? stated = null,
+        Dictionary<Title, int>? creed = null)
     {
         // An Azgaar export's states when it drew any; otherwise whatever countries the caller
         // stated (vanilla's own realms, on a world of vanilla titles); otherwise none, and realms
@@ -266,7 +267,7 @@ public static class Realms
             int deJureKingdoms = all.Count(t => t.Tier == "k" && weight.GetValueOrDefault(t) > 0);
 
             var history = Formation.Run(nonWildCounties, countyAdj, development, cultures,
-                                        cfg, deJureKingdoms);
+                                        cfg, deJureKingdoms, creed);
 
             var formed = FromFormation(history, all, development, weight, holderCounty, countyAdj, cfg, rng);
             formed.CountyAdjacency = countyAdj;

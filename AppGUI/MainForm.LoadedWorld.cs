@@ -22,7 +22,9 @@ public sealed partial class MainForm
         _realmGraphBuilt = false;
         _realmFocus.Clear();
         ClearLoadedFrames();
+        _loadedViews.Clear();
         _loadedWorld = loaded;
+        if (_people is { Visible: true }) _people.Retarget(loaded);
         _loadedFieldShown = null;
         _sourceShown = false;   // nothing reloads the generator's source over the mod's heightmap
         _solid.SetField(null, null, "Nothing to show.");
@@ -213,6 +215,7 @@ public sealed partial class MainForm
             SelectLoadedView(_view);
             foreach (var bitmap in stale) bitmap.Dispose();
             foreach (var inspector in _inspectors.Values) inspector.RefreshLoaded();
+            if (_people is { Visible: true }) _people.RefreshValues();
             // The 3D view's drape too; not the ground, which no edit here changes and is seconds to redraw.
             if (_drape.SelectedItem is string drape && drape != "CK3 ground") UpdateDrape();
         });
@@ -234,15 +237,26 @@ public sealed partial class MainForm
     {
         if (_loadedWorld is null || _busy) return false;
         foreach (var inspector in _inspectors.Values.Where(i => i.Visible)) inspector.CommitGrid();
-        if (!ConfirmLoadedProblems()) return false;
+        if (!ConfirmLoadedProblems() || !ConfirmLoadedSaves()) return false;
         try
         {
             int count;
+            bool newGamesOnly = _loadedWorld.World.PendingNewGamesOnly;
+            bool structural = _loadedWorld.World.RevertNeedsReopen;
             using (new WaitCursorFor(this)) count = _loadedWorld.World.Save();
+            ForgetOtherLoadedViews();
             ShowLoadedPending();
-            _status.Text = count == 0 ? "No changes to save" : $"Saved {count} files in the loaded world";
+            if (structural)
+                Console.WriteLine("Things added and removed, holders, lieges and family links are saved in the mod's files but are not "
+                                  + "recorded for a regenerate: generating this mod again writes the generator's own people and titles.");
+            _status.Text = count == 0 ? "No changes to save"
+                : $"Saved {count} files in the loaded world"
+                  + (newGamesOnly ? ". De jure moves and county culture, faith and holdings apply to new games; a campaign in progress keeps its own" : "");
             if (count > 0)
             {
+                if (newGamesOnly)
+                    Console.WriteLine("Names and colours reach a campaign already in progress. De jure moves and anything in the history "
+                                      + "files (a county's culture, faith and holdings) are only read when a new game starts.");
                 Console.WriteLine($"Saved {count} files. Original files backed up to: {_loadedWorld.World.LastBackup}");
                 RecordLoadedEdits();
             }
@@ -254,6 +268,40 @@ public sealed partial class MainForm
             MessageBox.Show(this, ex.Message, "Could not save world", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
+    }
+
+    /// <summary>
+    /// Asks before a save that would break campaigns already saved on this world
+    /// (<see cref="SaveSurface"/>): a title key gone, a barony on another province, cultures out
+    /// of step. Nothing the editor offers today does that, so this is a guard for what it grows
+    /// into; what a save would merely drop goes to the log. Returns false when the user went back.
+    /// </summary>
+    private bool ConfirmLoadedSaves()
+    {
+        if (_loadedWorld is null || !_loadedWorld.World.ChangedFiles.Any()) return true;
+
+        SaveVerdict verdict;
+        try { using (new WaitCursorFor(this)) verdict = _loadedWorld.World.SaveCheck(); }
+        catch (IOException ex) { Console.WriteLine($"Save check skipped: {ex.Message}"); return true; }
+        if (!verdict.Safe || verdict.Losses.Count > 0)
+            foreach (string line in verdict.Lines()) Console.WriteLine(line);
+        if (verdict.Safe) return true;
+
+        var back = new TaskDialogButton("Go back");
+        var save = new TaskDialogButton("Save anyway");
+        var page = new TaskDialogPage
+        {
+            Caption = "Saved campaigns",
+            Heading = "These edits would break campaigns saved on this world",
+            Text = string.Join("\n", verdict.Breaking.Select(b => "• " + b))
+                 + "\n\nA new game is unaffected. If you have no campaign in progress on this world, saving is fine.",
+            Icon = TaskDialogIcon.Warning,
+            Buttons = { back, save },
+            DefaultButton = back,
+        };
+        if (TaskDialog.ShowDialog(this, page) == save) return true;
+        _status.Text = "Not saved: the edits would break saved campaigns (see the log)";
+        return false;
     }
 
     /// <summary>
@@ -336,6 +384,9 @@ public sealed partial class MainForm
     {
         if (_loadedWorld is null || !ConfirmLoadedEdits()) return;
         foreach (var inspector in _inspectors.Values) { inspector.Inspect([]); inspector.Hide(); }
+        _people?.Hide();
+        _people?.Retarget(null);
+        _loadedViews.Clear();
         _loadedWorld = null;
         _realmFocus.Clear();
         _paintOn = false;

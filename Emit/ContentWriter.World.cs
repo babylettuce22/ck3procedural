@@ -373,9 +373,17 @@ public static partial class ContentWriter
         // Nor does it place the additional bookmarks: they sit around the applied year, not the one
         // the formation runs to, and are read from its frames and the history's (see HistoryEras).
         if (applied is not null) formationCfg.AdditionalBookmarks = false;
+
+        // Where the religions will lie, for the formation to weigh a realm's creed beside its
+        // people. Only the ground: the faiths themselves need the governments, which need the realms.
+        var creed = cfg.FaithShapesRealms && cfg.SimulateFormation
+            ? Core.Stage.Time("religion ground", () => MapGen.Faiths.ReligionGround(
+                empires, provinces, order, landCount, provinceTerrain, cfg, azgaar))
+            : null;
+
         var realms = Core.Stage.Time("realms", () => Realms.Build(
                     empires, development, wilderness, formationCfg, new Rng(cfg.Seed ^ 0x2E17), provinces, order,
-                    baronyCount, azgaar, cultures, vanillaRealms));
+                    baronyCount, azgaar, cultures, vanillaRealms, creed));
 
         // After the realm pass, never during it — see Realms.CrownHegemon for why granting it any
         // earlier would have made one ruler the liege of the whole map.
@@ -415,7 +423,20 @@ public static partial class ContentWriter
 
         var faiths = Core.Stage.Time("faiths", () => MapGen.Faiths.Build(empires, provinces, order,
             landCount, provinceTerrain, development, governments, vocabulary, wilderness, cfg, worldCenters,
-            new Rng(cfg.Seed ^ 0x0FA1), azgaar, cultures));
+            MapGen.Faiths.Stream(cfg), azgaar, cultures));
+
+        // The formation was told where the religions would lie before they existed. Said out loud
+        // if it was told wrong, because nothing else would show it: realms would merely have been
+        // grown against borders that are not there.
+        if (creed is not null && !faiths.ImportedStructure)
+        {
+            int astray = creed.Where(kv => faiths.ByCounty.ContainsKey(kv.Key))
+                .GroupBy(kv => kv.Value)
+                .Sum(g => g.Select(kv => faiths.ByCounty[kv.Key].Religion).Distinct().Count() - 1);
+            if (astray > 0)
+                Console.WriteLine($"  WARNING: the religion ground the realms were grown on disagrees with the faiths built " +
+                                  $"after it ({astray} regions split) — Faiths.ReligionGround and Faiths.Build have drifted apart");
+        }
 
         // The Tier 1 renamer only runs when the structure is still ours. Built from the export's
         // own tree, the faiths already carry its names, and a rename by majority vote could only
@@ -433,6 +454,13 @@ public static partial class ContentWriter
             faiths = Core.Stage.Time("vanilla faiths", () => VanillaIdentities.SettleFaiths(faiths, cultures,
                 development, VanillaCatalog.Read(gameDir), vocabulary, new Rng(cfg.Seed ^ 0x7A12),
                 titlePlan?.State.ToDictionary(kv => kv.Key, kv => kv.Value.Faith)));
+
+        // The faiths are final and nothing has read a ruler's yet: a vassal's seat may take his
+        // liege's. Against the formation's own realms on a world with a history applied too, since
+        // those are the realms the history's conversions were run on from. Not on an export, whose
+        // religions are where the export put them.
+        if (cfg.FaithShapesRealms && azgaar is null)
+            MapGen.Faiths.LeanToLieges(faiths, realms, cfg);
 
         // On the system shipping, not on a county being wild: both dummies are born with this culture
         // and faith, and county_has_unsettled_identity_trigger reads them off the k_gen_wilderness

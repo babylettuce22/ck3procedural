@@ -125,4 +125,46 @@ public static class InteractionWriter
 
         patch.Ship(modDir);
     }
+
+    /// <summary>
+    /// Keeps personal schemes off the wilderness and ruins dummies.
+    ///
+    /// Seen in play: an AI count running "Learn the Language of The Wilds" against the wilderness
+    /// dummy. The scheme interactions list <c>neighboring_rulers</c> among their AI targets — the
+    /// dummy, for most of the map — and <c>learn_language</c> and <c>study_faith</c> ask nothing of
+    /// the target beyond age, range and not being imprisoned, so <c>incapable</c> does not stop
+    /// them. The Unsettled culture has its own language and faith, which makes the dummy a
+    /// permanently attractive teacher.
+    ///
+    /// All nine interactions in the file get the guard, not only the two known to be open: the
+    /// rest lean on scheme-side tests of the target that vanilla is free to change, and none of
+    /// them (murder least of all) should ever be offered against a dummy. As with the poems, the
+    /// guard sits in <c>is_shown</c>, which the engine evaluates per AI target candidate.
+    /// </summary>
+    public static void PatchSchemeInteractions(string modDir, string gameDir)
+    {
+        var patch = VanillaPatch.Open(gameDir, "scheme interactions",
+            "common", "character_interactions", "00_scheme_interactions.txt");
+
+        if (patch is null) return;
+
+        string guard =
+            "\n\t\tscope:recipient = {\n"
+            + "\t\t\tNOT = { has_trait = wilderness }\n"
+            + "\t\t\tNOT = { government_has_flag = government_is_wilderness }\n"
+            + "\t\t}\n";
+
+        string[] interactions =
+        [
+            "start_murder_interaction", "start_abduct", "befriend_interaction", "seduce_interaction",
+            "court_interaction", "sway_interaction", "learn_language_interaction",
+            "study_faith_interaction", "influence_house_ambition_interaction",
+        ];
+
+        foreach (var interaction in interactions)
+            patch.InsertAfter($"{interaction} is_shown", guard,
+                $"{interaction} = {{", "\n\tis_shown = {");
+
+        patch.Ship(modDir);
+    }
 }

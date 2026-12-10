@@ -67,6 +67,11 @@ public static class Regeneration
         File.WriteAllText(settings, recorded.SettingsJson);
 
         var args = new List<string> { "--settings", settings, "--heightmap", recorded.Heightmap };
+
+        // A world recorded before faith had a say in realms was made without it, and the setting
+        // is on by default: left to the default, writing the world again would redraw its realms.
+        if (!recorded.SettingsJson.Contains("\"" + nameof(Config.MapConfig.FaithShapesRealms) + "\"", StringComparison.Ordinal))
+            args.Add("--no-faith-realms");
         if (recorded.Azgaar is { } azgaar) { args.Add("--azgaar"); args.Add(azgaar); }
         if (!recorded.History) args.Add("--no-history");
         args.Add("--mod");
@@ -167,6 +172,6 @@ public sealed record WorldIdentity(
         return (all ? "The same world: " : "Not entirely the same world: ")
                + $"{titles:N0} of {Titles.Count:N0} titles, {cultures} of {Cultures.Count} cultures, {faiths} of {Faiths.Count} faiths "
                + $"and {rulers:N0} of {Rulers.Count:N0} rulers are there again under the same key and name"
-               + (all ? "." : ". A campaign saved on the old world may not load cleanly on this one; the old world's files are in the backup named above.");
+               + (all ? "." : ". The old world's files are in the backup named above; what this means for saved campaigns is on the save check's lines.");
     }
 }

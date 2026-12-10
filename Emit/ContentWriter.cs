@@ -269,7 +269,7 @@ public static partial class ContentWriter
 
         Core.Stage.Time("culture files",
             () => CultureWriter.WriteAll(modDir, cfg, generatedCultures.Declared(), ethnicities, vocabulary,
-                new Rng(cfg.Seed ^ 0x0C1A), retinues?.Innovations));
+                new Rng(cfg.Seed ^ 0x0C1A), retinues?.Innovations, tradeGoods));
 
         // The high elves' Great Work names, in their own tongues. Only where the Fantasy set ships
         // (the same condition as StaticFileWriter.Fantasy), on an Rng of its own.
@@ -418,6 +418,10 @@ public static partial class ContentWriter
         if (cfg.EnableWilderness)
             Core.Stage.Time("poetry interactions",
                 () => InteractionWriter.PatchPoetryInteractions(modDir, gameDir));
+
+        if (cfg.EnableWilderness)
+            Core.Stage.Time("scheme interactions",
+                () => InteractionWriter.PatchSchemeInteractions(modDir, gameDir));
 
         // These two come before the split below rather than in either half of it, because both
         // halves need them: the history branch reads `flatmap` for the struggle art and reads

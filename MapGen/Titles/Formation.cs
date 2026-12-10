@@ -410,6 +410,15 @@ public static class Formation
         public required Dictionary<Title, HashSet<Title>> Adjacent { get; init; }
         public required Dictionary<Title, int> Development { get; init; }
         public required Dictionary<Title, Culture> CountyCulture { get; init; }
+
+        /// <summary>
+        /// Each county's religion, by region number, or null when faith does not count towards a
+        /// realm's cohesion (<see cref="MapConfig.FaithShapesRealms"/> off, an import, or the
+        /// History workspace, which runs on culture alone). The religion rather than the faith:
+        /// realms are grown before the faiths are cut, and only the religions' ground is known this
+        /// early. See <see cref="Faiths.ReligionGround"/>.
+        /// </summary>
+        public Dictionary<Title, int>? CountyCreed { get; init; }
         public required List<FormationEvent> Events { get; init; }
 
         /// <summary>Counties per de jure kingdom, which is what a realm's action rate scales with.</summary>
@@ -502,7 +511,8 @@ public static class Formation
         Dictionary<Title, int> development,
         CultureMap cultures,
         MapConfig cfg,
-        int deJureKingdoms)
+        int deJureKingdoms,
+        Dictionary<Title, int>? creed = null)
     {
         // Capped so the simulation never begins before year 1. CK3 history files cannot carry a
         // negative date, and the event log is dated from here — nothing emits it yet, but a run
@@ -542,6 +552,7 @@ public static class Formation
             Adjacent = countyAdj,
             Development = development,
             CountyCulture = ordered.ToDictionary(c => c, cultures.For),
+            CountyCreed = creed,
             Events = [],
             AvgKingdom = avgKingdom,
             // Tighter than a de jure kingdom at the low end, so that realms of kingdom size and up
@@ -739,6 +750,7 @@ public static class Formation
             Adjacent = sim.Adjacent,
             Development = sim.Development,
             CountyCulture = sim.CountyCulture,
+            CountyCreed = sim.CountyCreed,
             Events = [],
             AvgKingdom = sim.AvgKingdom,
             Reach = sim.Reach,
@@ -877,6 +889,9 @@ public static class Formation
         return land * Cohesion(sim, p);
     }
 
+    /// <summary>How much of a realm's homogeneity is its religion rather than its people, where faith counts at all.</summary>
+    private const double CreedWeight = 0.35;
+
     /// <summary>
     /// How well a realm holds together, 0.15 to 1. Capped at 1 rather than above it so that
     /// <c>1 - cohesion</c> is a usable measure of how close it is to coming apart — see
@@ -899,6 +914,20 @@ public static class Formation
             if (sim.CountyCulture.TryGetValue(c, out var culture) && culture == p.Culture) same++;
 
         double homogeneity = (double)same / p.Counties.Count;
+
+        // Where faith counts, a realm is of one people and one creed or it is not quite one realm:
+        // the counties that pray as the capital does make up part of the measure culture used to
+        // make up alone. A realm of one people split between two religions loses up to
+        // CreedWeight of its homogeneity; a conquered people of the capital's religion is no longer
+        // wholly foreign. A realm entirely of its capital's people and creed scores 1 either way.
+        if (sim.CountyCreed is { } creed && creed.TryGetValue(p.Capital, out int own))
+        {
+            int pray = 0;
+            foreach (var c in p.Counties)
+                if (creed.TryGetValue(c, out int theirs) && theirs == own) pray++;
+
+            homogeneity = (1.0 - CreedWeight) * homogeneity + CreedWeight * pray / p.Counties.Count;
+        }
         double age = Math.Min(1.0, (sim.Year - p.Founded) / 150.0);
 
         return Math.Clamp(

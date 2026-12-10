@@ -50,14 +50,22 @@ public sealed class LoadedWorldView
     /// </summary>
     public IReadOnlyList<Core.WorldProblem> ProblemsAtOpen { get; }
 
-    public LoadedWorldView(LoadedWorld world)
+    /// <param name="earlier">
+    /// The view of the world this one was restructured from (<see cref="LoadedWorld.Restructure"/>).
+    /// What "as opened" means carries over from it — the values a save compares against, the
+    /// problems the world came with, the colours nobody has changed — and so does the province
+    /// raster, which no edit here touches.
+    /// </param>
+    public LoadedWorldView(LoadedWorld world, LoadedWorldView? earlier = null)
     {
         World = world;
-        Carry = new LoadedEditCarry(world);
-        ProblemsAtOpen = Core.WorldChecks.Run(world);
-        Raster = WorldRaster.Read(world);
+        Carry = new LoadedEditCarry(world, earlier?.Carry);
+        ProblemsAtOpen = earlier?.ProblemsAtOpen ?? Core.WorldChecks.Run(world);
+        Raster = earlier?.Raster ?? WorldRaster.Read(world);
+        GameDir = earlier?.GameDir;
         _entries = world.Entries.ToDictionary(e => (e.Kind, e.Key));
-        _openedColours = world.Titles.ToDictionary(p => p.Key, p => p.Value.Field("color")?.Read() ?? "");
+        _openedColours = world.Titles.ToDictionary(p => p.Key,
+            p => earlier?._openedColours.GetValueOrDefault(p.Key) ?? p.Value.Field("color")?.Read() ?? "");
 
         var perTier = new Dictionary<string, int>();
         foreach (var entry in world.Titles.Values)

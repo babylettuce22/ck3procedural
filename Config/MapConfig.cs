@@ -3388,6 +3388,28 @@ public sealed class MapConfig : CustomTypeDescriptor
     public bool SimulateFormation { get; set; } = true;
 
     /// <summary>
+    /// Whether faith has a say in the political map. Two things, both at generation:
+    ///
+    /// a realm's cohesion in <see cref="MapGen.Formation"/> counts the counties of its capital's
+    /// religion beside the counties of its capital's people, so realms that straddle a religious
+    /// border fray and ones that sit inside a religion hold (the religion, not the faith: realms
+    /// are grown before the faiths are cut, see <see cref="MapGen.Faiths.ReligionGround"/>);
+    ///
+    /// and once both exist, a vassal's seat may take his liege's faith
+    /// (<see cref="MapGen.Faiths.LeanToLieges"/>), so fewer lords start under a liege who prays
+    /// differently.
+    ///
+    /// Off, realms are grown on culture alone and every ruler prays as his seat was drawn, which
+    /// is how every world before this was made.
+    /// </summary>
+    [Category("11 Rulers")]
+    [DisplayName("Faith Shapes Realms")]
+    [AzgaarIncompat("An export states its own countries and religions, so neither half applies: realms are " +
+                    "not grown, and the faiths are the export's to place.")]
+    [Description("Realms and faiths are fitted to each other. A realm that spans two religions holds together less well than one inside a single religion, so realm borders tend to follow religious ones; and a vassal whose seat prays differently from his liege's may start converted to the liege's faith. Off, realms form on culture alone and vassals keep whatever faith their seat was drawn with.")]
+    public bool FaithShapesRealms { get; set; } = true;
+
+    /// <summary>
     /// How long the formation simulation runs before the start date, in years. Ticked a reign at a
     /// time, so this divided by 25 is how many rounds of conquest the map has been through.
     /// </summary>

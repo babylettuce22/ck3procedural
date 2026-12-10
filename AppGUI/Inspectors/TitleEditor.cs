@@ -88,6 +88,9 @@ public sealed class TitleEditor : UserControl
     /// <summary>Raised when the picked titles change, for whoever is showing the inspector.</summary>
     public event Action<IReadOnlyList<Title>>? SelectionChanged;
 
+    /// <summary>The titles selected in the tree just now.</summary>
+    public IReadOnlyList<Title> Selected => _selected;
+
     private const string EditedMark = "• ";
 
     public TitleEditor(WorldEdits edits)

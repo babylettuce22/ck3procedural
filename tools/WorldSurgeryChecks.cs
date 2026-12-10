@@ -1,0 +1,240 @@
+using Ck3MapGen.Core;
+
+namespace Ck3MapGen.Tools;
+
+/// <summary>
+/// Exercises the structural edits (<see cref="WorldSurgery"/>) on a throwaway copy of a real
+/// written world: things added, linked and removed, the undo chain across them, what the world
+/// check and the save check make of the result, and a save and reopen at the end. With
+/// <c>--keep &lt;folder&gt;</c> the edited copy's script files are left there, to load in the game.
+/// </summary>
+internal static class WorldSurgeryChecks
+{
+    public static int Run(string source, string? keep)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "Ck3MapGen-world-surgery-" + Guid.NewGuid().ToString("N"));
+        string mod = Path.Combine(root, "world");
+        try
+        {
+            // Everything the editor reads, and not the map's images.
+            foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+            {
+                string relative = Path.GetRelativePath(source, file);
+                string top = relative.Split(Path.DirectorySeparatorChar)[0];
+                bool wanted = top is "common" or "history" or "localization" or "events"
+                              || top == "map_data" && (Path.GetExtension(file) is ".csv" or ".map" or ".txt" || Path.GetFileName(file) == "provinces.png")
+                              || !relative.Contains(Path.DirectorySeparatorChar) && Path.GetExtension(file) is ".mod" or ".txt" or ".json";
+                if (!wanted) continue;
+                string to = Path.Combine(mod, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.Copy(file, to);
+            }
+
+            var opened = LoadedWorld.Open(mod);
+            var problemsAtOpen = WorldChecks.Run(opened);
+            int Serious(LoadedWorld w) => WorldChecks.New(problemsAtOpen, WorldChecks.Run(w)).Count(p => p.Serious);
+            string Problems(LoadedWorld w) => string.Concat(WorldChecks.New(problemsAtOpen, WorldChecks.Run(w)).Where(p => p.Serious).Take(5).Select(p => "\n    " + p));
+
+            string culture = opened.Entries.First(e => e.Kind == "Culture").Key;
+            string faith = opened.Entries.First(e => e.Kind == "Faith").Key;
+            string duchy = opened.Titles.Keys.First(k => k[0] == 'd' && opened.Holders.ContainsKey(k));
+            string wasHolder = opened.Holders[duchy];
+            string county = opened.Titles.Keys.First(k => k[0] == 'c');
+            // Two counties to give away, from someone who keeps a third: a ruler needs land.
+            var spare = opened.Holders.Where(h => h.Key[0] == 'c').GroupBy(h => h.Value).First(g => g.Count() >= 3).Select(h => h.Key).ToList();
+
+            // --- A dynasty, two people, and a title to hold ---------------------------------------
+            var s = new WorldSurgery(opened);
+            string house = s.AddDynasty("Testwright", culture);
+            string lord = s.AddCharacter(new("Aldous", false, culture, faith, "860.2.3") { House = house });
+            string lady = s.AddCharacter(new("Berga", true, culture, faith, "862.5.9"));
+            Reject(() => s.SetHolder(duchy, lord), "A duchy cannot go to someone with no county");
+            s.SetHolder(spare[0], lord);
+            s.SetHolder(duchy, lord);
+            var world = s.Apply("Add a dynasty and its lord");
+            Check(world.Characters.ContainsKey(lord) && world.Characters[lord].Name == "Aldous" && world.Houses.ContainsKey(house)
+                  && world.Characters[lord].Value("dynasty_house") == house, "A new dynasty, house and characters are in the reopened world");
+            Check(world.Localized(world.Houses[house].Key.Replace("house_", "dynn_")) == "Testwright" && world.Houses[house].Name == "Testwright", "The new dynasty has its name");
+            Check(world.Holders[duchy] == lord, "The duchy has its new holder at the start date");
+            Check(!opened.Characters.ContainsKey(lord) && opened.Holders[duchy] == wasHolder && !opened.ChangedFiles.Any(), "The world it was made from is untouched");
+            Check(world.Earlier == opened && opened.Later == world && world.History[0] == "Add a dynasty and its lord", "The two worlds are linked for undo");
+            Check(world.ChangedFiles.Any() && !Directory.EnumerateFiles(mod, "*.tmp", SearchOption.AllDirectories).Any()
+                  && !File.ReadAllText(Path.Combine(mod, WorldSurgery.CharactersFile)).Contains(lord), "Nothing is written until a save");
+            Check(Serious(world) == 0, "The world check is quiet about the additions" + Problems(world));
+            Check(world.SaveCheck().Safe, "Adding people and a dynasty is safe for saved campaigns");
+
+            // --- Family ---------------------------------------------------------------------------
+            s = new WorldSurgery(world);
+            string child = s.AddCharacter(new("Cyne", false, culture, faith, "885.1.1") { House = house, Father = lord, Mother = lady });
+            s.Marry(lord, lady, "880.6.1");
+            s.SetTrait(lord, "brave", true);
+            s.SetTrait(lord, "just", true);
+            s.SetLifeDate(lady, death: true, "899.3.3");
+            s.SetLifeDate(lord, death: false, "859.12.30");
+            world = s.Apply("Family");
+            Check(world.SpousesOf(lord).SequenceEqual([lady]) && world.SpousesOf(lady).SequenceEqual([lord])
+                  && world.MarriagesOf(lady)[0].Date == "880.6.1", "A marriage reads back from both sides");
+            Check(world.ChildrenOf(lord).Select(c => c.Key).SequenceEqual([child]) && world.ChildrenOf(lady).Count == 1
+                  && world.Characters[child].Value("father") == lord && world.Characters[child].Value("mother") == lady, "A child knows both parents");
+            var traits = world.Characters[lord].Fields.Where(f => f.Name.StartsWith("trait")).Select(f => f.Read()).ToList();
+            Check(traits.SequenceEqual(["brave", "just"]), "Traits are added in order: " + string.Join(" ", traits));
+            Check(world.Characters[lady].Value("Death date") == "899.3.3" && world.Characters[lord].Value("Birth date") == "859.12.30", "Birth and death dates move");
+
+            s = new WorldSurgery(world);
+            s.SetTrait(lord, "brave", false);
+            s.SetLifeDate(lady, death: true, null);
+            s.Unmarry(lady, lord);
+            s.SetCharacterLine(child, "mother", null);
+            var undone = s.Apply("Take family back");
+            Check(undone.SpousesOf(lord).Count == 0 && undone.Characters[lady].Value("Death date") == "" && undone.Characters[child].Value("mother") == ""
+                  && undone.Characters[lord].Fields.Count(f => f.Name.StartsWith("trait")) == 1, "Each family edit can be taken back");
+            Reject(() => new WorldSurgery(world).SetCharacterLine(lord, "father", child), "A descendant cannot be made a parent");
+            Reject(() => new WorldSurgery(world).SetCharacterLine(child, "mother", lord), "A mother has to be a woman");
+            Reject(() => new WorldSurgery(world).Marry(lord, lady, "881.1.1"), "A couple cannot marry twice");
+            Reject(() => new WorldSurgery(world).SetLifeDate(lord, false, "the ides of March"), "A date has to be a date");
+
+            // --- Holders and lieges ---------------------------------------------------------------
+            string liegeBefore = world.Lieges.GetValueOrDefault(duchy) ?? "";
+            string other = world.Titles.Keys.First(k => k[0] is 'k' or 'e' && k != liegeBefore && world.Holders.ContainsKey(k));
+            s = new WorldSurgery(world);
+            s.SetLiege(duchy, other);
+            var moved = s.Apply("New liege");
+            Check(moved.Lieges[duchy] == other, $"A title's liege changes ({liegeBefore} to {other})");
+            s = new WorldSurgery(moved);
+            s.SetLiege(duchy, null);
+            s.SetHolder(county, null);
+            var freed = s.Apply("Independent");
+            Check(!freed.Lieges.ContainsKey(duchy) && !freed.Holders.ContainsKey(county), "A title can be made independent, or left with no holder");
+            Reject(() => new WorldSurgery(moved).SetLiege(other, duchy), "A circle of lieges is refused");
+            Reject(() => new WorldSurgery(world).SetHolder(duchy, "gen_char_nobody"), "A holder has to exist");
+            Reject(() => new WorldSurgery(world).AddCharacter(new("Early", false, culture, faith, "850.1.1") { Father = lord }), "A child cannot be older than their father");
+            Reject(() => new WorldSurgery(world).AddCharacter(new("Soon", false, culture, faith, "865.1.1") { Father = lord }), "A father cannot be a small child");
+            Reject(() => new WorldSurgery(world).SetCharacterLine(lady, "father", child), "A parent born after their child is refused");
+
+            // --- Titles ---------------------------------------------------------------------------
+            string empire = world.Titles.Keys.First(k => k[0] == 'e' && k.StartsWith("e_gen"));
+            s = new WorldSurgery(world);
+            string kingdom = s.AddTitle('k', "Ünder Test", empire, county, (10, 200, 30));
+            s.SetHolder(spare[1], child);
+            s.SetHolder(kingdom, child);
+            world = s.Apply("Add a kingdom");
+            Check(kingdom == "k_ed_under_test" && world.Titles[kingdom].Parent?.Key == empire && world.Titles[kingdom].Name == "Ünder Test"
+                  && world.Titles[kingdom].Value("color") == "10 200 30" && world.Titles[kingdom].Value("capital") == county
+                  && world.Holders[kingdom] == child, "A new kingdom sits under its empire with a name, colour, capital and holder: "
+                  + $"{kingdom} under {world.Titles[kingdom].Parent?.Key}, {world.Titles[kingdom].Name}, {world.Titles[kingdom].Value("color")}, {world.Titles[kingdom].Value("capital")}, {world.Holders.GetValueOrDefault(kingdom)}");
+            Check(Serious(world) == 0, "The world check is quiet about the new kingdom" + Problems(world));
+            Check(world.SaveCheck().Safe, "A new title is safe for saved campaigns");
+            Reject(() => new WorldSurgery(world).DeleteTitle(empire), "A title with others under it cannot be removed");
+            Reject(() => new WorldSurgery(world).DeleteTitle(county), "A county cannot be removed");
+            Reject(() => new WorldSurgery(world).AddTitle('d', "Up", county, county, (1, 2, 3)), "A de jure liege has to outrank the title");
+            Reject(() => new WorldSurgery(world).DeleteCharacter(child), "A title holder cannot be removed");
+
+            s = new WorldSurgery(world);
+            s.DeleteTitle(kingdom);
+            var without = s.Apply("Remove the kingdom");
+            Check(!without.Titles.ContainsKey(kingdom) && !without.Holders.ContainsKey(kingdom) && !without.LocKeys.Contains(kingdom)
+                  && Serious(without) == 0, "The kingdom goes with its history and name" + Problems(without));
+            Check(without.SaveCheck().Safe, "Removing a title nobody has saved is safe");
+
+            // --- Cultures and faiths --------------------------------------------------------------
+            s = new WorldSurgery(world);
+            string newCulture = s.DuplicateCulture(culture, "Testish");
+            string newFaith = s.DuplicateFaith(faith, "Testism");
+            world = s.Apply("Copy a culture and a faith");
+            var cultures = world.Entries.Where(e => e.Kind == "Culture").ToList();
+            Check(cultures[^1].Key == newCulture && cultures[^1].Name == "Testish" && cultures[^1].Value("ethos") == cultures.First(c => c.Key == culture).Value("ethos"),
+                "A copied culture is last in the file, with its own name");
+            Check(world.Entries.Any(e => e.Kind == "Faith" && e.Key == newFaith && e.Name == "Testism"), "A copied faith has its own name");
+            Check(world.Text(WorldSurgery.RitesFile) is not { } rites || rites.Contains($"faith = {newFaith}"), "The copied faith has a main rite of its own");
+            var verdict = world.SaveCheck();
+            Check(verdict.Safe, "A culture added last and a new faith are safe for saved campaigns" + string.Concat(verdict.Lines().Select(l => "\n    " + l)));
+            Check(Serious(world) == 0, "The world check is quiet about the copies" + Problems(world));
+
+            // A character and a county can take them, through the ordinary fields.
+            world.Characters[lord].Field("culture")!.Write!(newCulture);
+            world.Characters[lord].Field("religion")!.Write!(newFaith);
+            world.Checkpoint();
+            Check(world.Characters[lord].Value("culture") == newCulture && world.CanUndo, "The copies can be chosen like any other");
+
+            string middle = cultures[cultures.Count / 2].Key;
+            s = new WorldSurgery(world);
+            s.DeleteCulture(middle, newCulture);
+            var fewer = s.Apply("Remove a culture");
+            Check(!fewer.Entries.Any(e => e.Kind == "Culture" && e.Key == middle)
+                  && !fewer.Provinces.Values.Any(p => p.Value("culture") == middle) && !fewer.Characters.Values.Any(c => c.Value("culture") == middle)
+                  && !fewer.Dynasties.Values.Any(d => d.Value("culture") == middle), "A removed culture's counties, people and dynasties go to its replacement");
+            Check(!fewer.SaveCheck().Safe, "Removing a culture from the middle is caught by the save check");
+            Check(s.Notes.Any(n => n.Contains("still named")), "Files the editor does not rewrite are listed: " + s.Notes.Last()[..Math.Min(140, s.Notes.Last().Length)]);
+            Reject(() => new WorldSurgery(world).DeleteCulture(middle, middle), "A culture cannot replace itself");
+
+            string otherFaith = world.Entries.First(e => e.Kind == "Faith" && e.Key != faith && e.Key != newFaith).Key;
+            s = new WorldSurgery(world);
+            s.DeleteFaith(otherFaith, newFaith);
+            var fewerFaiths = s.Apply("Remove a faith");
+            Check(!fewerFaiths.Entries.Any(e => e.Kind == "Faith" && e.Key == otherFaith)
+                  && !fewerFaiths.Provinces.Values.Any(p => p.Value("religion") == otherFaith) && !fewerFaiths.Characters.Values.Any(c => c.Value("religion") == otherFaith),
+                "A removed faith's counties and people go to its replacement");
+
+            // --- Removing people ------------------------------------------------------------------
+            s = new WorldSurgery(world);
+            s.SetHolder(kingdom, null);
+            s.SetHolder(spare[1], null);
+            var vacant = s.Apply("Vacate");
+            s = new WorldSurgery(vacant);
+            s.DeleteCharacter(child);
+            var childless = s.Apply("Remove the child");
+            Check(!childless.Characters.ContainsKey(child) && childless.ChildrenOf(lord).Count == 0, "A character with no title can be removed");
+            s = new WorldSurgery(childless);
+            s.DeleteCharacter(lady);
+            var widowed = s.Apply("Remove the wife");
+            Check(widowed.SpousesOf(lord).Count == 0 && Serious(widowed) == 0, "Removing a spouse removes the marriage" + Problems(widowed));
+            s = new WorldSurgery(world);
+            s.DeleteHouse(house);
+            var lowborn = s.Apply("Remove the house");
+            Check(!lowborn.Houses.ContainsKey(house) && lowborn.Characters[lord].Value("dynasty_house") == "" && !lowborn.LocKeys.Contains(house.Replace("house_", "dynn_"))
+                  && Serious(lowborn) == 0, "Removing a house leaves its members lowborn" + Problems(lowborn));
+
+            // --- Undo across a restructure, then save and reopen -----------------------------------
+            Check(world.Earlier is { } before && before.Later == world && !before.Entries.Any(e => e.Key == newCulture), "Undo across a restructure is the world before it");
+            int files = world.Save(Path.Combine(root, "backups"));
+            Check(files >= 6 && !world.ChangedFiles.Any() && world.Earlier is null, $"A save writes the changed files ({files}) and ends the undo chain");
+            Check(File.Exists(Path.Combine(mod, "history", "cultures", newCulture + ".txt")), "The new culture's history file is written");
+            var reopened = LoadedWorld.Open(mod);
+            Check(reopened.Characters.ContainsKey(lord) && reopened.Characters[lord].Value("culture") == newCulture && reopened.Holders[kingdom] == child
+                  && reopened.SpousesOf(lord).SequenceEqual([lady]) && reopened.Entries.Count == world.Entries.Count, "Reopened from disk, the world is the one that was saved");
+            Check(reopened.Save() == 0 && WorldChecks.New(problemsAtOpen, WorldChecks.Run(reopened)).Count(p => p.Serious) == 0, "The saved world is sound and saves as a no-op");
+
+            if (keep is not null)
+            {
+                foreach (string file in Directory.EnumerateFiles(mod, "*", SearchOption.AllDirectories))
+                {
+                    string to = Path.Combine(keep, Path.GetRelativePath(mod, file));
+                    if (File.Exists(to) && File.ReadAllBytes(to).AsSpan().SequenceEqual(File.ReadAllBytes(file))) continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                    File.Copy(file, to, true);
+                    Console.WriteLine("  kept " + Path.GetRelativePath(mod, file));
+                }
+                Console.WriteLine($"  lord {lord}, lady {lady}, child {child}, house {house}, kingdom {kingdom}, culture {newCulture}, faith {newFaith}, duchy {duchy}");
+            }
+            Console.WriteLine("World surgery checks passed.");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("FAIL " + ex);
+            return 1;
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    private static void Check(bool condition, string label) { if (!condition) throw new Exception(label); Console.WriteLine("PASS " + label); }
+    private static void Reject(Action action, string label)
+    {
+        try { action(); }
+        catch (ArgumentException ex) { Console.WriteLine($"PASS {label} ({ex.Message})"); return; }
+        throw new Exception(label + " did not reject");
+    }
+}

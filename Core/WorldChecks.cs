@@ -45,6 +45,21 @@ public static class WorldChecks
                              File.ReadAllText(file), @"(?m)^([A-Za-z0-9_.-]+)[ \t]*=[ \t]*\{"))
                     elsewhere.Add(m.Groups[1].Value);
 
+        // --- People: land under every ruler, and parents older than their children --------------
+
+        // The game refuses a ruler with no county or barony ("should hold at least one landed
+        // title") and starts them with the bare title: a king of nothing.
+        foreach (var held in world.Holders.Where(h => h.Value != "0").GroupBy(h => h.Value))
+            if (world.Characters.TryGetValue(held.Key, out var ruler) && !held.Any(h => h.Key[0] is 'c' or 'b'))
+                Serious(ruler, $"holds {string.Join(", ", held.Select(h => world.Titles.GetValueOrDefault(h.Key)?.Name ?? h.Key).Take(3))} but no county, and a ruler needs land of their own");
+
+        foreach (var child in world.Characters.Values)
+            foreach (string role in new[] { "father", "mother" })
+                if (world.Characters.GetValueOrDefault(child.Value(role)) is { } parent
+                    && Date(parent.Value("Birth date")) is > 0 and var parentBorn && Date(child.Value("Birth date")) is > 0 and var childBorn
+                    && parentBorn >= childBorn)
+                    Serious(child, $"was born on {child.Value("Birth date")}, before their {role} {parent.Name} ({parent.Value("Birth date")})");
+
         // --- Titles: holders, lieges, capitals, and counties made of something ------------------
 
         foreach (var title in world.Titles.Values)

@@ -1,0 +1,66 @@
+﻿# Vassals of another faith start with their religion protected by contract.
+#
+# Vanilla lets a liege revoke from a vassal of a hostile faith without tyranny when his own faith is
+# Fundamentalist (hostile or worse) or Righteous (evil), and its revoke AI acts on that from the first
+# day: "Revoke from vassals of the wrong faith if you can do it without tyranny" has no
+# years_from_game_start gate. A generated world starts with many such pairs, the vassal refuses, and
+# the map opens on a round of tyranny wars (5 running one year into a 867 world, every one of them a
+# liege and vassal of different faiths).
+#
+# title_revocation_is_tyrannical_trigger exempts a vassal whose contract carries religiously_protected,
+# so the pairs that exist at the start are given that contract: they are the settled arrangements of
+# the world's history. Vassals who end up under a liege of another faith later get no such protection.
+#
+# A liege whose faith taxes nonbelievers cannot grant religious_rights (its is_valid refuses); his
+# feudal vassals get the jizya contract instead, which carries the same flag.
+#
+# Only the feudal, clan and mandala contract groups have religious_rights at all, and only the feudal
+# one has the jizya contract (subject_contract_groups.txt), so the effect is limited to those. Tribal,
+# republican, administrative and nomadic vassals have no contract that protects a faith, and stay as
+# vanilla leaves them. So does a clan or mandala vassal under a liege who taxes nonbelievers.
+#
+# Not covered: the Legalism tenet's revocation from sinful vassals, which is about traits, not faith.
+on_game_start = {
+	on_actions = { gen_cross_faith_vassal_start }
+}
+
+gen_cross_faith_vassal_start = {
+	effect = {
+		every_ruler = {
+			limit = {
+				is_landed = yes
+				highest_held_title_tier >= tier_county
+				is_independent_ruler = no
+				exists = liege
+				faith != liege.faith
+				NOT = { vassal_contract_has_flag = religiously_protected }
+				OR = {
+					government_has_flag = government_is_feudal
+					government_has_flag = government_is_clan
+					government_has_flag = government_is_mandala
+				}
+			}
+			if = {
+				limit = {
+					liege = {
+						NOR = {
+							rite = { rite_has_tenet = tenet_tax_nonbelievers }
+							faith = { has_doctrine = special_doctrine_jizya }
+						}
+					}
+				}
+				vassal_contract_set_obligation_level = {
+					type = religious_rights
+					level = 1
+				}
+			}
+			else_if = {
+				limit = { government_has_flag = government_is_feudal }
+				vassal_contract_set_obligation_level = {
+					type = jizya_special_rights
+					level = 1
+				}
+			}
+		}
+	}
+}
