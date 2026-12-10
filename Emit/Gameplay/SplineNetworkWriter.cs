@@ -39,6 +39,10 @@ namespace Ck3MapGen.Emit;
 internal static class SplineNetworkWriter
 {
     public const int SeaBit = 0x800000;
+
+    /// <summary>Whether the built network is shipped. Off since 2026-12-10: our strips crash the game
+    /// when the trade window draws certain trade routes (see the note at the write).</summary>
+    public static bool DrawRoads = false;
     private const uint ControlBit = 0x10000000;
 
     /// <summary>Control-point spacing in pixels: vanilla's median gap.</summary>
@@ -46,6 +50,9 @@ internal static class SplineNetworkWriter
 
     /// <summary>How far past the two hubs the path search may wander, in pixels.</summary>
     private const int Margin = 48;
+
+    /// <summary>Longest land-to-water stub on a water province, in pixels (vanilla's run 2-16 px).</summary>
+    private const double StubLength = 6;
 
     private const ushort Eq = 0x0001, Open = 0x0003, Close = 0x0004,
         Int = 0x000c, Float = 0x000d, UInt = 0x0014, ULong = 0x029c;
@@ -91,6 +98,17 @@ internal static class SplineNetworkWriter
             Add(LandHub(chain[0]), SeaHub(chain[0]), 0);
             for (int i = 0; i + 1 < chain.Count; i++) Add(SeaHub(chain[i]), SeaHub(chain[i + 1]), 1);
             Add(SeaHub(chain[^1]), LandHub(chain[^1]), 0);
+
+            // Trade routes (drawn on the map when the trade window opens) also ask for a land-to-water
+            // strip at water provinces along a sea road, apparently where a route changes roads.
+            // Without it the game logs "Could not find spline network strip of type 0 between hub
+            // anchor W of type 0 and hub anchor W of type 1" and can crash in the spline renderer
+            // (Discord 2026-12-10, a Quick world on 0.96.6; reproduced on rivers and on open sea).
+            // Vanilla has these stubs on 61 river provinces and 6 sea zones, 2-16 px long; which
+            // ones the engine will ask for is not known, so every water province on a sea road
+            // gets one.
+            for (int i = 1; i + 1 < chain.Count; i++)
+                Add(LandHub(chain[i]), SeaHub(chain[i]), 0);
         }
 
         // ---- Where each hub stands -----------------------------------------------------------
@@ -102,14 +120,27 @@ internal static class SplineNetworkWriter
             if (!labelOf.TryGetValue(province, out int label)) return null;
             var at = anchors.Holding[label];
             bool waterProvince = !provinces.Seeds[label].IsLand;
-            if ((id & SeaBit) != 0 && !waterProvince) at = Offshore(at);   // a port's sea-side twin
+            if ((id & SeaBit) != 0 && !waterProvince) at = Nearest(at, water: true);    // a port's sea-side twin
+            if ((id & SeaBit) == 0 && waterProvince) at = Stub(at);                       // a water province's land side
             hubPos[id] = at;
             return at;
         }
 
-        // The nearest water pixel to a port's holding, nudged three pixels further out so the twin is
-        // off the beach: vanilla's twins sit a median 14 px from the land hub.
-        (double X, double Y) Offshore((double X, double Y) from)
+        // A water province's land hub: a short step from its water hub toward the nearest shore, at most
+        // StubLength px (vanilla's water twins are 2-16 px), so the stub never draws a line across a sea.
+        (double X, double Y) Stub((double X, double Y) from)
+        {
+            var shore = Nearest(from, water: false);
+            double dx = shore.X - from.X, dy = shore.Y - from.Y, len = Math.Sqrt(dx * dx + dy * dy);
+            if (len < 1e-6) return (from.X + StubLength, from.Y);
+            double k = Math.Min(1, StubLength / len);
+            return (from.X + dx * k, from.Y + dy * k);
+        }
+
+        // The nearest pixel of the wanted medium (water for a port's twin, land for a river's bank),
+        // nudged three pixels further in so the hub is off the shore: vanilla's twins sit a median
+        // 14 px from the land hub.
+        (double X, double Y) Nearest((double X, double Y) from, bool water)
         {
             int fx = (int)from.X, fy = (int)from.Y;
             for (int r = 1; r <= 96; r++)
@@ -118,7 +149,7 @@ internal static class SplineNetworkWriter
                 for (int y = Math.Max(0, fy - r); y <= Math.Min(height - 1, fy + r); y++)
                     for (int x = Math.Max(0, fx - r); x <= Math.Min(width - 1, fx + r); x++)
                     {
-                        if (Math.Max(Math.Abs(x - fx), Math.Abs(y - fy)) != r || !IsWater(y * width + x)) continue;
+                        if (Math.Max(Math.Abs(x - fx), Math.Abs(y - fy)) != r || IsWater(y * width + x) != water) continue;
                         double d = (x - fx) * (x - fx) + (y - fy) * (y - fy);
                         if (d < best) { best = d; bx = x; by = y; }
                     }
@@ -127,7 +158,7 @@ internal static class SplineNetworkWriter
                 for (int push = 3; push > 0; push--)
                 {
                     int px = (int)Math.Round(bx + ux * push), py = (int)Math.Round(by + uy * push);
-                    if (px >= 0 && py >= 0 && px < width && py < height && IsWater(py * width + px)) return (px + 0.5, py + 0.5);
+                    if (px >= 0 && py >= 0 && px < width && py < height && IsWater(py * width + px) == water) return (px + 0.5, py + 0.5);
                 }
                 return (bx + 0.5, by + 0.5);
             }
@@ -177,7 +208,13 @@ internal static class SplineNetworkWriter
                 if (pointSeen.Add(hub)) points.Add((hub, at.X, at.Y));
         }
 
-        WriteFile(modDir, points, segments, stripOut, height);
+        // HOTFIX 2026-12-10: the network is still built (bridges are placed along its land lines), but
+        // the file the game reads is written empty. With our strips loaded, opening the trade window
+        // crashed the game in the spline renderer while it drew some AI trade routes (Discord,
+        // cook1981, 0.96.6; reproduced on a test2 copy, and gone with an empty network). Until the
+        // cause is found, roads keep working in game but are not drawn as lines on the map.
+        if (DrawRoads) WriteFile(modDir, points, segments, stripOut, height);
+        else WriteFile(modDir, [], [], [], height);
         return new Stats(pointSeen.Count, points.Count - pointSeen.Count, stripOut.Count, straight, landLines);
 
         // A* over pixels inside a window around the two hubs. Cost 1 on the pair's own provinces
