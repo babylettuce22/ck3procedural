@@ -1,4 +1,4 @@
-﻿# The Book of Wrongs: character modifiers. Map: scripted_triggers/00_gen_grudge_triggers.txt.
+﻿# The Book of Grudges: character modifiers. Map: scripted_triggers/00_gen_grudge_triggers.txt.
 
 # ---------------------------------------------------------------- The burden of old entries (no end date:
 # gen_gr_refresh_burden_effect swaps them as entries age and are settled)

@@ -1,4 +1,4 @@
-﻿# The Book of Wrongs: everything its window (gui/gen_grudge_book.gui) asks the script layer.
+﻿# The Book of Grudges: everything its window (gui/gen_grudge_book.gui) asks the script layer.
 # Questions are asked with IsShown / IsValid; the entry on each page is copied onto the viewer by
 # gen_gr_gather_effect as gen_gr_l_* (left page) and gen_gr_r_* (right page). The two pages need the
 # same things, so every entry below exists twice.

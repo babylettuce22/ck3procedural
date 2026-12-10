@@ -1,4 +1,4 @@
-﻿# The Book of Wrongs: what changes an entry. See 00_gen_grudge_triggers.txt for the map and the
+﻿# The Book of Grudges: what changes an entry. See 00_gen_grudge_triggers.txt for the map and the
 # list of an entry's variables.
 
 # ---------------------------------------------------------------- Writing an entry

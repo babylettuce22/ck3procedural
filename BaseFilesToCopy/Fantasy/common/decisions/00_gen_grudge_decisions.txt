@@ -1,4 +1,4 @@
-﻿# Open the Book of Wrongs: shows the house head their house's ledger (gui/gen_grudge_book.gui).
+﻿# Open the Book of Grudges: shows the house head their house's ledger (gui/gen_grudge_book.gui).
 # Map: common/scripted_triggers/00_gen_grudge_triggers.txt.
 
 gen_gr_open_book_decision = {

@@ -1,4 +1,4 @@
-﻿# The Book of Wrongs: every number worth tuning. See 00_gen_grudge_triggers.txt for the map.
+﻿# The Book of Grudges: every number worth tuning. See 00_gen_grudge_triggers.txt for the map.
 
 # A count needs a dynasty of at least this level of splendour to keep a book; dukes and above always may.
 gen_gr_dynasty_level_needed_value = 2

@@ -228,6 +228,24 @@ going wider rather than deeper:
 - **Race-specific ruins.** A dwarf hold ruin, an elven grove, an orc cairn field, each with
   its own exploration text and finds.
 - **A sixth people** chosen by players. A short poll would say more than guessing.
+- **More events for the Book of Grudges.** The dwarven grudge ledger has seven events (a
+  wrong entered, the book inherited, the price refused, the ink dried at ten years, allied
+  to the named, and on the offender's side being named and the demand itself). The rest is
+  told by a toast or not at all. Places an event would earn its keep:
+  - *Settlements that are only a toast today:* the blood-price paid, a War of Reckoning
+    won, the offender dead by the house's hand, the offender dead with no heir.
+  - *Oaths:* an oath kept, and an oath broken. These are the moments the mechanic builds
+    toward and neither has a scene.
+  - *The debt moving:* an entry passing to the offender's heir, seen from both sides (the
+    heir who inherits a wrong they did not do is the more interesting one).
+  - *A wrong repeated:* an entry deepening because the same person did it again.
+  - *A feud mended* when the rivalry ends.
+  - *Between the milestones, where nothing fires now:* kin pressing the keeper about an
+    old entry; meeting the named at a feast, on the road or at a council; the offender
+    coming unasked to make amends or to bargain the price down; a courtier offering to
+    settle it quietly; the keeper's heir asking what the book will leave them.
+  - *The dispossessed keeper:* a landless head carrying the book as an adventurer, who
+    cannot declare a War of Reckoning and so has only the price and the knife.
 
 ### Wilderness, colonies and ruins
 

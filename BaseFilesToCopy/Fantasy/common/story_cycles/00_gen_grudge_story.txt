@@ -1,4 +1,4 @@
-﻿# One entry in a dwarven house's Book of Wrongs, as a story cycle owned by the house head. A story is
+﻿# One entry in a dwarven house's Book of Grudges, as a story cycle owned by the house head. A story is
 # the only script object that can carry several values, belong to a character and outlive them, which
 # is what a ledger entry needs. Not shown in the story panel: the book window is its face
 # (gui/gen_grudge_book.gui). See 00_gen_grudge_triggers.txt for the map and the variable list.

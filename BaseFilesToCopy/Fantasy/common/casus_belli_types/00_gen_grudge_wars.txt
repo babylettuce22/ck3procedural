@@ -1,4 +1,4 @@
-﻿# The War of Reckoning: a keeper of a Book of Wrongs may go to war with anyone named in an open
+﻿# The War of Reckoning: a keeper of a Book of Grudges may go to war with anyone named in an open
 # entry. Winning strikes out every open entry against them and takes gold; nothing changes hands but
 # that. Built on vanilla's fp3_free_house_member_cb, the other house-head casus belli with no title
 # at stake. Map: common/scripted_triggers/00_gen_grudge_triggers.txt.

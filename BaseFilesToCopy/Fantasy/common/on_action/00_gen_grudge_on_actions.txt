@@ -1,4 +1,4 @@
-﻿# The Book of Wrongs: what writes an entry, and what moves the book. Map: 00_gen_grudge_triggers.txt.
+﻿# The Book of Grudges: what writes an entry, and what moves the book. Map: 00_gen_grudge_triggers.txt.
 #
 # Every block appends (on_actions list only) and never overrides, as 00_phenotype_on_actions.txt does.
 

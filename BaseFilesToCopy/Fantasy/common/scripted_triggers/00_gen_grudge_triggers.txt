@@ -1,4 +1,4 @@
-﻿# The Book of Wrongs: the dwarven grudge ledger. THE MAP OF THE SYSTEM.
+﻿# The Book of Grudges: the dwarven grudge ledger. THE MAP OF THE SYSTEM.
 #
 # What it is: a great dwarven house writes down every serious wrong done to it. The house head keeps
 # the book. An entry stays open until it is settled, and the book passes to the next head.

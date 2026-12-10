@@ -1,18 +1,18 @@
 ﻿l_english:
- # The Book of Wrongs: the dwarven grudge ledger. Map: common/scripted_triggers/00_gen_grudge_triggers.txt.
- # To rename the book, change GEN_GR_TITLE and the lines that say "Book of Wrongs" below.
+ # The Book of Grudges: the dwarven grudge ledger. Map: common/scripted_triggers/00_gen_grudge_triggers.txt.
+ # To rename the book, change GEN_GR_TITLE and the lines that say "Book of Grudges" below.
 
  # ---------------------------------------------------------------- the tradition
  tradition_gen_long_memory_name: "The Long Memory"
  tradition_gen_long_memory_desc: "This people forgets nothing. Each great house keeps a book in which every wrong done to it is written down, and an entry stays open until it is paid for, however many lifetimes that takes."
- culture_parameter_gen_grudge_book: "The [house_heads|E] of powerful houses keep a #V Book of Wrongs#!: wrongs done to the house are written down and must be settled by gold, by war or in blood"
+ culture_parameter_gen_grudge_book: "The [house_heads|E] of powerful houses keep a #V Book of Grudges#!: wrongs done to the house are written down and must be settled by gold, by war or in blood"
 
  # ---------------------------------------------------------------- the decision
- gen_gr_open_book_decision: "Open the Book of Wrongs"
+ gen_gr_open_book_decision: "Open the Book of Grudges"
  gen_gr_open_book_decision_desc: "The book of my house lies in its iron case. Every wrong done to us is written in it, and every one that was answered is struck through."
  gen_gr_open_book_decision_tooltip: "Read the wrongs your house has written down, and decide what to do about them"
  gen_gr_open_book_decision_confirm: "Unlock the case"
- gen_gr_open_book_decision_effect.tt: "You open the #high Book of Wrongs#!. From its pages you can demand a blood-price, swear to settle an entry, or strike one out."
+ gen_gr_open_book_decision_effect.tt: "You open the #high Book of Grudges#!. From its pages you can demand a blood-price, swear to settle an entry, or strike one out."
 
  # ---------------------------------------------------------------- toasts
  gen_gr_deepened.t: "The Entry Grows Graver"
@@ -28,18 +28,18 @@
  gen_gr_passed.t: "The Debt Passes On"
  gen_gr_passed.tt: "[gen_gr_pass_dead.GetShortUIName|U] is dead, and the entry still stands. [gen_gr_pass_heir.GetShortUIName|U] answers for it now."
  gen_gr_inherited_debt.t: "An Inherited Debt"
- gen_gr_inherited_debt.tt: "[gen_gr_pass_dead.GetShortUIName|U] was named in a Book of Wrongs. The entry has passed to you."
+ gen_gr_inherited_debt.tt: "[gen_gr_pass_dead.GetShortUIName|U] was named in a Book of Grudges. The entry has passed to you."
  gen_gr_sworn.t: "An Oath on the Book"
  gen_gr_sworn.tt: "You have #high 5 years#! to settle this entry by gold, war or blood. Keep the oath and your house will honor you for it. Let the years run out and you will be called an oathbreaker."
  gen_gr_oath_broken.t: "An Oath Broken"
 
  # ---------------------------------------------------------------- modifiers
  gen_gr_burden_1_modifier: "Old Wrongs Unanswered"
- gen_gr_burden_1_modifier_desc: "An entry in this character's Book of Wrongs has stood open for ten years or more."
+ gen_gr_burden_1_modifier_desc: "An entry in this character's Book of Grudges has stood open for ten years or more."
  gen_gr_burden_2_modifier: "A Heavy Book"
- gen_gr_burden_2_modifier_desc: "Several entries in this character's Book of Wrongs have stood open for ten years or more."
+ gen_gr_burden_2_modifier_desc: "Several entries in this character's Book of Grudges have stood open for ten years or more."
  gen_gr_burden_3_modifier: "A Book Full of Shame"
- gen_gr_burden_3_modifier_desc: "Many entries in this character's Book of Wrongs have stood open for ten years or more, and the house has begun to talk."
+ gen_gr_burden_3_modifier_desc: "Many entries in this character's Book of Grudges have stood open for ten years or more, and the house has begun to talk."
  gen_gr_oath_kept_modifier: "Kept an Oath on the Book"
  gen_gr_oath_kept_modifier_desc: "This character swore to settle a wrong and did it."
  gen_gr_oathbreaker_modifier: "Broke an Oath on the Book"
@@ -49,7 +49,7 @@
  gen_gr_refused_the_price_modifier: "Refused a Blood-Price"
  gen_gr_refused_the_price_modifier_desc: "This character was asked to pay for a wrong and would not."
 
- gen_gr_in_the_book_opinion: "Named in our Book of Wrongs"
+ gen_gr_in_the_book_opinion: "Named in our Book of Grudges"
  gen_gr_refused_price_opinion: "Refused the blood-price"
  gen_gr_demanded_price_opinion: "Demanded a blood-price"
  gen_gr_paid_price_opinion: "Paid the blood-price"
@@ -66,7 +66,7 @@
  gen_grudge.0001.a: "It is written."
  gen_grudge.0001.a.tt: "The entry stays open until it is settled by gold, by war or in blood. After #high 10 years#! unanswered it begins to weigh on you."
  gen_grudge.0001.b: "Let me read the whole page."
- gen_grudge.0001.b.tt: "You open the #high Book of Wrongs#!"
+ gen_grudge.0001.b.tt: "You open the #high Book of Grudges#!"
 
  # ---------------------------------------------------------------- 0002: your name is in their book
  gen_grudge.0002.t: "Named in the Book"
@@ -123,19 +123,19 @@
  gen_grudge.0300.c: "I will keep my ally, and my book."
  gen_grudge.0300.c.tt: "The alliance holds and the entries stay open, and your house is ashamed of you for it."
  gen_gr_stands_with_named_modifier: "Stands with the Named"
- gen_gr_stands_with_named_modifier_desc: "This character is allied to someone whose name stands open in their own Book of Wrongs."
+ gen_gr_stands_with_named_modifier_desc: "This character is allied to someone whose name stands open in their own Book of Grudges."
 
  # ---------------------------------------------------------------- the War of Reckoning
  gen_gr_reckoning_cb: "War of Reckoning"
  gen_gr_reckoning_cb_name: "Reckoning"
  gen_gr_reckoning_war_name: "$gen_gr_reckoning_cb$"
- gen_gr_reckoning_cb_victory_desc: "[defender.GetShortUIName|U] pays you gold, and every open entry against [defender.GetHerHim] in your Book of Wrongs is settled by the sword."
- gen_gr_reckoning_cb_victory_desc_defender: "You pay [attacker.GetShortUIName] gold, and every open entry against you in [attacker.GetHerHis] Book of Wrongs is settled."
+ gen_gr_reckoning_cb_victory_desc: "[defender.GetShortUIName|U] pays you gold, and every open entry against [defender.GetHerHim] in your Book of Grudges is settled by the sword."
+ gen_gr_reckoning_cb_victory_desc_defender: "You pay [attacker.GetShortUIName] gold, and every open entry against you in [attacker.GetHerHis] Book of Grudges is settled."
  gen_gr_reckoning_cb_defeat_desc: "The entries stay open, and [defender.GetShortUIName] gains [prestige|E] at your expense."
  gen_gr_reckoning_cb_defeat_desc_defender: "The entries against you stay open, and you gain [prestige|E] at [attacker.GetShortUINamePossessive] expense."
  gen_gr_reckoning_cb_white_peace_desc: "Nothing is settled. The entries stay open."
  gen_gr_reckoning_cb_invalidated: "The wrong has been settled another way"
- gen_gr_reckoning_cb_struck.tt: "Every open entry against [defender.GetShortUIName] in your #high Book of Wrongs#! is settled by the sword"
+ gen_gr_reckoning_cb_struck.tt: "Every open entry against [defender.GetShortUIName] in your #high Book of Grudges#! is settled by the sword"
 
  # ---------------------------------------------------------------- the pages
  gen_gr_kind_war: "A War Lost"
@@ -162,7 +162,7 @@
  gen_gr_struck_mended: "The quarrel mended"
  gen_gr_struck_grave: "Gone to the grave"
 
- GEN_GR_TITLE: "The Book of Wrongs"
+ GEN_GR_TITLE: "The Book of Grudges"
  GEN_GR_TITLE_HOUSE: "of House [GetPlayer.GetHouse.GetBaseNameNoTooltip]"
  GEN_GR_TITLE_MOTTO: "Herein is written every wrong done to this house, by whom, and in what year. No entry is closed but by gold, by the sword, by blood, or by the hand of the keeper."
  GEN_GR_KEEPER: "Kept by [GetPlayer.GetTitledFirstNameNoTooltip]"

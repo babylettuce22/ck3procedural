@@ -1,6 +1,6 @@
 ﻿namespace = gen_grudge
 
-# The Book of Wrongs: the dwarven grudge ledger. Map: common/scripted_triggers/00_gen_grudge_triggers.txt.
+# The Book of Grudges: the dwarven grudge ledger. Map: common/scripted_triggers/00_gen_grudge_triggers.txt.
 #
 #   0001  keeper     a wrong has been entered (players only)
 #   0002  offender   your name is in their book (players only)

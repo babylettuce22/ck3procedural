@@ -1,4 +1,4 @@
-﻿# The Book of Wrongs: opinion modifiers. Map: scripted_triggers/00_gen_grudge_triggers.txt.
+﻿# The Book of Grudges: opinion modifiers. Map: scripted_triggers/00_gen_grudge_triggers.txt.
 
 # The keeper's opinion of someone named in an open entry. Added when the entry is written (or passes
 # to an heir), removed when it is struck out; it does not fade by itself.
