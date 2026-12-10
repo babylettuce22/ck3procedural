@@ -40,10 +40,14 @@ internal static class SplineNetworkWriter
 {
     public const int SeaBit = 0x800000;
 
-    /// <summary>Whether the built network is shipped. Off since 2026-12-10: our strips crash the game
-    /// when the trade window draws certain trade routes (see the note at the write).</summary>
-    public static bool DrawRoads = false;
     private const uint ControlBit = 0x10000000;
+
+    /// <summary>The spline renderer's block size, in pixels: it files drawn geometry by 128 px block.</summary>
+    private const int RenderBlock = 128;
+
+    /// <summary>Margin added to a segment's far corner before the render-block check: half the road
+    /// mesh's width plus rounding.</summary>
+    private const double RenderBlockMargin = 4;
 
     /// <summary>Control-point spacing in pixels: vanilla's median gap.</summary>
     private const double Spacing = 6.7;
@@ -61,8 +65,58 @@ internal static class SplineNetworkWriter
 
     /// <param name="LandLines">Every land strip's drawn line in province-map pixels, hub to hub: what
     /// <see cref="BridgeWriter"/> puts its bridges on.</param>
+    /// <param name="Unrenderable">Strips left out because the renderer would file them in a block it
+    /// never allocated (see <see cref="InRenderRange"/>).</param>
     public sealed record Stats(int Hubs, int ControlPoints, int Strips, int Straight,
-        IReadOnlyList<List<(double X, double Y)>> LandLines);
+        IReadOnlyList<List<(double X, double Y)>> LandLines, int Unrenderable);
+
+    /// <summary>
+    /// Whether the game can draw a segment along <paramref name="line"/> (province-map pixels) without
+    /// corrupting memory. CK3 1.21's spline renderer files each drawn segment under a 128 px block of the
+    /// map, numbered in Z order (x and y bits interleaved, the longer side's coordinate in the even bits),
+    /// and allocates one entry per block of a SQUARE grid as wide as the map's longer side: 72 × 72 =
+    /// 5,184 on a 9216 × 4608 map. When that side is not a power of two blocks, Z-order numbers past the
+    /// end exist inside the map, and the renderer writes to them with no bounds check (ck3.exe 1.21.1.1:
+    /// key at 0x143a393ae, unchecked write at 0x1439ca640). On a 9216 map that is roughly x ≥ 8192 and
+    /// z ≥ 4096 in world space, the far north-east, where vanilla has no roads; ours put one there and
+    /// opening the trade window, which draws every road, crashed the game (Discord 2026-12-10, 0.96.6).
+    /// Z order only grows with x and with y, so testing the segment's far corner covers all of it.
+    /// </summary>
+    internal static bool InRenderRange(IReadOnlyList<(double X, double Y)> line, int width, int height)
+    {
+        double maxX = double.MinValue, maxZ = double.MinValue;
+        foreach (var p in line)
+        {
+            var (x, z) = WorldSpace.FromImage(p.X, p.Y, height);
+            maxX = Math.Max(maxX, x);
+            maxZ = Math.Max(maxZ, z);
+        }
+        return RenderBlockIndex(maxX + RenderBlockMargin, maxZ + RenderBlockMargin, width, height)
+               < RenderBlockCount(width, height);
+    }
+
+    /// <summary>How many blocks the renderer allocates: a square of the longer side's block count.</summary>
+    internal static long RenderBlockCount(int width, int height)
+    {
+        long side = (Math.Max(width, height) + RenderBlock - 1) / RenderBlock;
+        return side * side;
+    }
+
+    /// <summary>The renderer's block number for a world position, as ck3.exe computes it.</summary>
+    internal static long RenderBlockIndex(double x, double z, int width, int height)
+    {
+        int cx = (int)Math.Clamp(x, 0, width - 1), cy = (int)Math.Clamp(z, 0, height - 1);
+        static uint Spread(int v)
+        {
+            uint u = (uint)v & 0xffff;
+            u = (u | (u << 8)) & 0x00ff00ff;
+            u = (u | (u << 4)) & 0x0f0f0f0f;
+            u = (u | (u << 2)) & 0x33333333;
+            return (u | (u << 1)) & 0x55555555;
+        }
+        uint key = width < height ? Spread(cy) | Spread(cx) << 1 : Spread(cx) | Spread(cy) << 1;
+        return key >> 14;
+    }
 
     /// <summary>
     /// Writes the network for <paramref name="roads"/>: each road's province chain and whether it
@@ -171,7 +225,7 @@ internal static class SplineNetworkWriter
         var segments = new List<(ulong Id, List<uint> Points)>();
         var stripOut = new List<(ulong Key, ulong Segment)>();
         uint nextControl = 1;
-        int straight = 0;
+        int straight = 0, unrenderable = 0;
         var landLines = new List<List<(double X, double Y)>>();
 
         foreach (var s in strips.OrderBy(s => s.A).ThenBy(s => s.B).ThenBy(s => s.Type))
@@ -191,6 +245,10 @@ internal static class SplineNetworkWriter
             var line = Resample(Smooth(path), Spacing);
             if (!wantWater && !twin) landLines.Add(line);
 
+            // The road still exists and is still bridged; it is just left out of the drawn network
+            // where drawing it would crash the game (see InRenderRange).
+            if (!InRenderRange(line, width, height)) { unrenderable++; continue; }
+
             var ids = new List<uint> { s.B };
             foreach (var p in line.Skip(1).SkipLast(1))
             {
@@ -208,14 +266,8 @@ internal static class SplineNetworkWriter
                 if (pointSeen.Add(hub)) points.Add((hub, at.X, at.Y));
         }
 
-        // HOTFIX 2026-12-10: the network is still built (bridges are placed along its land lines), but
-        // the file the game reads is written empty. With our strips loaded, opening the trade window
-        // crashed the game in the spline renderer while it drew some AI trade routes (Discord,
-        // cook1981, 0.96.6; reproduced on a test2 copy, and gone with an empty network). Until the
-        // cause is found, roads keep working in game but are not drawn as lines on the map.
-        if (DrawRoads) WriteFile(modDir, points, segments, stripOut, height);
-        else WriteFile(modDir, [], [], [], height);
-        return new Stats(pointSeen.Count, points.Count - pointSeen.Count, stripOut.Count, straight, landLines);
+        WriteFile(modDir, points, segments, stripOut, height);
+        return new Stats(pointSeen.Count, points.Count - pointSeen.Count, stripOut.Count, straight, landLines, unrenderable);
 
         // A* over pixels inside a window around the two hubs. Cost 1 on the pair's own provinces
         // in the wanted medium, 6 on other provinces of that medium, 25 across the other medium

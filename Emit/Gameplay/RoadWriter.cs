@@ -59,7 +59,8 @@ public static class RoadWriter
                           $"{seaRoads.Count} sea roads, {(portDegree.Count > 0 ? portDegree[portDegree.Count / 2] : 0)} per port " +
                           $"(median; vanilla 12); {landRoads.Count(e => e.Primary)} start at tier 1 (vanilla 6%); " +
                           $"spline network {network.Hubs} hubs, {network.ControlPoints} control points, {network.Strips} strips" +
-                          (network.Straight > 0 ? $", {network.Straight} drawn straight (no path found)" : ""));
+                          (network.Straight > 0 ? $", {network.Straight} drawn straight (no path found)" : "") +
+                          (network.Unrenderable > 0 ? $", {network.Unrenderable} left undrawn in the far north-east (CK3 renderer limit)" : ""));
         return network.LandLines;
     }
 
