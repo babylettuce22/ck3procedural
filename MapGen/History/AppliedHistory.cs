@@ -163,8 +163,8 @@ public sealed class AppliedHistory
             Holdings = Holdings.ToDictionary(kv => kv.Key, kv => kv.Value with { Since = kv.Value.Since + delta }),
             Feuds = Feuds?.Select(f => f with { Since = f.Since + delta, CauseYear = f.CauseYear != 0 ? f.CauseYear + delta : 0 }).ToList(),
             Standings = Standings,
-            Chronicle = [.. Chronicle.Select(r => r with { Year = r.Year + delta })],
-            Headlines = [.. Headlines.Select(r => r with { Year = r.Year + delta })],
+            Chronicle = [.. Chronicle.Select(r => Shift(r, delta))],
+            Headlines = [.. Headlines.Select(r => Shift(r, delta))],
             ChronicleFrom = ChronicleFrom != 0 ? ChronicleFrom + delta : 0,
             Timeline = [.. Timeline.Select(f => new Frame(f.Year + delta,
                 [.. f.Realms.Select(r => r with { Founded = r.Founded + delta })]))],
@@ -369,9 +369,32 @@ public sealed class AppliedHistory
     /// One thing the chronicle will remember, by title key and seat county index — see
     /// <see cref="SimMemory"/> for the fields and <see cref="HistoryChronicle"/> for the words.
     /// </summary>
+    /// <remarks>
+    /// <see cref="Started"/>, <see cref="ActorAllies"/> and <see cref="CounterpartAllies"/> are set
+    /// only on the end of a war (won, held, whitepeace), as a year and seat county indices. They are
+    /// left out of the file when empty, so a file without them reads back as before and one written
+    /// for a history with no wars is unchanged.
+    /// </remarks>
     public sealed record Remembered(string What, int Year, string Subject, int Actor = -1, string? ActorCulture = null,
         int Counterpart = -1, string? CounterpartCulture = null, string? Person = null, bool Female = false,
-        string? Other = null, string? Into = null, int[]? Counties = null, int Scale = 0);
+        string? Other = null, string? Into = null, int[]? Counties = null, int Scale = 0,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        int Started = 0,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        int[]? ActorAllies = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        int[]? CounterpartAllies = null);
+
+    /// <summary>
+    /// Kinds kept in <see cref="Chronicle"/> as facts for later readers (event names, war lengths)
+    /// that no chronicle line is written for yet. They are capped on their own in <see cref="Memory"/>,
+    /// so they never take a place a told thing would have had.
+    /// </summary>
+    public static bool RecordOnly(string what) => what is "whitepeace";
+
+    /// <summary>A remembered thing moved <paramref name="delta"/> years; a war's start only when it has one.</summary>
+    private static Remembered Shift(Remembered r, int delta)
+        => r with { Year = r.Year + delta, Started = r.Started != 0 ? r.Started + delta : 0 };
 
     /// <summary>
     /// What the chronicle remembers of the history — this one's and those it was run on from —
@@ -414,13 +437,25 @@ public sealed class AppliedHistory
     /// then most recent — and <see cref="MaxRemembered"/> in all.
     /// </summary>
     private static List<Remembered> Memory(List<Remembered> now, AppliedHistory? earlier)
-        => [.. (earlier?.Chronicle ?? []).Concat(now)
-            .GroupBy(r => r.Subject)
-            .SelectMany(g => g.OrderByDescending(HistoryChronicle.TensionOf).ThenByDescending(r => r.Year)
-                              .Take(MaxRememberedPerTitle))
-            .OrderByDescending(r => r.Year)
-            .Take(MaxRemembered)
+    {
+        var all = (earlier?.Chronicle ?? []).Concat(now).ToList();
+        List<Remembered> Cut(IEnumerable<Remembered> pool, int max)
+            => [.. pool
+                .GroupBy(r => r.Subject)
+                .SelectMany(g => g.OrderByDescending(HistoryChronicle.TensionOf).ThenByDescending(r => r.Year)
+                                  .Take(MaxRememberedPerTitle))
+                .OrderByDescending(r => r.Year)
+                .Take(max)];
+
+        // The told kinds are cut exactly as before; the record-only ones under their own caps, after.
+        // OrderBy is stable, so the told ones keep their order among themselves.
+        return [.. Cut(all.Where(r => !RecordOnly(r.What)), MaxRemembered)
+            .Concat(Cut(all.Where(r => RecordOnly(r.What)), MaxRecordOnly))
             .OrderBy(r => r.Year).ThenBy(r => r.Subject, StringComparer.Ordinal)];
+    }
+
+    /// <summary>How many record-only things (<see cref="RecordOnly"/>) a history keeps in all.</summary>
+    public const int MaxRecordOnly = 500;
 
     /// <summary>
     /// Everything this history's simulation remembered, uncut: its recorded moments, plus the
@@ -433,7 +468,9 @@ public sealed class AppliedHistory
         static int Index(Title? t) => t?.Index ?? -1;
         var now = sim.Memory.Select(m => new Remembered(m.What, m.Year, m.Subject.Key, Index(m.Actor), m.ActorCulture?.Key,
             Index(m.Counterpart), m.CounterpartCulture?.Key, m.Person, m.Female, m.Other, m.Into?.Key,
-            m.Counties is { } counties ? [.. counties.Select(c => c.Index)] : null, m.Scale)).ToList();
+            m.Counties is { } counties ? [.. counties.Select(c => c.Index)] : null, m.Scale,
+            m.Started, m.ActorAllies is { } ours ? [.. ours.Select(c => c.Index)] : null,
+            m.CounterpartAllies is { } theirs ? [.. theirs.Select(c => c.Index)] : null)).ToList();
 
         foreach (var e in sim.Events)
         {

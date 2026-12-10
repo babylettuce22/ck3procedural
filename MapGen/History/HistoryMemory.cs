@@ -15,10 +15,14 @@ namespace Ck3MapGen.MapGen;
 /// <param name="Into">For a drift: the kingdom or empire the title passed into.</param>
 /// <param name="Counties">The counties that changed hands, where it was not one whole title.</param>
 /// <param name="Scale">How big the powers in it were — see <see cref="FormationEvent.Scale"/>.</param>
+/// <param name="Started">For the end of a war (won, held, whitepeace): the year it was declared; 0 otherwise.</param>
+/// <param name="ActorAllies">For the end of a war: the seats of the realms that fought on the actor's side when it ended.</param>
+/// <param name="CounterpartAllies">For the end of a war: the seats of the realms that fought on the counterpart's side.</param>
 public sealed record SimMemory(string What, int Year, Title Subject,
     Title? Actor = null, Culture? ActorCulture = null, Title? Counterpart = null, Culture? CounterpartCulture = null,
     string? Person = null, bool Female = false, string? Other = null, Title? Into = null,
-    IReadOnlyList<Title>? Counties = null, int Scale = 0);
+    IReadOnlyList<Title>? Counties = null, int Scale = 0,
+    int Started = 0, IReadOnlyList<Title>? ActorAllies = null, IReadOnlyList<Title>? CounterpartAllies = null);
 
 /// <summary>
 /// The simulation's memory: what the chronicle of an applied history is written from. Recorded
@@ -40,6 +44,25 @@ public sealed partial class HistorySim
         IReadOnlyList<Title>? counties = null)
         => _memory.Add(new SimMemory(what, _sim.Year, subject, actor?.Capital, actor?.Culture,
             counterpart?.Capital, counterpart?.Culture, person, female, other, into, counties));
+
+    /// <summary>
+    /// The end of a war: who won it (or held, or neither), when it began, and who fought beside
+    /// each side at the last. Allies are listed by seat, lowest county index first, so the record
+    /// does not depend on set order.
+    /// </summary>
+    private void RememberWar(string what, SimWar war, Title subject, Polity actor, Polity counterpart,
+        IReadOnlyList<Title>? counties = null)
+    {
+        bool actorAttacked = actor == war.Attacker;
+        static Title[]? Seats(HashSet<Polity> side)
+            => side.Count == 0 ? null : [.. side.Select(p => p.Capital).OrderBy(c => c.Index)];
+
+        _memory.Add(new SimMemory(what, _sim.Year, subject, actor.Capital, actor.Culture,
+            counterpart.Capital, counterpart.Culture, Counties: counties,
+            Started: war.Started,
+            ActorAllies: Seats(actorAttacked ? war.AttackingAllies : war.DefendingAllies),
+            CounterpartAllies: Seats(actorAttacked ? war.DefendingAllies : war.AttackingAllies)));
+    }
 
     /// <summary>Every county's bloc size, by the county: what <see cref="MeasureYear"/> compares against.</summary>
     private Dictionary<Title, int> BlocsByCounty()
