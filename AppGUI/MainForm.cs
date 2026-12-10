@@ -4720,26 +4720,59 @@ public sealed partial class MainForm : ChromeForm
 
     private static Bitmap ToBitmap(PreviewRenderer.Image image) => PreviewRenderer.ToBitmap(image);
 
-    private sealed class TextBoxWriter(TextBox target) : TextWriter
+    /// <summary>
+    /// The console, into the log box. Text written from another thread before the box has a
+    /// window is held, not appended: InvokeRequired is false for a control with no window, so
+    /// appending then created the box's window on the worker thread, and showing the form later
+    /// failed with "Failed to set Win32 parent window" after a 20-second wait (seen opening the
+    /// base game, which logs from a worker while it loads).
+    /// </summary>
+    private sealed class TextBoxWriter : TextWriter
     {
+        private readonly TextBox _target;
+        private readonly int _uiThread = Environment.CurrentManagedThreadId;
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _held = new();
+
+        public TextBoxWriter(TextBox target)
+        {
+            _target = target;
+            _target.HandleCreated += (_, _) => Flush();
+        }
+
         public override System.Text.Encoding Encoding => System.Text.Encoding.UTF8;
 
         public override void Write(char value) => Write(value.ToString());
 
         public override void Write(string? value)
         {
-            if (string.IsNullOrEmpty(value) || target.IsDisposed) return;
+            if (string.IsNullOrEmpty(value) || _target.IsDisposed) return;
 
-            if (target.InvokeRequired) target.BeginInvoke(() => Append(value));
-            else Append(value);
+            if (_target.IsHandleCreated)
+            {
+                if (_target.InvokeRequired) _target.BeginInvoke(() => Append(value));
+                else Append(value);
+            }
+            else if (Environment.CurrentManagedThreadId == _uiThread) Append(value);
+            else _held.Enqueue(value);
         }
 
         public override void WriteLine(string? value) => Write((value ?? string.Empty) + "\r\n");
 
-        private void Append(string value)
+        /// <summary>Appends what was held while the box had no window, on the box's own thread.</summary>
+        public override void Flush()
         {
-            if (target.IsDisposed) return;
-            target.AppendText(value.Replace("\r\n", "\n").Replace("\n", "\r\n"));
+            if (_target.IsDisposed || _held.IsEmpty) return;
+            // No window yet: HandleCreated flushes. Touching the box here could be from a worker.
+            if (!_target.IsHandleCreated) return;
+            if (_target.InvokeRequired) { _target.BeginInvoke(Flush); return; }
+            while (_held.TryDequeue(out string? text)) Append(text, flush: false);
+        }
+
+        private void Append(string value, bool flush = true)
+        {
+            if (_target.IsDisposed) return;
+            if (flush) Flush();
+            _target.AppendText(value.Replace("\r\n", "\n").Replace("\n", "\r\n"));
         }
     }
 }
