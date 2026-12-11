@@ -49,7 +49,8 @@ $ErrorActionPreference = 'Stop'
 if (-not $exists) {
     if (-not $NotesFile) { throw "Release $Tag doesn't exist. Pass -NotesFile (and -Title) to create it." }
     # Every release opens with the Ko-fi line (skipped if the notes already link it).
-    $notes = Get-Content $NotesFile -Raw
+    # Windows PowerShell reads a file without a BOM as ANSI, which garbles "…" and "×" in the notes.
+    $notes = Get-Content $NotesFile -Raw -Encoding UTF8
     if ($notes -notmatch 'ko-fi\.com') {
         $notes = "[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20development-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/babylettuce22)`n`n" + $notes
         $NotesFile = Join-Path $env:TEMP "release-notes-$Tag.md"
