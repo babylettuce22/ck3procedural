@@ -124,6 +124,15 @@ public sealed class QuickChoices
     /// </summary>
     public QuickReligion? Religion { get; set; }
 
+    /// <summary>
+    /// How the plates are set for the Tectonic map type, or null for its defaults. Set in the
+    /// Tectonic window; kept while another map type is picked, so going back finds it.
+    /// </summary>
+    public QuickTectonics? Tectonics { get; set; }
+
+    /// <summary>Whether the map type is the plate simulation.</summary>
+    public bool IsTectonic => !ImportsHeightmap && MapType.Equals(QuickTectonics.MapTypeKey, StringComparison.OrdinalIgnoreCase);
+
     public QuickChoices Clone()
     {
         var copy = (QuickChoices)MemberwiseClone();
@@ -131,6 +140,7 @@ public sealed class QuickChoices
         copy.Inspiration = Inspiration?.Clone();
         copy.Governments = Governments?.Clone();
         copy.Religion = Religion?.Clone();
+        copy.Tectonics = Tectonics?.Clone();
         return copy;
     }
 
@@ -149,9 +159,10 @@ public sealed class QuickChoices
     /// <summary>
     /// Whether the relief choice is applied region by region (<see cref="AppGUI.RegionalRelief"/>)
     /// rather than map-wide. Goes with Ranges: Classic keeps the old presets and the old map-wide
-    /// relief together, so a Classic world is still the world it always was.
+    /// relief together, so a Classic world is still the world it always was. Never for the
+    /// Tectonic map type: there the plates decide where the rugged ground is.
     /// </summary>
-    public bool RegionalRelief => Mountains == QuickMountains.Ranges;
+    public bool RegionalRelief => Mountains == QuickMountains.Ranges && !IsTectonic;
 
     /// <summary>Every choice on one line, for the run log and the record's header.</summary>
     public string Summary()
@@ -159,7 +170,8 @@ public sealed class QuickChoices
         var (w, h) = Pixels;
         return (ImportsHeightmap
                    ? $"Quick world: imported heightmap {HeightmapPath}, seed {Seed}, "
-                   : $"Quick world: {MapType}, seed {Seed}, relief {Relief} ({(RegionalRelief ? "regional" : "map-wide")}), mountains {Mountains}, ")
+                   : $"Quick world: {MapType}, seed {Seed}, relief {Relief} ({(RegionalRelief ? "regional" : "map-wide")}), mountains {Mountains}, "
+                     + (IsTectonic ? $"{(Tectonics ?? new QuickTectonics()).Summary()}, " : ""))
                + $"size {Size} ({w}x{h}{(SizeVerified ? "" : ", unverified")}), era {Era}, climate {Climate}, density {Density}, "
                + $"people {People}"
                + (InspirationInWorld is { } inspiration
@@ -562,6 +574,7 @@ public static class QuickCatalogue
         new("rift", "The Rift", "A continent pulling apart: a sunken valley between escarpments, lakes along its floor, often the sea at one end.", QuickFeature.Rift),
         new("spine", "The Spine", "One great range runs the length of the land, the sea close under it on one side.", QuickFeature.Spine),
         new("wall", "The Wall", "A sheer mountain wall from coast to coast splits the land in two.", QuickFeature.Wall),
+        new(QuickTectonics.MapTypeKey, "Tectonic", "Continents and ranges from drifting, colliding plates. Shape the plates and watch the world form."),
     ];
 
     /// <summary>The set-piece a shipped map type is built around; None for any other key.</summary>

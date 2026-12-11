@@ -230,6 +230,10 @@ public static class Program
                 case "--verify-inspiration":
                     return Tools.InspirationChecks.Run();
 
+                // --verify-tectonic-window [capture.png]: drives the Tectonic window off-screen.
+                case "--verify-tectonic-window":
+                    return Tools.TectonicWindowChecks.Run(i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[i + 1] : null);
+
                 case "--verify-save-surface":
                     return Tools.SaveSurfaceChecks.Run(i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[++i] : null);
 

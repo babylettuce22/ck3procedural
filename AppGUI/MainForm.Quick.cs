@@ -34,6 +34,26 @@ public sealed partial class MainForm
     private RunOutcome _lastRun;
     private string? _lastRunError;
 
+    /// <summary>The Tectonic map type's window; null until first opened.</summary>
+    private TectonicWindow? _tectonics;
+
+    /// <summary>
+    /// Opens the Tectonic window beside this one (one at a time), or brings it forward. It edits the
+    /// Quick page's choices directly, so there is nothing to take back when it closes.
+    /// </summary>
+    private void ShowTectonicWindow()
+    {
+        if (_tectonics is null || _tectonics.IsDisposed)
+        {
+            _tectonics = new TectonicWindow(_quick);
+            var screen = Screen.FromControl(this).WorkingArea;
+            _tectonics.Location = new Point(Math.Max(screen.Left, Bounds.Left + Dpi.S(60)), Math.Max(screen.Top, Bounds.Top + Dpi.S(60)));
+            _tectonics.Show(this);
+        }
+        _tectonics.BringToFront();
+        _tectonics.Activate();
+    }
+
     private QuickPage BuildQuickPage()
     {
         _quick.BackToStart += ShowStartPage;
@@ -52,6 +72,7 @@ public sealed partial class MainForm
         };
         _quick.AcceptRequested += () => AcceptQuickHistoryAsync().Forget("accept history");
         _quick.ContinueHistoryRequested += () => ContinueQuickHistoryAsync().Forget("continue history");
+        _quick.ShapePlatesRequested += ShowTectonicWindow;
         _quick.Run.HighlightsOnly = _state.QuickHighlightsOnly;
         _quick.Run.HighlightsOnlyChanged += on =>
         {
@@ -295,6 +316,9 @@ public sealed partial class MainForm
             // The relief choice bends the preset's own relief stages; the Terrain workspace shows the
             // result as ordinary parameter values, so it can be tuned further from there.
             QuickTerrain.Apply(_forge.Session.Pipeline, choices.Relief);
+
+            // The Tectonic map type's plates and dressing, as the Tectonic window left them.
+            QuickTectonics.Configure(_forge.Session.Pipeline, choices.Tectonics, choices.Relief);
             _forge.Session.Pipeline.NotifyChanged();
         }
 

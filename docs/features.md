@@ -33,6 +33,43 @@ can adapt sea level. Each accepts an optional source sea level on a 0–255 scal
 exposes the corresponding settings. An Azgaar JSON file must align with the heightmap;
 it does not replace it.
 
+### Tectonic worlds
+
+The **Tectonic** map type builds the whole world from a simulation of drifting plates rather
+than from noise. Plates carry continents across a wrapping grid: where two continents collide
+the crust piles up into a mountain belt and, after long enough, the plates weld into one; ocean
+floor dives under continents and raises volcanic ranges inland of the coast, or island arcs
+where two oceans meet; plates pulling apart open new seas, and the largest continent is rifted
+in two a few times a run. Ranges that stopped growing long ago are lower and more worn than
+young ones, and hotspots leave chains of volcanic islands behind the plates passing over them.
+The result is dressed with the same crest detail, rolling hills and erosion as the other map
+types (`assets/forge-presets/tectonic.json`).
+
+**Shape the plates…** on the Quick page's map step opens the Tectonic window beside the main
+one. Its first group of dials is the world's story (plates, land, world age, restlessness, how
+gathered or scattered the continents are, and where they start); changing one marks the preview
+as out of date until **Run the plates**, which draws each step as it comes. World age is only
+where a run stops by itself: **Keep running** takes the plates on past it for as long as you let
+them, **Pause** takes the world from the step it stopped at, and scrubbing the replay back to an
+earlier step offers **Use step N** to take the world from there instead. The step is saved with
+the Quick choices, and a run stopped at a step is the same world, bit for bit, as one made
+straight to it, so the world you watched is the one that gets generated (rifts come on fixed
+steps rather than fractions of the run for this reason). Long runs keep their land: collisions
+use continent up, and island arcs and coastal shelves build it back while the world is short of
+its starting share. The second group dresses the finished run and shows as it moves (mountain height
+and width, worn or jagged ranges, the coastline, volcanoes, and whether the sea closes the map
+edges). Everything set there goes to the Quick page as it changes; the page's own relief choice
+scales the mountains. Regional relief is not used for this type: the plates already decide
+where the rugged ground is.
+
+Forge output is handed to the generator as already on CK3's height scale, so the preset ends in a
+**Fit to CK3** stage: nothing sits in the few steps under the waterline (19/255) where CK3 draws
+water as wet ground, land runs from the first step above it to a peak under the ceiling, and
+land heights are spread by rank like the shipped map types' so terrain tiers, the impassable cut
+and the snow line see the hypsometry they were tuned on. The window measures its preview against
+these and shows the result as the "Fitted for CK3" chips. `--verify-tectonic-window [capture.png]`
+drives the window off-screen.
+
 ## Painting the climate
 
 The **Climate** tab paints the kind of environment you want over the heightmap, in Köppen-map

@@ -321,6 +321,9 @@ internal sealed class MixSlider : Control
         if (_value != before) ValueChanged?.Invoke(_value);
     }
 
+    /// <summary>Raises <see cref="ValueChanged"/> for the current value, as a drag would. For checks that drive a window.</summary>
+    internal void RaiseChanged() => ValueChanged?.Invoke(_value);
+
     private float Radius => S(8);
     private float TrackLeft => Radius + S(2);
     private float TrackRight => Width - Radius - S(2);

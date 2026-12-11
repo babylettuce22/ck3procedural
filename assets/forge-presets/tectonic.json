@@ -1,0 +1,57 @@
+{
+  "format": "ck3-heightmap-forge-preset",
+  "version": 2,
+  "saved": "2026-12-10 20:00:00",
+  "project": {
+    "baseWidth": 8192,
+    "baseHeight": 4096,
+    "masterSeed": 1234,
+    "seaLevel": 0.07450981,
+    "previewLongEdge": 1024
+  },
+  "stages": [
+    {
+      "type": "TectonicWorldStage",
+      "name": "Tectonic World",
+      "enabled": true,
+      "params": {
+        "seed": 0, "plates": 10, "steps": 470, "continents": 0.6, "speed": 1, "rifts": 2, "cratonFrequency": 2.2,
+        "layout": 0, "sutureAfter": 70, "simWidth": 512,
+        "landShare": 0.42, "coastNoise": 0.09, "warp": 2.5, "edges": 1, "edgeMargin": 0.06, "hotspots": 3,
+        "mountainStart": 0.6, "mountainFull": 0.96, "beltCells": 4, "beltWarp": 3.5, "massif": 0.34,
+        "amplitude": 0.6, "sharpness": 1.95, "ridgeFrequency": 18.38, "octaves": 6, "lacunarity": 2.07, "gain": 0.5,
+        "ridgeWarp": 0.21, "softCeiling": 0.12
+      }
+    },
+    {
+      "type": "HillStage",
+      "name": "Rolling Hills",
+      "enabled": true,
+      "params": { "seed": 8080, "frequency": 13.446, "octaves": 5, "gain": 0.44, "warp": 0.3, "amplitude": 0.12635, "slopeLimit": 4, "patchiness": 0.472, "patchScale": 2.3576999, "landOnly": true }
+    },
+    {
+      "type": "HydraulicErosionStage",
+      "name": "Hydraulic Erosion (GPU)",
+      "enabled": true,
+      "params": { "iterations": 350, "reliefRatio": 0.094, "timeStep": 0.04, "rain": 0.02, "evaporation": 0.02, "capacity": 2.5, "dissolve": 0.3, "deposit": 0.3, "minTilt": 0.01, "channelThreshold": 0.05, "talus": 0.35, "thermalRate": 0.2, "thermalEvery": 4, "protectCoast": true, "referenceHeight": 4096 }
+    },
+    {
+      "type": "ShorelineStage",
+      "name": "Coastal Depth",
+      "enabled": true,
+      "params": {}
+    },
+    {
+      "type": "TinyIslandStage",
+      "name": "Remove Tiny Islands",
+      "enabled": true,
+      "params": {}
+    },
+    {
+      "type": "Ck3FitStage",
+      "name": "Fit to CK3",
+      "enabled": true,
+      "params": { "strength": 0.85, "lift": 1, "shoreGap": 3, "peak": 250 }
+    }
+  ]
+}

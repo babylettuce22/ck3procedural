@@ -79,6 +79,11 @@ internal sealed class QuickPage : Panel
     private readonly TileStrip _tileStrip = new() { Name = "quickTypes" };
     private readonly MapTile _importTile = new() { Text = "Import heightmap", Name = "quickImportHeightmap", AccessibleName = "Import heightmap", PlaceholderGlyph = "" };
     private readonly PillButton _changeHeightmap = new() { Text = "Choose another…", Name = "quickChangeHeightmap", Kind = PillKind.Secondary };
+    // The Tectonic map type's own window (TectonicWindow): shown only while that type is picked.
+    private readonly PillButton _shapePlates = new() { Text = "Shape the plates…", Name = "quickShapePlates", Kind = PillKind.Primary, Visible = false };
+
+    /// <summary>Asks the main window to open the Tectonic window on this page's choices.</summary>
+    public event Action? ShapePlatesRequested;
     private bool _importReady;
     private readonly MapPreview _preview = new();
     private readonly Label _typeName = MakeLabel("", new Font("Segoe UI Semibold", 13f), Theme.Text);
@@ -775,8 +780,12 @@ internal sealed class QuickPage : Panel
         foreach (var control in new Control[] { _seedCaption, _seedBox, _reroll, _previous, _reliefCaption, _mountainsCaption })
             control.Visible = !imported;
         if (_reliefTrack is { } reliefTrack) reliefTrack.Visible = !imported;
-        if (_mountainsTrack is { } mountainTrack) mountainTrack.Visible = !imported;
+        bool tectonic = _choices.IsTectonic;
+        // Ranges or Classic is a choice between two tunings of the noise presets; the plates have one.
+        if (_mountainsTrack is { } mountainTrack) mountainTrack.Visible = !imported && !tectonic;
+        _mountainsCaption.Visible = !imported && !tectonic;
         _changeHeightmap.Visible = imported;
+        _shapePlates.Visible = tectonic;
         _mapHint.Text = imported
             ? "Black is deep water; lighter pixels are higher ground. Use a grayscale PNG. Rivers and climate are added when the world is made."
             : "Every seed is a different world. This is the bare terrain: rivers, climate and erosion are added when the world is made.";
@@ -793,7 +802,8 @@ internal sealed class QuickPage : Panel
     {
         var title = MakeLabel("Choose a map", Title, Theme.Text);
         var subtitle = MakeLabel("Import a heightmap, or pick a template and roll until the coastline feels right.", Subtitle, Theme.TextDim);
-        _mapPanel.Controls.AddRange([title, subtitle, _tileStrip, _preview, _typeName, _typeBlurb, _seedCaption, _seedBox, _reroll, _previous, _mapHint, _changeHeightmap]);
+        _mapPanel.Controls.AddRange([title, subtitle, _tileStrip, _preview, _typeName, _typeBlurb, _seedCaption, _seedBox, _reroll, _previous, _mapHint, _changeHeightmap, _shapePlates]);
+        _shapePlates.Click += (_, _) => ShapePlatesRequested?.Invoke();
         _importTile.Click += (_, _) => PickHeightmap();
         _changeHeightmap.Click += (_, _) => PickHeightmap();
         _tileStrip.Add(_importTile);
@@ -865,6 +875,13 @@ internal sealed class QuickPage : Panel
             sy += _typeName.PreferredHeight + S(4);
             _typeBlurb.Bounds = new Rectangle(sx, sy, sw, Wrapped(_typeBlurb, sw));
             sy += _typeBlurb.Height + S(18);
+            if (_choices.IsTectonic)
+            {
+                _shapePlates.MinWidth = sw * 96 / DeviceDpi;
+                _shapePlates.FitWidth();
+                _shapePlates.Location = new Point(sx, sy);
+                sy += _shapePlates.Height + S(14);
+            }
             if (_choices.ImportsHeightmap)
             {
                 _changeHeightmap.MinWidth = sw * 96 / DeviceDpi;
@@ -1022,6 +1039,23 @@ internal sealed class QuickPage : Panel
         RenderPreview();
     }
 
+    /// <summary>
+    /// The Tectonic window's settings, taken as they change: the page's preview follows, and a
+    /// world made now is made with them. Null puts the defaults back.
+    /// </summary>
+    public void SetTectonics(QuickTectonics? tectonics)
+    {
+        _choices.Tectonics = tectonics?.Clone();
+        if (_choices.IsTectonic) RenderPreview();
+    }
+
+    /// <summary>A new seed from the Tectonic window, kept in the page's history like any reroll.</summary>
+    public int RerollFromTectonics()
+    {
+        Reroll();
+        return _choices.Seed;
+    }
+
     private void PreviousSeed()
     {
         if (_previousSeeds.Count == 0) return;
@@ -1067,7 +1101,8 @@ internal sealed class QuickPage : Panel
 
         var feature = type.Feature;
         bool regional = _choices.RegionalRelief;
-        Task.Run(() => ForgePreview.Render(path, seed, 1024, 512, cts.Token, relief, feature, regional)).ContinueWith(task =>
+        var tectonics = _choices.Tectonics?.Clone();
+        Task.Run(() => ForgePreview.Render(path, seed, 1024, 512, cts.Token, relief, feature, regional, tectonics)).ContinueWith(task =>
         {
             var bitmap = task.Result;
             if (IsDisposed || !IsHandleCreated) { bitmap?.Dispose(); return; }
