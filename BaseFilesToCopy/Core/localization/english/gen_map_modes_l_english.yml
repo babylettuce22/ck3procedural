@@ -1,0 +1,5 @@
+﻿l_english:
+ # The Impassable Terrain map mode (Emit/GuiWindows/ImpassableMapMode.cs).
+ gen_impassable:0 "Impassable Terrain"
+ gen_impassable_desc:0 "#T Impassable Terrain\n#!Blacks out every passable [barony|E] so only impassable land is left showing, as its own terrain."
+ GEN_IMPASSABLE_HEADER:0 "Impassable [terrain|E]"

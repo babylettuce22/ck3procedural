@@ -67,6 +67,7 @@ public static class GuiWriter
 
         if (wilderness) PatchSituationWindow(modDir, gameDir);
         PatchHud(modDir, gameDir, societies, chronicle, wilderness);
+        ImpassableMapMode.Write(modDir, gameDir);
         // The windows this project authors itself live in Emit/GuiWindows. Called from here so a
         // --gui-only run still emits them; the ones that need generator data are called from
         // ContentWriter instead, because this method has none.

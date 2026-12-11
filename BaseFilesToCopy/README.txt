@@ -34,6 +34,10 @@ need to come back. (MapTableWriter reads these same files, rescales them and wri
 *before* the copy runs, so its versions win and these stay as the fallback for anything it could
 not parse.)
 
+Also the icon and loc of the Impassable Terrain map mode (gen_impassable.dds,
+gen_map_modes_l_english.yml). The mode and its picker button are patched into vanilla's
+map_modes.txt and mapmodes.gui by Emit/GuiWindows/ImpassableMapMode.cs.
+
 --- Wilderness ---
 
 The static half of the wilderness and colonisation system: the government, holdings, buildings,
