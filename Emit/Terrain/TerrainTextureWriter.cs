@@ -1345,6 +1345,29 @@ public static class TerrainTextureWriter
         var (boundaryDistance, boundaryOther, boundaryDistance2, boundaryOther2) =
             BoundaryField(label, pWidth, pHeight);
 
+        // Within reach of a shore's blend band (sea, beach or major river), with room for the
+        // band's own displacement. See where the warp is turned off for it, below.
+        float shoreBandUnits = shoreReach * 1.5f * ChamferOrthogonal;
+        bool InShoreBand(int p) =>
+            (IsShore(boundaryOther[p]) && boundaryDistance[p] < shoreBandUnits)
+            || (IsShore(boundaryOther2[p]) && boundaryDistance2[p] < shoreBandUnits);
+
+        // Distance to open sea, rivers counted as land. A dry pixel whose shore band comes from a
+        // major river and not from the sea draws no Sea palette at all: the river's water now runs
+        // to its province border, and the shallow-water mud the band painted on the bank read as
+        // a dark line following every river (user, 2026-12-10). Vanilla has next to no wet mud
+        // above its waterline. Sea coasts keep their beach band.
+        int riverBankReach = (int)Math.Ceiling(shoreReach * 1.5f) + 1;
+        byte[]? seaDistance = null;
+        if (riverWater is not null)
+        {
+            var notSea = new byte[terrain.Length];
+            Parallel.For(0, terrain.Length,
+                i => notSea[i] = terrain[i] != TerrainClass.Sea || riverWater[i] == 1 ? (byte)1 : (byte)0);
+            seaDistance = TerrainClassifier.DistanceToWater(notSea, pWidth, pHeight, riverBankReach);
+        }
+        bool RiverBankOnly(int p) => seaDistance is not null && seaDistance[p] > riverBankReach;
+
         // Coastal cliffs, the one thing on this map that is a property of the *slope* rather than
         // of the height. Everything above resolves from a scalar elevation against a percentile,
         // which cannot tell a sea cliff from the beach at its foot — both sit at the shore and both
@@ -1524,7 +1547,13 @@ public static class TerrainTextureWriter
 
                     // Where pSrc sits in province space, unrounded, for the band distance.
                     double srcPx = wx * scaleX, srcPy = wy * scaleY;
-                    if (IsShore(label[pSrc]) || IsShore(label[pHere]))
+                    // Nor may the warp carry the shore *band*. A dry pixel whose warped point lands
+                    // a pixel or two from a river took that point's distance to the water, and drew
+                    // the full shallow-water mud of the bank there: the river's rim, copied onto dry
+                    // ground tens of pixels away along the same contour (user screenshot 2026-12-10,
+                    // test2). The margin covers the band's own ragged displacement.
+                    if (IsShore(label[pSrc]) || IsShore(label[pHere])
+                        || InShoreBand(pSrc) || InShoreBand(pHere))
                     {
                         pSrc = pHere;
                         srcPx = hx * scaleX;
@@ -1632,6 +1661,13 @@ public static class TerrainTextureWriter
                         : shoreSelf || IsShore(boundaryOther2[pSrc]) ? shoreReach
                         : forestSelf != IsForest(boundaryOther2[pSrc]) ? forestReach : blendReach;
 
+                    // No river mud on a dry bank; see RiverBankOnly.
+                    if (!shoreSelf && RiverBankOnly(pSrc))
+                    {
+                        if (TerrainPalette.TerrainOf(boundaryOther[pSrc]) == TerrainClass.Sea) reach = 0;
+                        if (TerrainPalette.TerrainOf(boundaryOther2[pSrc]) == TerrainClass.Sea) reach2 = 0;
+                    }
+
                     // Ecotone: the climate fades across the *ground*, whatever class edge it happens
                     // to change on. This pixel's own class, painted in the neighbour's family, is
                     // mixed in over a band as wide as the climate is slow — so a forest running into
@@ -1711,8 +1747,8 @@ public static class TerrainTextureWriter
 
                         if (edge < reach || edge2 < reach2)
                         {
-                            double t1 = Falloff(edge, reach);
-                            double t2 = Falloff(edge2, reach2);
+                            double t1 = reach > 0 ? Falloff(edge, reach) : 0;
+                            double t2 = reach2 > 0 ? Falloff(edge2, reach2) : 0;
                             double sum = t1 + t2;
 
                             if (sum > 0)
