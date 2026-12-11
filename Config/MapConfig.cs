@@ -1374,6 +1374,61 @@ public sealed class MapConfig : CustomTypeDescriptor
     public bool ImpassableAutoCut { get; set; } = true;
 
     /// <summary>
+    /// Walls the heart of each large desert, as vanilla walls the Sahara and the Arabian interior,
+    /// leaving the desert's coasts, its rivers and the wetter ground between them passable as
+    /// strips of settled land. Read only with <see cref="ImpassableAutoCut"/> on, and outside its
+    /// share: <see cref="DesertWallMaxShareOfLand"/> caps these walls on their own.
+    ///
+    /// Dryness is rainfall over the Koppen arid line for the place's temperature, the same line
+    /// <see cref="MapGen.Koppen.Classify"/> draws, so 0.5 is the desert/steppe boundary and 0 is no
+    /// rain at all. Ground drier than <see cref="DesertWallDryness"/> is walled once it is further
+    /// from the sea, a lake or a drawn river than <see cref="DesertWallWaterReach"/> barony widths;
+    /// the reach shrinks as the ground dries, so the wall's edge follows the climate rather than
+    /// running parallel to the coast. Deserts whose walled heart would be smaller than
+    /// <see cref="DesertWallMinBaronies"/> stay passable, and wherever the walls would split land
+    /// the mountains had left joined, a barony-wide corridor is cut back through the wettest ground
+    /// between the pieces, so no settled pocket is sealed off. Polar ground is never a desert here.
+    /// Recommended: on.
+    /// </summary>
+    [Category("03 Provinces")]
+    [Description("Make the heart of large deserts impassable, like vanilla's Sahara, leaving the coasts, rivers and wetter strips between them as passable corridors. Needs the impassable auto-cut.")]
+    public bool DesertWalls { get; set; } = true;
+
+    /// <summary>
+    /// How dry ground must be to be walled by <see cref="DesertWalls"/>: rainfall as a fraction of
+    /// the Koppen arid line for its temperature. Koppen's desert starts at 0.5; 0.3 keeps the walls
+    /// to the hyper-arid core. Higher walls more of each desert.
+    /// </summary>
+    [Category("03 Provinces")]
+    [Description("How dry ground must be for a desert wall: rainfall as a share of the arid line for its temperature. Desert begins at 0.5; lower keeps only the driest core. Default 0.3.")]
+    public double DesertWallDryness { get; set; } = 0.3;
+
+    /// <summary>
+    /// How far, in barony widths, desert ground next to the sea, a lake or a drawn river stays
+    /// passable under <see cref="DesertWalls"/>: the coastal strip and the river valley. Taken in
+    /// full at the dryness line and shrinking to half of it on ground with no rain at all.
+    /// </summary>
+    [Category("03 Provinces")]
+    [Description("How wide a passable strip desert walls leave along coasts, lakes and rivers, in barony widths. Default 2.5.")]
+    public double DesertWallWaterReach { get; set; } = 2.5;
+
+    /// <summary>
+    /// The smallest desert wall kept, in baronies' worth of area. Smaller deserts stay passable
+    /// whole, so a dry basin in a steppe does not become a lone blob of wall.
+    /// </summary>
+    [Category("03 Provinces")]
+    [Description("Smallest desert wall kept, in baronies' worth of area; smaller dry patches stay passable. Default 25.")]
+    public double DesertWallMinBaronies { get; set; } = 25;
+
+    /// <summary>
+    /// The most land <see cref="DesertWalls"/> may wall, on its own account, apart from the
+    /// mountain walls. Past it, the dryness line is lowered until the walls fit.
+    /// </summary>
+    [Category("03 Provinces")]
+    [Description("Most of the land desert walls may take, separate from the mountain walls. Past it, only the driest ground is walled. Default 0.2.")]
+    public double DesertWallMaxShareOfLand { get; set; } = 0.2;
+
+    /// <summary>
     /// What the auto-cut ranks ground by. Only read with <see cref="ImpassableAutoCut"/> on.
     ///
     /// <see cref="Config.ImpassableRanking.Height"/> walls whatever stands highest, and on a map

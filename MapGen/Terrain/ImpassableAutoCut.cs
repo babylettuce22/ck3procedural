@@ -10,12 +10,15 @@ namespace Ck3MapGen.MapGen;
 /// corridors cut through the walls, empty with <see cref="MapConfig.MountainPasses"/> off.
 /// With <c>BySlope</c> (<see cref="ImpassableRanking.Slope"/>), <c>CutHeight</c> is instead the
 /// slope score the share stopped at, and <c>PlateauShare</c> the ground walled outside the share
-/// for standing above the ceiling.
+/// for standing above the ceiling. <c>Desert</c> is the deep-desert walls' own mask, when
+/// <see cref="MapConfig.DesertWalls"/> drew any, and <c>DesertShare</c> their share of land
+/// (included in <c>MaskShare</c>).
 /// </summary>
 public sealed record AutoCutDiagnostics(
     float MountainLine, float SteepLine, float GateLine, float CutHeight,
     double TargetShare, double PlateauShare, double MaskShare, int Pieces,
-    IReadOnlyList<MountainPass>? Passes = null, bool BySlope = false);
+    IReadOnlyList<MountainPass>? Passes = null, bool BySlope = false,
+    bool[]? Desert = null, double DesertShare = 0);
 
 /// <summary>
 /// The impassable mask drawn from the terrain before any province exists, so the partition can be
@@ -92,9 +95,33 @@ public static class ImpassableAutoCut
 
     /// <summary>
     /// The mask, one flag per province-raster pixel, or null when there is nothing to cut — no
-    /// target share, no land, or no mountain ground — in which case the scored pass runs instead.
+    /// target share, no land, or no mountain ground, and no desert walls — in which case the scored
+    /// pass runs instead. With a climate, the deep deserts are walled too (see
+    /// <see cref="DesertWalls"/>), outside the mountains' share, and the diagnostics carry their mask.
     /// </summary>
     public static (bool[] Mask, AutoCutDiagnostics Diagnostics)? Build(
+        byte[] landMask, float[] elevation, int width, int height, MapConfig cfg,
+        ClimateField? climate = null, Drainage? drainage = null)
+    {
+        var mountains = BuildMountains(landMask, elevation, width, height, cfg);
+        if (climate is null) return mountains;
+        var desert = DesertWalls.Build(landMask, climate, drainage, mountains?.Mask, width, height, cfg);
+        if (desert is null) return mountains;
+
+        var mask = mountains?.Mask ?? new bool[width * height];
+        for (int i = 0; i < mask.Length; i++) mask[i] |= desert.Mask[i];
+        var diagnostics = mountains?.Diagnostics
+            ?? new AutoCutDiagnostics(0, 0, 0, 0, 0, 0, 0, 0, null, cfg.ImpassableRanking == ImpassableRanking.Slope);
+        diagnostics = diagnostics with
+        {
+            MaskShare = diagnostics.MaskShare + desert.Share,
+            Desert = desert.Mask,
+            DesertShare = desert.Share,
+        };
+        return (mask, diagnostics);
+    }
+
+    private static (bool[] Mask, AutoCutDiagnostics Diagnostics)? BuildMountains(
         byte[] landMask, float[] elevation, int width, int height, MapConfig cfg)
     {
         double share = Math.Clamp(cfg.ImpassableShareOfLand, 0, 0.5);
@@ -1473,10 +1500,10 @@ public static class ImpassableAutoCut
 
     private static int Mirror(int i, int n) => i < 0 ? -i - 1 : i >= n ? 2 * n - i - 1 : i;
 
-    private static bool[] Dilate(bool[] src, int width, int height, int r) => DiscAny(src, width, height, r, false);
+    internal static bool[] Dilate(bool[] src, int width, int height, int r) => DiscAny(src, width, height, r, false);
 
     /// <summary>Erosion by a disc, with everything off the raster counted as unset.</summary>
-    private static bool[] Erode(bool[] src, int width, int height, int r)
+    internal static bool[] Erode(bool[] src, int width, int height, int r)
     {
         var inverse = new bool[src.Length];
         Parallel.For(0, height, y =>
@@ -1629,7 +1656,7 @@ public static class ImpassableAutoCut
     /// coast or island rather than a hole; half a barony is also where the cut drops a wall
     /// piece as too small to stand.
     /// </summary>
-    private static void FillHoles(bool[] mask, byte[] land, int width, int height, int limit)
+    internal static void FillHoles(bool[] mask, byte[] land, int width, int height, int limit)
     {
         const byte Open = 1, Seen = 2;
         int wetLimit = (limit + 1) / 2;
@@ -1697,7 +1724,7 @@ public static class ImpassableAutoCut
 
     /// <summary>Four-connected components of the set pixels; labels from 1, with each
     /// component's size at index label − 1.</summary>
-    private static (int[] Labels, List<int> Sizes) Label(bool[] set, int width, int height)
+    internal static (int[] Labels, List<int> Sizes) Label(bool[] set, int width, int height)
     {
         int n = width * height;
         var labels = new int[n];

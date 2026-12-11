@@ -59,7 +59,7 @@ public sealed class ProvinceSeed
     public bool Pinned;
 }
 
-public enum ImpassableCause : byte { None, Score, Trapped, Mask, Height, Cut }
+public enum ImpassableCause : byte { None, Score, Trapped, Mask, Height, Cut, Desert }
 
 /// <summary>
 /// What the impassable pass measured on this map, kept so the preview can show the same lines
@@ -201,7 +201,7 @@ public static class Provinces
         AutoCutDiagnostics? autoCut = null;
         if ((combine || (painted is null && cfg.ImpassableAutoCut))
             && Core.Stage.Detail("  · impassable auto-cut",
-                () => ImpassableAutoCut.Build(mask, elevation, width, height, cfg)) is { } cut)
+                () => ImpassableAutoCut.Build(mask, elevation, width, height, cfg, climate, drainage)) is { } cut)
         {
             (painted, autoCut) = combine ? ImpassableMask.Combine(cut.Mask, cut.Diagnostics, cells!) : cut;
             snap = true;
@@ -1070,6 +1070,28 @@ public static class Provinces
         map.AutoCut = cut;
         int marked = MarkInsideCut(map, ImpassableCause.Cut, out int land, out long pixels);
         Console.WriteLine($"  impassable: {marked} of {land} land provinces cut to the mountains ({pixels} px)");
+
+        // A cut province mostly inside the desert walls is the desert's, not the mountains'.
+        if (cut.Desert is { } desert)
+        {
+            var area = new int[map.Count];
+            var dry = new int[map.Count];
+            for (int i = 0; i < map.Label.Length; i++)
+            {
+                int label = map.Label[i];
+                area[label]++;
+                if (desert[i]) dry[label]++;
+            }
+            int deserts = 0;
+            for (int i = 0; i < map.Count; i++)
+            {
+                var seed = map.Seeds[i];
+                if (seed.ImpassableCause != ImpassableCause.Cut || dry[i] * 2 <= area[i]) continue;
+                seed.ImpassableCause = ImpassableCause.Desert;
+                deserts++;
+            }
+            Console.WriteLine($"  impassable: {deserts} of them deep desert");
+        }
     }
 
     /// <summary>
