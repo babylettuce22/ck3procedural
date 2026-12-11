@@ -174,6 +174,7 @@ public sealed class TitleEditor : UserControl
         // Already built for this run: an edit changed, so only the labels and the count can differ.
         if (_nodes.Count > 0)
         {
+            Reparent();
             foreach (var (title, node) in _nodes) node.Text = Label(title);
             Sync();
             return;
@@ -211,6 +212,28 @@ public sealed class TitleEditor : UserControl
 
         Sync();
         SelectionChanged?.Invoke(_selected);
+    }
+
+    /// <summary>
+    /// Follows a de jure move (<see cref="WorldEdits.SetDeJureLiege"/>) without rebuilding, which
+    /// would drop the selection: a built node whose parent node is no longer its title's liege goes
+    /// last under the new liege's node. If that node has not been opened yet, it is left for
+    /// <see cref="Populate"/> to build, but it needs an expander.
+    /// </summary>
+    private void Reparent()
+    {
+        var moved = _nodes.Where(n => n.Value.Parent?.Tag is Title was && !ReferenceEquals(was, n.Key.Parent)).ToList();
+        if (moved.Count == 0) return;
+        _tree.BeginUpdate();
+        foreach (var (title, node) in moved)
+        {
+            node.Remove();
+            if (title.Parent is not { } liege || !_nodes.TryGetValue(liege, out var under)) continue;
+            bool built = under.Nodes.Count != 1 || under.Nodes[0].Tag is not null;
+            if (built && under.Nodes.Count > 0) under.Nodes.Add(node);
+            else if (under.Nodes.Count == 0) under.Nodes.Add(new TreeNode("…"));
+        }
+        _tree.EndUpdate();
     }
 
     private void Clear()

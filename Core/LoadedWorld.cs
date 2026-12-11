@@ -493,7 +493,10 @@ public sealed class LoadedWorld
                 Name = DeJureLiege, Category = "Hierarchy",
                 Description = "The title this one belongs to de jure. Changing it moves the title, with everything under it, "
                               + "to the end of the chosen title in landed_titles. Who holds what, and who answers to whom, is not changed.",
-                Options = () => Titles.Values.Where(t => Rank(t.Key) == Rank(entry.Key) + 1 && _titleNodes.ContainsKey(t))
+                // Only titles in the same file: MoveTitle cuts and pastes within one file.
+                Options = () => Titles.Values.Where(t => Rank(t.Key) == Rank(entry.Key) + 1
+                                                         && _titleNodes.TryGetValue(t, out var there)
+                                                         && ReferenceEquals(there.File, _titleNodes[entry].File))
                     .Select(t => (t.Key, t.Name)).OrderBy(t => t.Name, StringComparer.CurrentCulture).ToList(),
                 Read = () => entry.Parent?.Key ?? "",
                 Write = value => MoveTitle(entry, value.Trim()),

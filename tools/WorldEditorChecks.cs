@@ -201,6 +201,15 @@ internal static class WorldEditorChecks
             baronyFields.SpecialSlot = "wonder_slot_02_district";
             Reject(() => baronyFields.SpecialBuilding = "some_building", "Reject a building line the province does not carry");
 
+            // De jure liege in the inspector (this fixture's county sits straight under a kingdom, so the
+            // move itself is checked on the de jure fixture below): read, a no-op, and fixed for a barony.
+            string countyLiege = world.Titles["c_test"].Parent!.Key;
+            Check(countyFields.Liege == countyLiege && countyFields.Choices(nameof(countyFields.Liege)).All(o => o.Key.StartsWith("d_")),
+                "Title inspector shows a county's de jure liege and offers only duchies");
+            countyFields.Liege = countyLiege;
+            Check(!world.IsMoved(world.Titles["c_test"]), "Choosing the same liege moves nothing");
+            Reject(() => baronyFields.Liege = "c_test", "Reject moving a barony from the inspector");
+
             // Holy sites: the faith lists them, the site definition names the county.
             var faithEntry = world.Entries.Single(e => e.Kind == "Faith");
             Check(view.HolySitesOf(faithEntry).Count == 1 && faithEntry.Field("holy_site")!.Options!().Any(o => o.Key == "gen_hs_c_test"), "Holy sites resolve and offer a dropdown");
@@ -400,6 +409,18 @@ internal static class WorldEditorChecks
         Reject(() => liege.Write!("k_other"), "A county cannot go straight under a kingdom");
         Check(world.Titles["c_test"].Field(LoadedWorld.DeJureLiege) is not null && world.Titles["e_a"].Field(LoadedWorld.DeJureLiege) is null,
             "Counties can be moved, empires cannot");
+
+        // The inspector's row drives the same move, and puts it back.
+        {
+            var moveView = new AppGUI.LoadedWorldView(world);
+            var row = new AppGUI.TitleInspector.LoadedFields(two, moveView, moveView.Realm);
+            Check(row.Choices(nameof(row.Liege)).Select(o => o.Key).Order().SequenceEqual(["d_one", "d_two"]),
+                "The inspector's De jure liege row offers the duchies");
+            row.Liege = "d_two";
+            Check(two.Parent!.Key == "d_two" && row.Liege == "d_two", "The inspector's De jure liege row moves the county");
+            row.Liege = "d_one";
+            Check(two.Parent!.Key == "d_one" && !world.ChangedFiles.Any(), "Moving it back from the inspector leaves nothing to save");
+        }
 
         liege.Write!("d_two");
         Check(two.Parent!.Key == "d_two" && world.IsMoved(two) && world.ChangedFiles.Count() == 1, "Moving a county changes one file");

@@ -418,9 +418,36 @@ public sealed class TitleInspector : InspectorForm
         public int ProvinceId => title.ProvinceId;
 
         [Category("Place")]
-        [Description("The title this one belongs to de jure.")]
-        [ReadOnly(true)]
-        public string Liege => title.Parent is { } p ? $"{TierName(p)} {p.Name}" : "(independent)";
+        [DisplayName("De jure liege")]
+        [TypeConverter(typeof(ChoiceConverter))]
+        [Description("The title this one belongs to de jure. For a county, duchy or kingdom, choosing "
+                     + "another moves it, with everything beneath it, under that title. Who holds what "
+                     + "and who answers to whom are not changed.")]
+        public string Liege
+        {
+            get => title.Tier is "c" or "d" or "k" ? title.Parent?.Key ?? ""
+                : title.Parent is { } p ? $"{TierName(p)} {p.Name}" : "(independent)";
+            set
+            {
+                if (title.Parent?.Key == value.Trim()) return;
+                if (title.Tier is not ("c" or "d" or "k"))
+                    throw new ArgumentException(title.Tier == "b"
+                        ? "Baronies cannot be moved: a barony is a province of its county on the map."
+                        : "This title cannot be moved under another.");
+                var liege = LiegeChoices().FirstOrDefault(t => t.Key == value.Trim())
+                            ?? throw new ArgumentException($"Choose a {UpOne(title.Tier)} of this world.");
+                edits.SetDeJureLiege(title, liege);
+            }
+        }
+
+        private static string UpOne(string tier) => tier switch { "c" => "duchy", "d" => "kingdom", _ => "empire" };
+
+        private IEnumerable<Title> LiegeChoices()
+        {
+            if (edits.Target is not { } target || title.Tier is not ("c" or "d" or "k")) return [];
+            string up = title.Tier switch { "c" => "d", "d" => "k", _ => "e" };
+            return Titles.Flatten(target.Result.Titles).Where(t => t.Tier == up);
+        }
 
         [Category("Place")]
         [Description("How many titles sit directly beneath this one.")]
@@ -483,6 +510,7 @@ public sealed class TitleInspector : InspectorForm
         public IReadOnlyList<(string Key, string Label)> Choices(string property) => property switch
         {
             nameof(Capital) => Titles.Flatten([title]).Where(t => t.Tier == "c").Select(t => (t.Key, t.Name)).ToList(),
+            nameof(Liege) => LiegeChoices().Select(t => (t.Key, t.Name)).OrderBy(t => t.Name, StringComparer.CurrentCulture).ToList(),
             _ => [],
         };
 
@@ -711,9 +739,24 @@ public sealed class TitleInspector : InspectorForm
         public int ProvinceId => Shell.ProvinceId;
 
         [Category("Place")]
-        [Description("The title this one belongs to de jure.")]
-        [ReadOnly(true)]
-        public string Liege => Shell.Parent is { } p ? $"{TierName(p)} {p.Name}" : "(independent)";
+        [DisplayName("De jure liege")]
+        [TypeConverter(typeof(ChoiceConverter))]
+        [Description("The title this one belongs to de jure. For a county, duchy or kingdom, choosing "
+                     + "another moves it, with everything beneath it, under that title in landed_titles. "
+                     + "Who holds what and who answers to whom are not changed, and a campaign already "
+                     + "in progress keeps its own de jure map.")]
+        public string Liege
+        {
+            get => entry.Field(LoadedWorld.DeJureLiege) is { } dejure ? dejure.Read()
+                : Shell.Parent is { } p ? $"{TierName(p)} {p.Name}" : "(independent)";
+            set
+            {
+                if (entry.Field(LoadedWorld.DeJureLiege) is { Write: { } write }) write(value.Trim());
+                else throw new ArgumentException(Shell.Tier == "b"
+                    ? "Baronies cannot be moved: a barony is a province of its county on the map."
+                    : "This title cannot be moved under another.");
+            }
+        }
 
         [Category("Place")]
         [Description("How many titles sit directly beneath this one.")]
@@ -722,6 +765,7 @@ public sealed class TitleInspector : InspectorForm
 
         public IReadOnlyList<(string Key, string Label)> Choices(string property) => property switch
         {
+            nameof(Liege) => entry.Field(LoadedWorld.DeJureLiege)?.Options?.Invoke() ?? [],
             nameof(Culture) => world.World.Entries.Where(e => e.Kind == "Culture").Select(e => (e.Key, e.Name)).ToList(),
             nameof(Faith) => world.World.Entries.Where(e => e.Kind == "Faith").Select(e => (e.Key, e.Name)).ToList(),
             nameof(Holding) => LoadedWorld.Holdings.Select(h => (h, h)).ToList(),
