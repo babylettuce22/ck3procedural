@@ -41,8 +41,16 @@ public static class Raster
     /// cannot confirm it — provinces.png is derived from our heightmap by thresholding, so it
     /// agrees with itself at any offset (measured 100.0000% at both 0 and +1) and self-consistency
     /// is not the same thing as matching the engine.
+    ///
+    /// <b>It is half a province pixel, not one heightmap row.</b> -1 was measured on vanilla's 2x
+    /// heightmap, where one row is half a province pixel. At 1x (the default since ProvinceDownscale
+    /// became 1) the same -1 is a whole province pixel: the province coastline was cut one row south
+    /// of the heightmap's, so in game every sea and river showed dry bed inside its south border and
+    /// water spilling past its north one (user screenshot 2026-12-10). Half a
+    /// pixel cannot be represented at 1x, and 0 is what the rest of the pipeline already assumes
+    /// (ForceCoastlineToMatchProvinces and the coast shaping read row y for province row y).
     /// </summary>
-    public const int ProvinceRowOffset = -1;
+    public static int ProvinceRowOffset(int scaleY) => -(scaleY / 2);
 
     /// <summary>
     /// The heightmap rows and columns behind one province pixel, clamped at the edges. The single
@@ -53,7 +61,7 @@ public static class Raster
     public static (int Y0, int X0) ProvinceBlock(int x, int y, int scaleX, int scaleY,
         int fullWidth, int fullHeight)
     {
-        int y0 = Math.Clamp(y * scaleY + ProvinceRowOffset, 0, fullHeight - scaleY);
+        int y0 = Math.Clamp(y * scaleY + ProvinceRowOffset(scaleY), 0, fullHeight - scaleY);
         int x0 = Math.Clamp(x * scaleX, 0, fullWidth - scaleX);
         return (y0, x0);
     }
