@@ -45,6 +45,10 @@ wilderness_on_game_start = {
 		# The history gives Unsettled nothing. This catches a save or a hand-edited history that
 		# does, and zeroes the acceptance the engine sets at start. See 00_unsettled_culture_effects.txt.
 		wilderness_unsettled_culture_freeze_effect = yes
+
+		# The engine has just filled the character pools, some from the dummies as template. See
+		# wilderness_unsettled_people_sweep_effect.
+		wilderness_unsettled_people_sweep_effect = yes
 	}
 }
 
@@ -259,6 +263,10 @@ wilderness_yearly_cleanup = {
 		# And the Unsettled culture's research: whatever it learned this year is taken away
 		# before it can spread to a neighbour. See 00_unsettled_culture_effects.txt.
 		wilderness_unsettled_culture_freeze_effect = yes
+
+		# And the Unsettled people the year produced: pool characters templated on a dummy, and
+		# anyone born or spawned of a wild county. See wilderness_unsettled_people_sweep_effect.
+		wilderness_unsettled_people_sweep_effect = yes
 	}
 }
 

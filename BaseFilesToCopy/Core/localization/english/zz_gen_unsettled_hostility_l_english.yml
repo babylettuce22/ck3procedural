@@ -1,5 +1,8 @@
 ﻿l_english:
- # The two hidden doctrines in common/religion/doctrine_types/zz_gen_unsettled_hostility.txt.
+ # The two hidden doctrines in common/religion/doctrine_types/zz_gen_unsettled_hostility.txt,
+ # and the group both sit in (doctrine_group_types/, same name). The group's name is read at load
+ # even though nothing in it is ever shown.
+ gen_unsettled_hostility_name:0 "The Wild"
  gen_unsettled_marker_doctrine_name:0 "Of the Wild"
  gen_unsettled_marker_doctrine_desc:0 "The unsettled lands belong to no creed and quarrel with none."
  gen_settled_doctrine_name:0 "Peace of the Wild"

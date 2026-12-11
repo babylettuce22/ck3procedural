@@ -1,0 +1,21 @@
+# County scope. Can this county lend its people's culture and faith to a stray Unsettled character?
+#
+# Both halves have to be real: a county with a real culture under the Unsettled faith (or the other
+# way round), which is what AI divergence leaves behind in an old save, would hand over the half
+# that is being taken away. Found through the wilderness dummy, never by key, like
+# county_has_unsettled_identity_trigger. See wilderness_unsettled_people_sweep_effect.
+county_has_settled_identity_trigger = {
+	exists = title:k_gen_wilderness.holder
+	NOT = { culture = title:k_gen_wilderness.holder.culture }
+	NOT = { faith = title:k_gen_wilderness.holder.faith }
+}
+
+# Character scope. A living person, not a dummy, who carries the Unsettled culture or faith.
+character_has_unsettled_identity_trigger = {
+	exists = title:k_gen_wilderness.holder
+	NOT = { has_trait = wilderness }
+	OR = {
+		culture = title:k_gen_wilderness.holder.culture
+		faith = title:k_gen_wilderness.holder.faith
+	}
+}

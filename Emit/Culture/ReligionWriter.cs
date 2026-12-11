@@ -53,6 +53,29 @@ public static class ReligionWriter
     /// that only an eminent site applies and a modifier for the county's holder that any site
     /// applies. The faith-wide half keeps the old +10%; the holder's is vanilla's usual +5%.
     /// </summary>
+    /// <summary>
+    /// Where the Unsettled faith keeps its one holy site: a wild county, the first by key that no
+    /// other faith holds sacred, else the first wild county at all. Null when the world starts with
+    /// no wild ground, where the donor fallback in WriteFaith still applies.
+    ///
+    /// CK3 wants every faith to have a holy site, and the Unsettled faith is made after holy sites
+    /// are placed, so it used to borrow the first faith's first site: a real county, held by a real
+    /// ruler, listed as an eminent holy site of the faith of empty land. Not added to
+    /// <see cref="Faith.HolySites"/>, which artifacts, the chronicle and history all read as a
+    /// people's sacred places.
+    /// </summary>
+    internal static (string Key, Title County)? UnsettledHolySite(FaithMap faiths)
+    {
+        var map = faiths.Whole ?? faiths;
+        var sacred = map.Faiths.Where(f => f.Key != MapGen.Faiths.UnsettledFaithKey)
+            .SelectMany(f => f.HolySites).Select(h => h.County).ToHashSet();
+        var wild = map.ByCounty.Where(kv => kv.Value.Key == MapGen.Faiths.UnsettledFaithKey)
+            .Select(kv => kv.Key).OrderBy(c => c.Key, StringComparer.Ordinal).ToList();
+
+        var pick = wild.FirstOrDefault(c => !sacred.Contains(c)) ?? wild.FirstOrDefault();
+        return pick is null ? null : ($"gen_hs_{pick.Key}", pick);
+    }
+
     private static void WriteHolySites(string modDir, FaithMap faiths)
     {
         string dir = Path.Combine(modDir, "common", "religion", "holy_site_types");
@@ -85,6 +108,22 @@ public static class ReligionWriter
 
                 b.Blank();
             }
+        }
+
+        // The Unsettled faith's own site, on wild ground. Only the faith-wide modifier: whoever
+        // colonises the county later should not be paid for holding a dummy's shrine.
+        if (UnsettledHolySite(faiths) is var (wildKey, wildCounty) && writtenSites.Add(wildKey))
+        {
+            using (b.Block(wildKey))
+            {
+                b.Field("county", wildCounty.Key);
+                b.Blank();
+
+                using (b.Block("faith_character_modifier"))
+                    b.Field("monthly_piety_gain_mult", "0.1");
+            }
+
+            b.Blank();
         }
 
         ParadoxText.WriteBom(Path.Combine(dir, "01_generated_holy_sites.txt"), b.ToString());
@@ -343,6 +382,10 @@ public static class ReligionWriter
 
         var (eminent, ordinary) = SplitHolySites(faith);
 
+        if (eminent.Count == 0 && faith.Key == MapGen.Faiths.UnsettledFaithKey
+            && UnsettledHolySite(faiths) is var (wildSite, _))
+            eminent.Add(wildSite);
+
         // Ensure every faith has at least one holy site. Fallback to avoid fatal error on empty
         // dummy faiths. From the whole map: in a world of vanilla faiths the only sites are theirs.
         if (eminent.Count == 0 && (faiths.Whole ?? faiths).Faiths.FirstOrDefault(f => f.HolySites.Count > 0) is { } donor)
@@ -381,6 +424,18 @@ public static class ReligionWriter
             if (faith.Rites.Count > 0) rites.Field("name", MainRiteName(faith));
             rites.Field("faith", faith.Key);
             if (primate is not null) rites.Field("founder", primate.Key);
+
+            // Nobody may join the faith of empty land. Passive rite learning teaches it to anyone
+            // who travels through the wilds and to neighbouring heads of rite, after which the faith
+            // screen would let them convert. Both flags, as vanilla's own history-only rites (nabi)
+            // carry them: `convert = no` is what can_convert_to_rite, and so the faith screen's
+            // rule, reads; `history = yes` keeps it from ever being re-enabled and off the custom
+            // ruler screen (_rite_types.info). The dummies get it from history, all it is for.
+            if (faith.Key == MapGen.Faiths.UnsettledFaithKey)
+            {
+                rites.Field("convert", "no");
+                rites.Field("history", "yes");
+            }
             rites.Blank();
             rites.Inline("color", F(r), F(g), F(bl));
             rites.Blank();
@@ -523,7 +578,11 @@ public static class ReligionWriter
                     : $"The {rite.Name} is the {faith.Name} faith as kept in the see of {rite.Founder.Seat.Name} "
                       + "and the lands around it, with customs of its own.");
 
-            foreach (var (key, county) in faith.HolySites)
+            var sites = faith.HolySites.ToList();
+            if (faith.Key == MapGen.Faiths.UnsettledFaithKey && UnsettledHolySite(faiths) is { } wild)
+                sites.Add(wild);
+
+            foreach (var (key, county) in sites)
             {
                 entries[$"holy_site_{key}_name"] = county.Name;
                 entries[$"holy_site_{key}_effect_name"] = $"From [holy_site|E] #weak ($holy_site_{key}_name$)#!";

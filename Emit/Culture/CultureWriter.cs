@@ -415,13 +415,11 @@ public static class CultureWriter
             // every realm, so anything it holds is an innovation CK3 can spread onward, and wild
             // ground would carry a technology from one side of the map to the other. The game keeps
             // it that way in play too: see wilderness_unsettled_culture_freeze_effect.
-            if (culture.Key == MapGen.Cultures.UnsettledKey)
-            {
-                var none = new JominiBuilder();
-                none.Comment($"{culture.Name}: no innovations, by design. See CultureWriter.WriteHistory.");
-                ParadoxText.WriteBom(Path.Combine(dir, $"{culture.Key}.txt"), none.ToString());
-                continue;
-            }
+            //
+            // No file at all rather than an empty one: CK3 logs "Culture history file contains no
+            // valid entries" for a file with nothing dated in it, and a culture with no history
+            // file simply starts with nothing.
+            if (culture.Key == MapGen.Cultures.UnsettledKey) continue;
 
             var chosenByEra = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             for (int i = 0; i <= currentEraIndex; i++)

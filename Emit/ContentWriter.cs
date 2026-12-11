@@ -423,6 +423,10 @@ public static partial class ContentWriter
             Core.Stage.Time("scheme interactions",
                 () => InteractionWriter.PatchSchemeInteractions(modDir, gameDir));
 
+        if (cfg.EnableWilderness)
+            Core.Stage.Time("culture divergence",
+                () => CultureEmergenceWriter.PatchDivergence(modDir, gameDir));
+
         // These two come before the split below rather than in either half of it, because both
         // halves need them: the history branch reads `flatmap` for the struggle art and reads
         // flatmap.dds back off disk for the bookmark background, and neither can be racing the

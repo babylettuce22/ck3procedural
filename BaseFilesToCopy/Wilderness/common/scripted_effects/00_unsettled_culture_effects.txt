@@ -53,3 +53,86 @@ wilderness_unsettled_culture_freeze_effect = {
 		}
 	}
 }
+
+# Nobody but the two dummies may carry the Unsettled culture or faith.
+#
+# They keep turning up anyway, because CK3 makes people from whatever is nearest:
+#   - the engine fills each duchy's pool of unlanded characters from a template whose root is a
+#     random ruler with a capital in that duchy (GENERATED_POOL_CHARACTER_TEMPLATES), and the
+#     dummies are rulers with capitals, so the pools around them breed Unsettled courtiers;
+#   - vanilla content that creates a character "at a location, of the location's culture and
+#     faith" (travel events, historical figures) does the same in any wild province;
+#   - and once one exists, it marries, has children, and founds adventurer camps and mercenary
+#     companies. A test2 save at 1390 had 15 living non-dummy Unsettled people and 20 of the faith,
+#     two of them adventurers with a dynasty drawn from Unsettled's name list.
+# Neither source can be shut where it starts (the pool roll is engine-side), so this catches the
+# result: once a year, every such character takes the culture and faith of where they are.
+#
+# Where they are, in order: the county they stand in, if its people are real; else their host
+# (liege for a courtier, the court they visit for a guest); else a real county next to them; else
+# any real county. Only the Unsettled half is replaced: a Pihiti with the Unsettled faith keeps
+# being Pihiti. A ruler converted here takes their land with them next year, through
+# wilderness_yearly_unsettled_identity_sweep.
+#
+# Cost: one pass over the living with a two-comparison filter, once a year, inside hidden_effect
+# because set_culture and set_character_faith build tooltips nobody reads.
+wilderness_unsettled_people_sweep_effect = {
+	hidden_effect = {
+		every_living_character = {
+			limit = { character_has_unsettled_identity_trigger = yes }
+			wilderness_settle_unsettled_person_effect = yes
+		}
+	}
+}
+
+# Character scope. See wilderness_unsettled_people_sweep_effect.
+wilderness_settle_unsettled_person_effect = {
+	# A saved scope lives for the whole sweep, not one character: without this, a character with
+	# no source of their own would be handed the last one's.
+	clear_saved_scope = settle_source
+
+	if = {
+		limit = { location ?= { county ?= { county_has_settled_identity_trigger = yes } } }
+		location.county = { save_scope_as = settle_source }
+	}
+	else_if = {
+		limit = {
+			host ?= {
+				NOT = { this = prev }
+				NOT = { has_trait = wilderness }
+				NOT = { culture = title:k_gen_wilderness.holder.culture }
+				NOT = { faith = title:k_gen_wilderness.holder.faith }
+			}
+		}
+		host = { save_scope_as = settle_source }
+	}
+	else_if = {
+		limit = {
+			location ?= { county ?= { any_neighboring_county = { county_has_settled_identity_trigger = yes } } }
+		}
+		location.county = {
+			random_neighboring_county = {
+				limit = { county_has_settled_identity_trigger = yes }
+				save_scope_as = settle_source
+			}
+		}
+	}
+	else = {
+		random_county = {
+			limit = { county_has_settled_identity_trigger = yes }
+			save_scope_as = settle_source
+		}
+	}
+
+	if = {
+		limit = { exists = scope:settle_source }
+		if = {
+			limit = { culture = title:k_gen_wilderness.holder.culture }
+			set_culture = scope:settle_source.culture
+		}
+		if = {
+			limit = { faith = title:k_gen_wilderness.holder.faith }
+			set_character_faith = scope:settle_source.faith
+		}
+	}
+}
