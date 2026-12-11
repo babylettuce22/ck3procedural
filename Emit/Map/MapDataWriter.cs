@@ -695,10 +695,14 @@ public static class MapDataWriter
     /// no shoreline, but scatter placement reads relief near the banks and draws from long random
     /// sequences, so a change here reshuffles trees and animals map-wide — counts within 0.3%.
     ///
-    /// The first ring, the pixels touching land, stays at the shelf's top on both profiles. That
-    /// ring sits above the water plane and is what the rendered riverbank is, so the river keeps its
-    /// visible width; only the depth under the water changes. Bridges ride
-    /// <c>clamp_to_water_level</c> and never see the bed.
+    /// The first ring, the pixels touching land, used to stay at the shelf's top (4112), above the
+    /// water plane (3932). Inside a water province that drew a one-pixel strip of dry bed between
+    /// the water and the province border, on every bank of every sea and river; vanilla's rivers
+    /// are wet right to the border on all four sides. So where that ring lies in a water province
+    /// it now sits at <c>wetEdge</c>, under the plane; where it lies in a land province (heightmap
+    /// water the province map calls land) it keeps the shelf top and stays dry, or one- and
+    /// two-pixel pockets would show as puddles. Bridges ride <c>clamp_to_water_level</c> and never
+    /// see the bed.
     /// </summary>
     private static void ShapeCoastline(ushort[] full, MapConfig cfg, ProvinceMap provinces)
     {
@@ -721,6 +725,15 @@ public static class MapDataWriter
         bool InMajorRiver(int x, int y)
             => provinces.Seeds[provinces.Label[Math.Min(y / scaleY, ph - 1) * pw
                                                + Math.Min(x / scaleX, pw - 1)]].IsMajorRiver;
+
+        bool InWaterProvince(int x, int y)
+            => !provinces.Seeds[provinces.Label[Math.Min(y / scaleY, ph - 1) * pw
+                                                + Math.Min(x / scaleX, pw - 1)]].IsLand;
+
+        // The ring touching land, where it lies in a water province, is held this far under the
+        // water plane: mirrored about it from the lowest land, so the waterline the engine
+        // interpolates between the two pixels falls halfway, on the province border. See the summary.
+        const int wetEdge = 2 * WaterPlane16 - lowestLand;
 
         var (landDistance, waterDistance) = Core.Stage.Detail("        · coast distances",
             () => MeasureCoastDistances(full, width, height, Math.Max(shelfReach, landReach)));
@@ -799,6 +812,8 @@ public static class MapDataWriter
                         float t = Math.Min(1f, dd / reach);
                         float plunge = (1.0f - t) * (1.0f - t); // Quadratic rapid drop
                         int shelfHeight = (int)Math.Round((WaterLevel16 - Step255 * 3) * plunge);
+                        if (d == 0 && shelfHeight > wetEdge && InWaterProvince(x, y))
+                            shelfHeight = wetEdge;
                         full[i] = (ushort)Math.Clamp(shelfHeight, 0, WaterLevel16);
                     }
                     else
