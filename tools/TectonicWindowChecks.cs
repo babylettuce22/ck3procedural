@@ -11,6 +11,15 @@ namespace Ck3MapGen.Tools;
 /// </summary>
 internal static class TectonicWindowChecks
 {
+    private static IEnumerable<Control> Descendants(Control root)
+    {
+        foreach (Control child in root.Controls)
+        {
+            yield return child;
+            foreach (var grand in Descendants(child)) yield return grand;
+        }
+    }
+
     public static int Run(string? capture)
     {
         int failures = 0;
@@ -26,6 +35,12 @@ internal static class TectonicWindowChecks
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
 
         var page = new QuickPage();
+
+        // The map step's strip: Import heightmap first, Tectonic second.
+        var strip = Descendants(page).OfType<TileStrip>().FirstOrDefault();
+        var order = strip?.Controls.OfType<LaunchUi.MapTile>().Select(t => t.Name).ToList() ?? [];
+        Check(order.Count > 2 && order[0] == "quickImportHeightmap" && order[1] == "quickType-" + QuickTectonics.MapTypeKey,
+            $"the map strip starts Import heightmap, Tectonic ({string.Join(", ", order.Take(3))})");
         var window = new TectonicWindow(page)
         {
             StartPosition = FormStartPosition.Manual,
@@ -125,8 +140,50 @@ internal static class TectonicWindowChecks
             Capture("9-moment");
         }
 
+        // Arrange the start: steer, split, merge, paint, then run from it.
+        window.StartArrangingNow();
+        Check(Settle(10000) && window.Arranging, "Arrange the start opens");
+        Check(window.ForecastReady && window.ForecastBoundaries > 0, $"the start's boundaries are forecast ({window.ForecastBoundaries} cells)");
+        Check(!window.PendingRun, "opening Arrange changes nothing until an edit");
+        Capture("10-arrange");
+
+        var seed0 = window.SeedAt(0);
+        var tip0 = window.TipAt(0);
+        window.DragWith("Steer", tip0, (seed0.X - (tip0.X - seed0.X), seed0.Y - (tip0.Y - seed0.Y)));
+        Settle(5000);
+        Check(window.PendingRun, "steering a plate asks for a run");
+        Check(page.Choices.Tectonics?.Layout is null, "the page keeps the last run's start until the arranged one is run");
+
+        int seedsBefore = window.LayoutSeeds, platesBefore = window.LayoutPlates;
+        var s1 = window.SeedAt(1);
+        window.DragWith("Split", (s1.X - 0.04f, s1.Y - 0.12f), (s1.X + 0.04f, s1.Y + 0.12f));
+        Settle(5000);
+        Check(window.LayoutSeeds == seedsBefore + 1 && window.LayoutPlates == platesBefore + 1, $"Split adds a plate ({platesBefore} -> {window.LayoutPlates})");
+
+        var a = window.SeedAt(2);
+        var b = window.SeedAt(3);
+        window.ClickWith("Merge", a);
+        window.ClickWith("Merge", b);
+        Settle(5000);
+        Check(window.LayoutPlates == platesBefore, $"Merge joins two plates ({window.LayoutPlates})");
+
+        window.DragWith("Land", (0.4f, 0.5f), (0.6f, 0.5f));
+        Check(Settle(5000), "painting land redraws the forecast");
+        Capture("11-arranged");
+
+        int arrangedSeeds = window.LayoutSeeds;
+        window.RunNow();
+        Check(Settle(30000), "Run the plates from the arranged start finishes");
+        Check(!window.Arranging, "running leaves Arrange for the relief");
+        Check(window.RunStartSeeds == arrangedSeeds, $"the run started from the arranged seeds ({window.RunStartSeeds} of {arrangedSeeds})");
+        Check(page.Choices.Tectonics?.Layout is not null, "the page has the arranged start");
+        Check(window.MatchesStraightRun(), "the arranged world equals a run made straight from that start");
+        Settle(10000);
+        Capture("12-ran-arranged");
+
         window.Reroll();
         Check(Settle(30000), "Reroll runs a new world");
+        Check(page.Choices.Tectonics?.Layout is null, "Reroll drops the arranged start");
         Check(page.Choices.Seed != seed, "Reroll changes the page's seed");
 
         window.ResetToDefaults();

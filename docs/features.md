@@ -56,7 +56,22 @@ the Quick choices, and a run stopped at a step is the same world, bit for bit, a
 straight to it, so the world you watched is the one that gets generated (rifts come on fixed
 steps rather than fractions of the run for this reason). Long runs keep their land: collisions
 use continent up, and island arcs and coastal shelves build it back while the world is short of
-its starting share. The second group dresses the finished run and shows as it moves (mountain height
+its starting share.
+
+**Arrange the start**, beside the view tabs, lays the plates out by hand before a run. It opens the
+last run's own start (or the last hand-made one) with a handle on every plate and an arrow for
+its heading, and colours every boundary by what it will become once the plates move: red where
+continents will collide and a great range rise, orange where ocean dives under land, yellow
+island arcs, purple rifts and grey slides, with the land shaded where ranges will stand. The
+colours are the simulation's own reading of that start, recomputed as you edit. The tools are
+Move (drag a handle), Steer (drag an arrow's tip for direction and speed), Split (draw a line
+across a plate: the halves pull apart), Merge (click two plates) and Land (paint the first
+continents; Shift sinks them); the selected plate's speed, heading and "hold still" sit under the
+map. An arranged start is part of the world's story, so it waits for Run the plates, and it is
+saved with the Quick choices; a run from it keeps the map's seams where they are, so things stay
+where they were put. Changing the plate count, Reroll and Back to defaults drop it.
+
+The second group dresses the finished run and shows as it moves (mountain height
 and width, worn or jagged ranges, the coastline, volcanoes, and whether the sea closes the map
 edges). Everything set there goes to the Quick page as it changes; the page's own relief choice
 scales the mountains. Regional relief is not used for this type: the plates already decide

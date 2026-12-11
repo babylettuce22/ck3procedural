@@ -47,6 +47,12 @@ public sealed class QuickTectonics
     /// </summary>
     public int? StoppedAt { get; set; }
 
+    /// <summary>
+    /// A start arranged by hand in the Tectonic window (<see cref="NoiseTool.Core.Tectonics.PlateStart.Encode"/>),
+    /// or null to scatter the plates from the seed. With one, the plate count is the layout's.
+    /// </summary>
+    public string? Layout { get; set; }
+
     /// <summary>The step a run stops at by itself for an age (young 250 to ancient 690).</summary>
     public static int StepsForAge(int age) => (int)Math.Round(250 + 440 * F(age));
 
@@ -73,13 +79,14 @@ public sealed class QuickTectonics
     /// <summary>Whether two settings start the same run: the same history, perhaps stopped at different steps.</summary>
     public bool SameRun(QuickTectonics other) =>
         Plates == other.Plates && Land == other.Land && Restlessness == other.Restlessness
-        && Scatter == other.Scatter && Start == other.Start;
+        && Scatter == other.Scatter && Start == other.Start && Layout == other.Layout;
 
     /// <summary>These land settings with <paramref name="story"/>'s story settings.</summary>
     public QuickTectonics WithStoryOf(QuickTectonics story)
     {
         var copy = Clone();
         copy.Plates = story.Plates; copy.Land = story.Land; copy.Age = story.Age; copy.StoppedAt = story.StoppedAt;
+        copy.Layout = story.Layout;
         copy.Restlessness = story.Restlessness; copy.Scatter = story.Scatter; copy.Start = story.Start;
         return copy;
     }
@@ -95,6 +102,7 @@ public sealed class QuickTectonics
         if (world is null) return;
         var t = settings ?? new QuickTectonics();
         t.ApplyTo(world.Params, relief);
+        world.StartLayout = t.Layout;
         if (pipeline.Stages.OfType<Ck3FitStage>().FirstOrDefault() is { } fit)
             fit.Params.Set("lift", t.Lift(relief));
     }
@@ -159,6 +167,6 @@ public sealed class QuickTectonics
     /// <summary>One line for the run log.</summary>
     public string Summary() =>
         $"tectonic: {Plates} plates, {Land}% land, {(StoppedAt is { } at ? $"stopped at step {at}" : $"age {Age} ({Steps} steps)")}, " +
-        $"restless {Restlessness}, scatter {Scatter}, start {Start}; " +
+        $"restless {Restlessness}, scatter {Scatter}, start {Start}{(Layout is null ? "" : ", plates arranged by hand")}; " +
         $"mountains height {Height} width {Width} jagged {Jagged}, coast {Coast}, volcanoes {Volcanoes}, edges {Edges}";
 }

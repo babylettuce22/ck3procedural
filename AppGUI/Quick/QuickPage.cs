@@ -829,7 +829,9 @@ internal sealed class QuickPage : Panel
         foreach (var (style, button) in _mountainButtons)
             button.Click += (_, _) => PickMountains(style);
 
-        foreach (var type in _types)
+        // Tectonic sits right after Import heightmap: both are ways to bring your own world rather
+        // than templates. Only the strip's order: the catalogue (and its default) is unchanged.
+        foreach (var type in _types.OrderBy(t => t.Key == QuickTectonics.MapTypeKey ? 0 : 1))
         {
             var tile = new MapTile { Text = type.Title, Name = "quickType-" + type.Key, AccessibleName = type.Title };
             tile.Click += (_, _) => PickType(type);

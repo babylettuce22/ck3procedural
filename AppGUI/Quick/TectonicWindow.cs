@@ -23,7 +23,7 @@ namespace Ck3MapGen.AppGUI;
 /// The "Fitted for CK3" chips are measured on the preview each time, after the preset's own Fit to
 /// CK3 stage: sea level, shallows at the shore, the height spread, island clean-up, the edges.
 /// </summary>
-internal sealed class TectonicWindow : ChromeForm
+internal sealed partial class TectonicWindow : ChromeForm
 {
     private enum View { Relief, Plates, Heightmap }
 
@@ -116,6 +116,7 @@ internal sealed class TectonicWindow : ChromeForm
         var left = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Padding = Dpi.Pad(16, 12, 16, 12) };
         left.Controls.AddRange([_map, _status, _play, _keep, _scrub, _scrubLabel, _useMoment, _chips, _log, _stats]);
         foreach (var b in _viewButtons.Values) left.Controls.Add(b);
+        BuildArrange(left);
         left.Layout += (_, _) => ArrangeLeft(left);
 
         var sideHost = new Panel { Dock = DockStyle.Right, Width = Dpi.S(380), BackColor = Theme.Surface };
@@ -151,7 +152,13 @@ internal sealed class TectonicWindow : ChromeForm
         foreach (var (view, button) in _viewButtons)
         {
             button.Size = Dpi.S(84, 26);
-            button.Click += (_, _) => { _view = view; SyncControls(); RedrawCurrent(); };
+            button.Click += (_, _) =>
+            {
+                _view = view;
+                if (_arranging) { StopArranging(); return; }
+                SyncControls();
+                RedrawCurrent();
+            };
         }
         _map.Pending += () => RunPlates();
         _play.Click += (_, _) => ToggleReplay();
@@ -198,7 +205,7 @@ internal sealed class TectonicWindow : ChromeForm
         Blurb("How the continents formed. Set these, then run the plates and watch the world form (about two seconds).");
         _runButton.Click += (_, _) => RunPlates();
 
-        StoryDial("Plates", 4, 24, t => t.Plates, (t, v) => t.Plates = v, v => $"{v} plates",
+        StoryDial("Plates", 4, 24, t => t.Plates, (t, v) => { t.Plates = v; t.Layout = null; }, v => $"{v} plates",
             "How many plates the world starts with. Few make large plates and long ranges; many, a busy patchwork.");
         StoryDial("Land", 15, 75, t => t.Land, (t, v) => t.Land = v, v => $"{v}% land", "How much of the map is land.");
         StoryDial("World age", 0, 100, t => t.Age, (t, v) => { t.Age = v; t.StoppedAt = null; },
@@ -238,7 +245,7 @@ internal sealed class TectonicWindow : ChromeForm
             _reroll.FitWidth();
             _reroll.Location = new Point(seedRow.ClientSize.Width - _reroll.Width, (seedRow.Height - _reroll.Height) / 2);
         };
-        _reroll.Click += (_, _) => { _seed = _page.RerollFromTectonics(); SyncControls(); RunPlates(); };
+        _reroll.Click += (_, _) => { _seed = _page.RerollFromTectonics(); _edit.Layout = null; _edit.StoppedAt = null; SyncControls(); RunPlates(); };
         _tips.SetToolTip(_reroll, "A new seed, the same settings: a different world, run straight away. The Quick page's Previous brings the old one back.");
         Flow(seedRow, 6);
 
@@ -316,8 +323,33 @@ internal sealed class TectonicWindow : ChromeForm
 
         int bx = x;
         foreach (var b in _viewButtons.Values) { b.Location = new Point(bx, y); bx += b.Width + Dpi.S(2); }
+        _arrangeButton.FitWidth();
+        _arrangeButton.Location = new Point(bx + Dpi.S(12), y + (Dpi.S(26) - _arrangeButton.Height) / 2);
         _status.Location = new Point(x + w - _status.PreferredWidth, y + Dpi.S(5));
         y += Dpi.S(34);
+
+        if (_arranging)
+        {
+            // Arrange mode: the map, then the tools and the hint, then the selected plate and the legend.
+            int toolsH = Dpi.S(30), hintH = Dpi.S(20), inspectorH = Dpi.S(170);
+            int aMapH = Math.Max(Dpi.S(200), area.Bottom - y - toolsH - hintH - inspectorH - Dpi.S(30));
+            int aMapW = Math.Min(w, aMapH * 2);
+            aMapH = aMapW / 2;
+            _map.Bounds = new Rectangle(x + (w - aMapW) / 2, y, aMapW, aMapH);
+            y += aMapH + Dpi.S(10);
+            if (_toolTrack is { } track)
+            {
+                int each = Dpi.S(84);
+                foreach (var b in _toolButtons.Values) b.Size = new Size(each, Dpi.S(26));
+                track.Bounds = new Rectangle(x, y, each * _toolButtons.Count + Dpi.S(4), toolsH);
+            }
+            _forecastCheck.Location = new Point(x + w - _forecastCheck.Width, y + Dpi.S(5));
+            y += toolsH + Dpi.S(2);
+            _toolHint.Bounds = new Rectangle(x, y, w, hintH);
+            y += hintH + Dpi.S(8);
+            _inspector.Bounds = new Rectangle(x, y, w, Math.Max(Dpi.S(120), area.Bottom - y));
+            return;
+        }
 
         int bottomH = Dpi.S(120);
         // As tall as the chips wrap to at this width (two rows on a narrow window).
@@ -392,7 +424,8 @@ internal sealed class TectonicWindow : ChromeForm
         _runButton.Text = _running ? "Running…" : pending ? "Run the plates" : "Plates up to date";
         _runButton.Kind = pending && !_running ? PillKind.Primary : PillKind.Secondary;
         _runButton.Enabled = !_running;
-        _map.PendingNote = pending && !_running ? "Showing the last run. Plate settings changed:" : null;
+        // While arranging, the map is the start being laid out, not the last run.
+        _map.PendingNote = pending && !_running && !_arranging ? "Showing the last run. Plate settings changed:" : null;
         _status.Text = _running ? _runNote + "…" : pending ? "Plate settings changed" : $"Up to date · world taken from step {_run.Steps}";
         _status.ForeColor = _running || pending ? Warn : Ok;
         _seedLabel.Text = $"Seed  {_seed}";
@@ -408,6 +441,15 @@ internal sealed class TectonicWindow : ChromeForm
         _keep.Parent?.PerformLayout();
         _footer.Text = "Goes to the Quick page as you change it";
         _raw.Text = RawNumbers();
+        // A layout dropped (the plate count changed) ends arranging it.
+        if (_arranging && _edit.Layout is null && _layout is not null && (!_layoutFresh || _edit.Plates != _arrangeFromPlates))
+        {
+            _arranging = false;
+            _layout = null;
+        }
+        if (_storyDials.FirstOrDefault(d => d.Label == "Plates") is { } plates && _edit.Layout is { } arranged)
+            plates.SetReadout($"{PlateStart.Decode(arranged)?.Groups.Count ?? _edit.Plates} arranged by hand");
+        SyncArrange();
         _side.PerformLayout();
         _runButton.Parent?.PerformLayout();
         Invalidate(true);
@@ -457,6 +499,8 @@ internal sealed class TectonicWindow : ChromeForm
     /// <summary>A fresh run with the dials as they stand, drawn as it goes, stopping where World age says.</summary>
     private void RunPlates()
     {
+        // A run is watched on the relief, not on the start being arranged.
+        if (_arranging) { _arranging = false; _view = View.Relief; }
         var story = _edit.Clone();
         if (SimSettings(story) is not { } settings) { _status.Text = "The Tectonic preset is missing from the presets folder."; return; }
         lock (_frames) { _frames.Clear(); _keepEvery = 8; }
@@ -513,7 +557,8 @@ internal sealed class TectonicWindow : ChromeForm
         _runningSteps = toStep;
         _liveFrame = null;
         // Going on from a run keeps its map seams, so the picture does not jump as it starts.
-        _liveRoll = keepSeams ? _roll : (-1, -1);
+        // A hand-made start keeps the map's own seams from the first frame.
+        _liveRoll = keepSeams ? _roll : settings.Start is not null ? (0, 0) : (-1, -1);
         SyncControls();
 
         Task.Run(() =>
@@ -622,6 +667,7 @@ internal sealed class TectonicWindow : ChromeForm
             {
                 if (_drawCts == cts) _finalDrawing = false;
                 if (cts.IsCancellationRequested) { task.Result.image.Dispose(); return; }
+                if (_arranging) { task.Result.image.Dispose(); return; }   // the start being arranged keeps the map
                 _map.SetImage(task.Result.image);
                 ShowChips(task.Result.fit);
                 if (_view == View.Plates && _sim is not null) DrawPlatesOver(TectonicFields.FromSim(_sim, _roll));
@@ -660,6 +706,7 @@ internal sealed class TectonicWindow : ChromeForm
             if (IsDisposed || task.IsFaulted) return;
             BeginInvoke(() =>
             {
+                if (_arranging) { task.Result.Item1.Dispose(); return; }
                 _map.SetImage(task.Result.Item1);
                 if (_view == View.Plates) DrawPlatesOver(task.Result.fields);
                 _map.Overlay = live
@@ -725,6 +772,7 @@ internal sealed class TectonicWindow : ChromeForm
 
     private void Tick()
     {
+        ForecastTick();
         if (_running)
         {
             if (!_watching || _frameDrawing) return;
@@ -827,7 +875,8 @@ internal sealed class TectonicWindow : ChromeForm
     // ================================================================ for tools/TectonicWindowChecks
 
     /// <summary>Whether a run, a redraw or the replay is still going.</summary>
-    internal bool Busy => _running || _finalDrawing || _frameDrawing || _replaying;
+    internal bool Busy => _running || _finalDrawing || _frameDrawing || _replaying
+                          || (_arranging && (_forecastDirty || _forecastBusy));
     internal int FrameCount => _frames.Count;
     internal bool HasPreview => _map.Image is not null;
     internal bool PendingRun => Pending;
@@ -966,6 +1015,10 @@ internal sealed class TectonicWindow : ChromeForm
         [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         public string? PendingNote { get => _pending; set { _pending = value; _run.Visible = value is not null; Invalidate(); PerformLayout(); } }
         public Bitmap? Image => _image;
+
+        /// <summary>Drawn over the map after it: Arrange mode's handles and arrows.</summary>
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public Action<Graphics, Rectangle>? Decorate { get; set; }
         private string? _overlay, _pending;
 
         public MapView()
@@ -1006,6 +1059,7 @@ internal sealed class TectonicWindow : ChromeForm
             g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
             if (_overlay is not null) Note(g, _overlay, left: true, Theme.Border);
             if (_pending is not null) Note(g, _pending + new string(' ', 30), left: false, Theme.NoticeBorder);
+            Decorate?.Invoke(g, ClientRectangle);
         }
 
         private void Note(Graphics g, string text, bool left, Color edge)
