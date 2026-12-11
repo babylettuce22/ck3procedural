@@ -38,6 +38,13 @@ wilderness_on_game_start = {
 			limit = { has_trait = wilderness }
 			wilderness_setup_on_start_effect = yes
 		}
+
+		# Before anyone reads a price. See wilderness_frontier_measure.
+		wilderness_frontier_measure_effect = yes
+
+		# The history gives Unsettled nothing. This catches a save or a hand-edited history that
+		# does, and zeroes the acceptance the engine sets at start. See 00_unsettled_culture_effects.txt.
+		wilderness_unsettled_culture_freeze_effect = yes
 	}
 }
 
@@ -47,6 +54,16 @@ wilderness_on_game_start = {
 yearly_global_pulse = {
 	on_actions = {
 		wilderness_yearly_cleanup
+		wilderness_frontier_measure
+	}
+}
+
+# How much of the world is still wild, stored for colonize_cost and the AI's gates to read. See
+# wilderness_frontier_abundance in 00_colonization_values.txt. Once a year is plenty: a share of
+# the whole map moves by a fraction of a percent a year even on a world filling fast.
+wilderness_frontier_measure = {
+	effect = {
+		wilderness_frontier_measure_effect = yes
 	}
 }
 
@@ -238,6 +255,10 @@ wilderness_yearly_cleanup = {
 				}
 			}
 		}
+
+		# And the Unsettled culture's research: whatever it learned this year is taken away
+		# before it can spread to a neighbour. See 00_unsettled_culture_effects.txt.
+		wilderness_unsettled_culture_freeze_effect = yes
 	}
 }
 
@@ -311,10 +332,13 @@ wilderness_yearly_tribal_labour_sweep = {
 			OR = {
 				is_colony_county_trigger = yes
 				has_county_modifier = colony_tribal_labour
+				county_has_open_country_modifier_trigger = yes
 			}
 		}
 	}
 
+	# Also the backstop for the colony_open_country steps, which the refresh below sets as well: a
+	# colony moves down a step here as its world fills up, a year at most after the measure moves.
 	effect = {
 		every_held_title = {
 			limit = {
@@ -322,6 +346,7 @@ wilderness_yearly_tribal_labour_sweep = {
 				OR = {
 					is_colony_county_trigger = yes
 					has_county_modifier = colony_tribal_labour
+					county_has_open_country_modifier_trigger = yes
 				}
 			}
 			colony_refresh_tribal_labour_effect = { HOLDER = root }
@@ -683,6 +708,13 @@ wilderness_yearly_pulse = {
 
 			# Nothing better to do with the men.
 			modifier = { is_at_war = no  add = 2 }
+
+			# A world that is still mostly empty. 0 on an ordinary one; see
+			# wilderness_frontier_abundance.
+			modifier = {
+				wilderness_frontier_abundance > 0
+				add = colonize_ai_open_country_chance
+			}
 
 			trigger_event = wilderness_colonization.0001
 		}

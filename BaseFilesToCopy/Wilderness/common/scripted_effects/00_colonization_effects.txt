@@ -524,6 +524,10 @@ colony_refresh_tribal_labour_effect = {
 		limit = { has_county_modifier = colony_tribal_labour }
 		remove_county_modifier = colony_tribal_labour
 	}
+
+	# The open-country building discount rides on every call of this one, after Kin Labour is
+	# settled because its tribal steps read Kin Labour. See 00_frontier_measure_effects.txt.
+	colony_refresh_open_country_effect = yes
 }
 
 colonize_county_effect = {

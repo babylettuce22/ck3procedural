@@ -1,0 +1,55 @@
+# The Unsettled culture: keeping it from teaching anyone anything.
+#
+# Unsettled is the culture of wild ground, and wild ground borders nearly every realm on the map.
+# CK3 spreads an innovation from a culture to its neighbours, so anything Unsettled knew would be
+# carried from one side of the wilds to the other: a technology picked up beside one kingdom would
+# turn up in a realm half a continent away that has never met it. The generator writes Unsettled no
+# innovations (CultureWriter.WriteHistory), but the engine keeps researching for it in play. It
+# makes slow progress on its own, and faster progress on whatever its neighbours have.
+#
+# There is no setting that stops a culture researching, so this strips what it has learned and
+# cuts the route the spread takes:
+#   - every innovation Unsettled knows is removed;
+#   - its cultural acceptance with every other culture is held at 0. The engine only considers a
+#     culture for spread at INNOVATION_CULTURE_ACCEPTANCE_THRESHOLD_FOR_SPREAD (5) or above, so
+#     nothing moves in either direction between sweeps either.
+#
+# Nobody plays or lives in this culture (only the dummies hold it, and a county that is colonised
+# takes its colonist's culture), so the acceptance it loses costs nobody an opinion.
+#
+# The culture is found through the wilderness dummy, never by key, the same way
+# county_has_unsettled_identity_trigger finds it. Run at game start and in the yearly sweep.
+wilderness_unsettled_culture_freeze_effect = {
+	# Hidden: vanilla has no effect localization for set_cultural_acceptance, so building its
+	# tooltip logs two "missing localization" errors (seen in game 12-10). Nobody reads this one.
+	hidden_effect = {
+		title:k_gen_wilderness.holder ?= {
+			culture = { save_scope_as = unsettled_culture }
+		}
+
+		if = {
+			limit = { exists = scope:unsettled_culture }
+
+			every_culture_innovation = {
+				limit = { is_known_by_culture = scope:unsettled_culture }
+				save_scope_as = unsettled_innovation
+				scope:unsettled_culture = { remove_innovation = scope:unsettled_innovation }
+			}
+
+			every_culture_global = {
+				limit = {
+					NOT = { this = scope:unsettled_culture }
+					OR = {
+						cultural_acceptance = { target = scope:unsettled_culture value > 0 }
+						scope:unsettled_culture = { cultural_acceptance = { target = prev value > 0 } }
+					}
+				}
+				set_cultural_acceptance = { target = scope:unsettled_culture value = 0 }
+				save_scope_as = unsettled_neighbour
+				scope:unsettled_culture = {
+					set_cultural_acceptance = { target = scope:unsettled_neighbour value = 0 }
+				}
+			}
+		}
+	}
+}

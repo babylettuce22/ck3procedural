@@ -9,6 +9,114 @@
 # So: nothing below is repeated anywhere. Triggers call these; they do not re-derive them.
 
 
+# --- How much of the world is still open -----------------------------------------------------
+#
+# Every price and gate in this file was tuned on worlds where wilderness is 12-16% of counties
+# (measured on seven, 2026-10-05). A world can start far emptier than that: NanobanWorld (seed 4242)
+# opened in 900 with 784 of its 798 counties wild and about eleven real realms of one to three
+# counties each. Every one of those failed the AI's `monthly_character_income > 4` bar, including a
+# clan ruler sitting on 27,886 gold at 3.2 a month, and in 140 years one colony was founded.
+#
+# So the prices read the world as it is now. gen_frontier_share is the percentage of counties held
+# by a wilderness dummy or by no one, measured at game start and again every year by
+# wilderness_frontier_measure (00_colonization_on_actions.txt). It is stored, not computed where it
+# is read, because it is a scan of every county and colonize_cost is read by every tooltip and
+# every AI check.
+#
+# Abundance is 0 at or below @frontier_abundance_floor percent wild, so a world shaped like the
+# ones the numbers were tuned on behaves exactly as before, and 1 at @frontier_abundance_full.
+# As an empty world fills up it slides back toward 0 by itself: the opening decades get cheap land
+# and an AI that can reach it, and by the time the map looks like an ordinary one the prices and
+# gates are the ordinary ones. Nothing has to be switched off later.
+@frontier_abundance_floor = 20
+@frontier_abundance_span = 60	# full abundance at 80% wild
+
+# Percentage of counties that are wild right now. Only wilderness_frontier_measure reads this; the
+# rest of the file reads the stored global.
+wilderness_frontier_share_now = {
+	value = 0
+	every_county = {
+		limit = {
+			OR = {
+				is_wilderness_county_trigger = yes
+				NOT = { exists = holder }
+			}
+		}
+		add = 100
+	}
+	divide = {
+		value = 0
+		every_county = { add = 1 }
+		min = 1
+	}
+}
+
+# 0 to 1. See above.
+wilderness_frontier_abundance = {
+	value = 0
+	if = {
+		limit = { has_global_variable = gen_frontier_share }
+		value = global_var:gen_frontier_share
+		subtract = @frontier_abundance_floor
+		divide = @frontier_abundance_span
+	}
+	min = 0
+	max = 1
+}
+
+# The price multiplier open country gives: 1 on an ordinary world, 0.6 on an empty one.
+colony_open_country_discount = 0.4
+colonize_open_country_multiplier = {
+	value = 1
+	subtract = {
+		value = wilderness_frontier_abundance
+		multiply = colony_open_country_discount
+	}
+}
+
+# Which colony_open_country_N modifier a colony carries: 0 to 4, the nearest tenth to
+# colony_open_country_discount x abundance. 0 means none.
+colony_open_country_tier = {
+	value = wilderness_frontier_abundance
+	multiply = colony_open_country_discount
+	multiply = 10
+	round = yes
+}
+
+# What the AI wants in hand and coming in before it sends a party out (wilderness_colonization.0001).
+# On an ordinary world these are the old fixed bars, 3x the price and 4 gold a month. On an empty
+# one they drop to 1.5x and 1 a month, which is what a count with one or two counties earns: the
+# realms that exist there are small because the world is empty, not because they are failing.
+colonize_ai_gold_multiple = {
+	value = 3
+	subtract = {
+		value = wilderness_frontier_abundance
+		multiply = 1.5
+	}
+}
+colonize_ai_income_bar = {
+	value = 4
+	subtract = {
+		value = wilderness_frontier_abundance
+		multiply = 3
+	}
+}
+
+# The looser ruin branch of the same gate, at half the bar.
+colonize_ai_income_bar_ruins = {
+	value = colonize_ai_income_bar
+	multiply = 0.5
+}
+
+# Added to the AI's yearly chance to try (wilderness_yearly_pulse): up to +15 on an empty world.
+# The per-ruler colony limit and the two-year expedition still bound how fast any one realm grows,
+# so this moves when the frontier starts filling, not how fast a single realm can eat it.
+colonize_ai_open_country_chance = {
+	value = wilderness_frontier_abundance
+	multiply = 15
+}
+
+
 # --- What it costs to claim a county ---------------------------------------------------------
 
 # Founding a colony is close in price to building a holding outright (400, see
@@ -57,6 +165,15 @@ colonize_cost = {
 		add = { value = 100 desc = colonize_cost_tier_desc }
 	}
 
+	# Land is cheap where there is a lot of it. Nothing on a world as settled as the ones the
+	# prices above were tuned on; up to 40% off on a world that is still mostly empty. See
+	# wilderness_frontier_abundance. Tribal prices take it too: the multiply is outside the tier
+	# chain, so it applies to the 75 that replaced it.
+	if = {
+		limit = { wilderness_frontier_abundance > 0 }
+		multiply = { value = colonize_open_country_multiplier desc = colonize_cost_open_country_desc }
+	}
+
 	# A marcher lord in a frontier whose era favours expeditions pays less. The trigger is
 	# written by the generator beside the Wilds situation (Emit/FrontierWriter.cs) and is
 	# `always = no` on a map with no frontier.
@@ -96,8 +213,12 @@ colonize_prestige_cost = {
 	# into colonize_cost above was worth exactly nothing to them. Nothing said so — the era
 	# still turned, the parameter still read true, and the price simply never moved.
 	#
-	# No government guard needed on either. The value is 0 for everyone else and multiplying
+	# No government guard needed on any of these. The value is 0 for everyone else and multiplying
 	# zero leaves zero.
+	if = {
+		limit = { wilderness_frontier_abundance > 0 }
+		multiply = { value = colonize_open_country_multiplier desc = colonize_cost_open_country_desc }
+	}
 	if = {
 		limit = { wilds_cheaper_expedition_trigger = yes }
 		multiply = { value = 0.9 desc = colonize_cost_frontier_desc }
@@ -178,6 +299,14 @@ promote_colony_cost = {
 	if = {
 		limit = { is_colonist_trigger = yes }
 		multiply = 0.25
+	}
+
+	# The same open-country discount as the claim. It is a property of the world, not of the
+	# payer, so it cannot move between the AI pulse's gate and its bill the way the colonist
+	# quarter does (see wilderness_yearly_pulse).
+	if = {
+		limit = { wilderness_frontier_abundance > 0 }
+		multiply = { value = colonize_open_country_multiplier desc = colonize_cost_open_country_desc }
 	}
 }
 

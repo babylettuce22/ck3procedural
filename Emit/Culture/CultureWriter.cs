@@ -411,6 +411,18 @@ public static class CultureWriter
 
         foreach (var culture in cultures.Cultures)
         {
+            // The Unsettled people know nothing and learn nothing. Their culture borders nearly
+            // every realm, so anything it holds is an innovation CK3 can spread onward, and wild
+            // ground would carry a technology from one side of the map to the other. The game keeps
+            // it that way in play too: see wilderness_unsettled_culture_freeze_effect.
+            if (culture.Key == MapGen.Cultures.UnsettledKey)
+            {
+                var none = new JominiBuilder();
+                none.Comment($"{culture.Name}: no innovations, by design. See CultureWriter.WriteHistory.");
+                ParadoxText.WriteBom(Path.Combine(dir, $"{culture.Key}.txt"), none.ToString());
+                continue;
+            }
+
             var chosenByEra = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             for (int i = 0; i <= currentEraIndex; i++)
             {

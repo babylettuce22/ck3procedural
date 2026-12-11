@@ -63,6 +63,30 @@ colony_tribal_labour = {
 	build_prestige_cost = 1
 }
 
+# Open country: the building half of colonize_cost's "Open country" discount. A building's `cost`
+# cannot read a script value (see the note above settlement_cost_cheap_tier_1 in
+# 00_colonization_values.txt), so the clearing buildings and settlement_02/03 are discounted here,
+# on the county, the same way colony_tribal_labour does it.
+#
+# Stepped because a modifier is a fixed number: step N is N x 10% off, and
+# colony_open_country_tier picks the step nearest 40% x wilderness_frontier_abundance, which is
+# the claim price's own discount. An ordinary world is step 0 and carries none of these.
+#
+# The _tribal set is the same discount taken off what Kin Labour leaves. build_gold_cost adds, so
+# plain 10-40% on top of Kin Labour's 60% would leave a tribe paying 30% down to 0%. Instead a
+# tribe pays 40% x (1 - discount): 4% of list per step, not 10%.
+#
+# Placed and removed only by colony_refresh_open_country_effect, under the same rule as Kin Labour:
+# it must not outlive the colony.
+colony_open_country_1 = { icon = county_modifier_prosperity_positive  build_gold_cost = -0.1 }
+colony_open_country_2 = { icon = county_modifier_prosperity_positive  build_gold_cost = -0.2 }
+colony_open_country_3 = { icon = county_modifier_prosperity_positive  build_gold_cost = -0.3 }
+colony_open_country_4 = { icon = county_modifier_prosperity_positive  build_gold_cost = -0.4 }
+colony_open_country_tribal_1 = { icon = county_modifier_prosperity_positive  build_gold_cost = -0.04 }
+colony_open_country_tribal_2 = { icon = county_modifier_prosperity_positive  build_gold_cost = -0.08 }
+colony_open_country_tribal_3 = { icon = county_modifier_prosperity_positive  build_gold_cost = -0.12 }
+colony_open_country_tribal_4 = { icon = county_modifier_prosperity_positive  build_gold_cost = -0.16 }
+
 
 # =====================================================================================
 #  Presence: what changes when the lord is actually there

@@ -1989,15 +1989,29 @@ wilderness_colonization.0001 = {
 		# that is tuned and wanted; what was missing was a way back for ground already lost, and this
 		# opens only that. Paired with the ruins preference in wilderness_pick_adjacent_effect, a
 		# ruler who qualifies this way will actually go to the ruin rather than past it.
+		#
+		# ---- And both bars move with how empty the world is ----
+		#
+		# The 3x and 4-a-month of the strict branch, and the 2-a-month of the loose one, are what
+		# they were on a world as settled as the ones they were tuned on, and fall to 1.5x and 1 a
+		# month on a world that is still mostly wilderness. See wilderness_frontier_abundance.
+		#
+		# ---- The third branch: money in the vault ----
+		#
+		# Income stands in for "can carry the upkeep", and ten times the price in hand answers the
+		# same question more directly. Found on a clan ruler with 27,886 gold and 3.2 a month, who
+		# the income bar alone kept out of the frontier for a century.
 		OR = {
 			AND = {
-				gold > { value = colonize_cost  multiply = 3 }
-				monthly_character_income > 4
+				gold > { value = colonize_cost  multiply = colonize_ai_gold_multiple }
+				monthly_character_income > colonize_ai_income_bar
 			}
+
+			gold > { value = colonize_cost  multiply = 10 }
 
 			AND = {
 				gold > { value = colonize_cost  multiply = 1.5 }
-				monthly_character_income > 2
+				monthly_character_income > colonize_ai_income_bar_ruins
 
 				any_sub_realm_county = {
 					any_title_to_title_neighboring_and_across_water_county = {

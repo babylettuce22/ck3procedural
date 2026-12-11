@@ -17,6 +17,21 @@ is_wilderness_county_trigger = {
 	holder ?= { government_has_flag = government_is_wilderness }
 }
 
+# Title scope. Carries any colony_open_country step (00_colonization_modifiers.txt), so the yearly
+# sweep can find one to take off a county that is no longer a colony.
+county_has_open_country_modifier_trigger = {
+	OR = {
+		has_county_modifier = colony_open_country_1
+		has_county_modifier = colony_open_country_2
+		has_county_modifier = colony_open_country_3
+		has_county_modifier = colony_open_country_4
+		has_county_modifier = colony_open_country_tribal_1
+		has_county_modifier = colony_open_country_tribal_2
+		has_county_modifier = colony_open_country_tribal_3
+		has_county_modifier = colony_open_country_tribal_4
+	}
+}
+
 # Title scope. Is this county a colony that has not yet grown into a real holding?
 #
 # The landless guard is load-bearing. A noble family title is county tier under celestial,

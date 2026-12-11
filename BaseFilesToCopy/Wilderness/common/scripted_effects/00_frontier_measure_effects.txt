@@ -1,0 +1,52 @@
+# How much of the world is still wild, stored as the global variable gen_frontier_share (a
+# percentage of counties). Read through wilderness_frontier_abundance in 00_colonization_values.txt,
+# which is where the reason for all of this is written down.
+#
+# Run at game start (wilderness_on_game_start) and once a year (wilderness_frontier_measure). Any
+# scope: it only touches globals.
+wilderness_frontier_measure_effect = {
+	set_global_variable = {
+		name = gen_frontier_share
+		value = wilderness_frontier_share_now
+	}
+}
+
+# COUNTY scope. Puts the right colony_open_country_N (or _tribal_N) on a colony and takes every
+# other step off; a county that is not a colony, or a world at step 0, ends with none.
+#
+# Called only from the end of colony_refresh_tribal_labour_effect, which every colony transition and
+# wilderness_yearly_tribal_labour_sweep already call. That placement is the point: Kin Labour must
+# be decided before this reads it, and the yearly sweep is also what moves a colony down a step as
+# its world fills.
+colony_refresh_open_country_effect = {
+	hidden_effect = {
+		if = { limit = { has_county_modifier = colony_open_country_1 } remove_county_modifier = colony_open_country_1 }
+		if = { limit = { has_county_modifier = colony_open_country_2 } remove_county_modifier = colony_open_country_2 }
+		if = { limit = { has_county_modifier = colony_open_country_3 } remove_county_modifier = colony_open_country_3 }
+		if = { limit = { has_county_modifier = colony_open_country_4 } remove_county_modifier = colony_open_country_4 }
+		if = { limit = { has_county_modifier = colony_open_country_tribal_1 } remove_county_modifier = colony_open_country_tribal_1 }
+		if = { limit = { has_county_modifier = colony_open_country_tribal_2 } remove_county_modifier = colony_open_country_tribal_2 }
+		if = { limit = { has_county_modifier = colony_open_country_tribal_3 } remove_county_modifier = colony_open_country_tribal_3 }
+		if = { limit = { has_county_modifier = colony_open_country_tribal_4 } remove_county_modifier = colony_open_country_tribal_4 }
+
+		if = {
+			limit = {
+				is_colony_county_trigger = yes
+				colony_open_country_tier >= 1
+			}
+			if = {
+				limit = { has_county_modifier = colony_tribal_labour }
+				if = { limit = { colony_open_country_tier = 1 } add_county_modifier = { modifier = colony_open_country_tribal_1 } }
+				else_if = { limit = { colony_open_country_tier = 2 } add_county_modifier = { modifier = colony_open_country_tribal_2 } }
+				else_if = { limit = { colony_open_country_tier = 3 } add_county_modifier = { modifier = colony_open_country_tribal_3 } }
+				else = { add_county_modifier = { modifier = colony_open_country_tribal_4 } }
+			}
+			else = {
+				if = { limit = { colony_open_country_tier = 1 } add_county_modifier = { modifier = colony_open_country_1 } }
+				else_if = { limit = { colony_open_country_tier = 2 } add_county_modifier = { modifier = colony_open_country_2 } }
+				else_if = { limit = { colony_open_country_tier = 3 } add_county_modifier = { modifier = colony_open_country_3 } }
+				else = { add_county_modifier = { modifier = colony_open_country_4 } }
+			}
+		}
+	}
+}
