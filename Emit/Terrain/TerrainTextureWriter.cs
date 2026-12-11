@@ -33,6 +33,13 @@ public static class TerrainTextureWriter
     private const double MaterialJitterFrequency = 520.0;
 
     /// <summary>
+    /// How much finer the speck selector runs than <see cref="MaterialJitterFrequency"/>: ~3.5
+    /// province pixels a cycle. Vanilla's steppe_bushes specks in open northern ground have a
+    /// median size of one 4-unit sample (measured 2026-12-11).
+    /// </summary>
+    private const double SpeckScale = 2.5;
+
+    /// <summary>
     /// How far the fine jitter may push a selector, on the selectors' own 0-1 scale. Enough to
     /// cross the palette's variant thresholds regularly; not so much that the biome-scale trend
     /// underneath stops deciding anything.
@@ -1299,6 +1306,7 @@ public static class TerrainTextureWriter
         // however well the boundary between them is blended — a soft band between two flat colours
         // is still a band. Vanilla has no seams to soften because it has no flat fields.
         double fFine = MaterialJitterFrequency / reference;
+        double fSpeck = fFine * SpeckScale;
         double fWarp = 20.0 / reference;
         double fBroad = 6.0 / reference;
 
@@ -1531,6 +1539,14 @@ public static class TerrainTextureWriter
                     // between neighbours for the accumulation to average out instead.
                     nC = Math.Clamp(nC + (Dither(x, srcY, 3) - 0.5) * TailDither, 0, 1);
 
+                    // The speck selector: the finest scale the palette sees, a few units across,
+                    // for materials vanilla scatters as specks rather than patches (steppe_bushes
+                    // through open northern ground). Read off the jitter field at its own offset
+                    // and frequency rather than from a new field, because a new SimplexNoise would
+                    // draw from rng and move every field created after it on every map.
+                    double speck = Math.Clamp(
+                        Field.Fbm(fineField, wx * fSpeck + 113.9, wy * fSpeck - 71.3, 2) * 0.5 + 0.5, 0, 1);
+
                     // The warped coordinate decides which ground this pixel is standing on, so the
                     // class boundary itself is ragged at material scale before the band is drawn.
                     int sx = Math.Clamp((int)Math.Round(wx * scaleX), 0, pWidth - 1);
@@ -1622,7 +1638,7 @@ public static class TerrainTextureWriter
 
                     var blend = TerrainPalette.For(TerrainPalette.TerrainOf(self),
                         TerrainPalette.ClimateFromLabel(self), relief, nA, nB, nC,
-                        canopyDensity, zoneA, zoneB, rugged, slope, peak, ridge, snowAmount, snowStrength);
+                        canopyDensity, zoneA, zoneB, rugged, slope, peak, ridge, snowAmount, snowStrength, speck);
 
                     // Distance from here to the nearest ground of a different class, measured
                     // inside its own region. A smooth function of a real distance is what makes a
@@ -1701,7 +1717,7 @@ public static class TerrainTextureWriter
                             {
                                 var ground = TerrainPalette.EcotoneGround(TerrainPalette.TerrainOf(self));
                                 var shifted = TerrainPalette.For(ground, otherFamily, relief, nA, nB, nC,
-                                    canopyDensity, zoneA, zoneB, rugged, slope, peak, ridge, snowAmount, snowStrength);
+                                    canopyDensity, zoneA, zoneB, rugged, slope, peak, ridge, snowAmount, snowStrength, speck);
                                 double take = Math.Min(0.5, 0.5 * te *
                                     (0.78 + 0.44 * shareField.Unit(sx * fB + 41.3, sy * fB - 9.9)));
                                 if (take > 0.002) blend = TerrainPalette.Merge(blend, shifted, take);
@@ -1783,7 +1799,7 @@ public static class TerrainTextureWriter
                                 byte winner = boundaryOther[pSrc];
                                 var neighbour = TerrainPalette.For(TerrainPalette.TerrainOf(winner),
                                     TerrainPalette.ClimateFromLabel(winner), relief, nA, nB, nC,
-                                    canopyDensity, zoneA, zoneB, rugged, slope, peak, ridge, snowAmount, snowStrength);
+                                    canopyDensity, zoneA, zoneB, rugged, slope, peak, ridge, snowAmount, snowStrength, speck);
 
                                 blend = TerrainPalette.Merge(blend, neighbour, a);
 
@@ -1793,7 +1809,7 @@ public static class TerrainTextureWriter
                                     var runnerUp = TerrainPalette.For(
                                         TerrainPalette.TerrainOf(second),
                                         TerrainPalette.ClimateFromLabel(second), relief, nA, nB, nC,
-                                        canopyDensity, zoneA, zoneB, rugged, slope, peak, ridge, snowAmount, snowStrength);
+                                        canopyDensity, zoneA, zoneB, rugged, slope, peak, ridge, snowAmount, snowStrength, speck);
 
                                     blend = TerrainPalette.Merge(blend, runnerUp, b);
                                 }

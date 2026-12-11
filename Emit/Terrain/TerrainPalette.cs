@@ -243,6 +243,82 @@ public static class TerrainPalette
     private static readonly byte[] DrylandGround = [DrylandsGrassy, Drylands01, DrylandsCracked];
 
     /// <summary>
+    /// A family's lowland ground: three fixed materials and the share of the lowland weight each
+    /// carries here. <see cref="FA"/> + <see cref="FB"/> + <see cref="FC"/> = 1.
+    /// </summary>
+    private readonly record struct Ground(byte A, byte B, byte C, double FA, double FB, double FC);
+
+    /// <summary>
+    /// The three lowlands each family paints with, heaviest in vanilla first (shares measured over
+    /// ground each family leads, 2026-12-11). The fourth is left out in every family: in all but
+    /// Mediterranean it is the base or a variant vanilla gives 1-6%, and a fourth lowland only
+    /// pushes the case's own accents out of the four slots.
+    /// </summary>
+    private static readonly byte[][] GroundSets =
+    [
+        [57, 58, 56],     // Tropical: lowlands_02 56%, _03 20%, lowlands 18% (base 6%)
+        [63, 64, 65],     // Central: 36 / 32 / 26 (base 6%)
+        [71, 69, 70],     // Steppe: 40 / 22 / 20 (lowlands_03 18%)
+        [76, 78, 79],     // Desert: base 48 / 30 / 11
+        [85, 86, 87],     // Drylands: 35 / 35 / 29 (base 1%)
+        [92, 94, 93],     // Northern: 36 / 32 / 31 (base 1%)
+        [99, 101, 98],    // Mediterranean: 32 / 27 / 23 (lowlands_02 18%)
+    ];
+
+    /// <summary>Floor and swing of each of the three lowlands' raw weight, per family.</summary>
+    private static readonly (double Floor, double Swing)[][] GroundWeights =
+    [
+        [(55, 90), (25, 80), (25, 80)],     // Tropical: one variant carries over half the ground
+        [(35, 80), (35, 90), (30, 90)],     // Central
+        [(70, 90), (30, 80), (25, 80)],     // Steppe
+        [(90, 90), (40, 80), (10, 50)],     // Desert: the base leads
+        [(50, 90), (30, 100), (20, 90)],    // Drylands: the Drylands case's own weights
+        [(40, 85), (40, 85), (40, 85)],     // Northern: even, or the darkest (92, L* 29) leads
+        [(45, 90), (35, 90), (25, 90)],     // Mediterranean
+    ];
+
+    /// <summary>
+    /// The family's lowland ground as fixed materials with moving weights, the way the Drylands case
+    /// paints it, in place of <see cref="LowlandPair"/>'s bucket pick.
+    ///
+    /// A bucket pick fades its material to nothing on both sides of every bucket edge, so each edge
+    /// showed whatever sat underneath as a rim, and the patches followed the selector's contours as
+    /// winding bands. Rendered against vanilla, its hand-painted masks have neither: the variants
+    /// overlap and fade through each other. Here each lowland rides a selector at its own scale —
+    /// the lead on nA (~100 px), the second on nB (~40 px), the third on the fine nC — so the mix
+    /// changes in proportion everywhere and never swaps identity along a contour.
+    /// </summary>
+    private static Ground LowlandGround(Climate climate, double nA, double nB, double nC)
+    {
+        var set = GroundSets[(int)climate];
+        var wt = GroundWeights[(int)climate];
+        double a = wt[0].Floor + wt[0].Swing * Spread(nA);
+        double b = wt[1].Floor + wt[1].Swing * Spread(nB);
+        double c = wt[2].Floor + wt[2].Swing * Spread(nC);
+        double sum = a + b + c;
+        return new Ground(set[0], set[1], set[2], a / sum, b / sum, c / sum);
+    }
+
+    /// <summary>
+    /// steppe_bushes as vanilla scatters it through open northern ground: about a quarter of the
+    /// weight wherever no pine stands near, present on half those pixels, in specks a few units
+    /// across, and essentially none under the trees (measured 2026-12-11). It is the lightest
+    /// texture there (L* 49 against the northern lowlands' 29-39); without it our northern ground
+    /// came out 5 L* darker than vanilla's and the step to the steppe next door was twice vanilla's.
+    ///
+    /// Thresholded on the speck selector so it lands as specks, not patches — the same layer on nC
+    /// drew tan blobs tens of units wide — and swung by nB so some stretches read bushier than
+    /// others, as vanilla's do.
+    /// </summary>
+    private static byte NorthernBushes(double speck, double nB)
+        => (byte)(BushWeight * Ramp(speck, BushCut, BushBand) * (0.4 + 0.6 * Spread(nB)));
+
+    private const double BushWeight = 140, BushCut = 0.5, BushBand = 0.08;
+
+    /// <summary><paramref name="weight"/> times a share, as a Mix weight.</summary>
+    private static byte Part(double weight, double share) => (byte)Math.Clamp(weight * share, 0, 255);
+
+    /// <summary>
     /// The accent lists with every forest texture taken out, for Plains. Vanilla's plains are open
     /// ground — plains_* and lowland variants — with forest as separate islands, not mixed through.
     /// </summary>
@@ -399,13 +475,14 @@ public static class TerrainPalette
     /// <param name="ridge">How much of a crest the pixel sits on, for <see cref="RidgeSnow"/>.</param>
     /// <param name="snowAmount">Permanent mountain snow strength; 0 removes it, 1 preserves the default.</param>
     /// <param name="snowStrength">Auto's moisture multiplier, or -1 for Manual's climate-family weighting.</param>
+    /// <param name="speck">The finest selector, 0..1, a few units across — for materials scattered as specks.</param>
     public static Blend For(TerrainClass terrain, Climate climate, double relief,
         double nA, double nB, double nC,
         double canopyDensity = 0.5, double zoneA = 0.5, double zoneB = 0.5,
         double rugged = 0.5, double slope = -1, double peak = 0, double ridge = 0,
-        double snowAmount = 1, double snowStrength = -1)
+        double snowAmount = 1, double snowStrength = -1, double speck = 0.5)
     {
-        var blend = Biome(terrain, climate, relief, nA, nB, nC, canopyDensity, zoneA, zoneB, rugged);
+        var blend = Biome(terrain, climate, relief, nA, nB, nC, canopyDensity, zoneA, zoneB, rugged, speck);
 
         // Normalised before the merge, and only for that reason: every case above authors its
         // four layers as *relative* strengths, so their totals range from well under 255 to well
@@ -546,7 +623,7 @@ public static class TerrainPalette
 
     private static Blend Biome(TerrainClass terrain, Climate climate, double relief,
         double nA, double nB, double nC,
-        double canopyDensity, double zoneA, double zoneB, double rugged)
+        double canopyDensity, double zoneA, double zoneB, double rugged, double speck)
     {
         double hillTex = HillTexture(rugged);
         ref readonly var family = ref Families[(int)climate];
@@ -575,36 +652,42 @@ public static class TerrainPalette
                         Climate.Northern => BeachPebbles,
                         _ => Beach,
                     };
-                    var (lowA, lowB, confA, confB) = LowlandPair(family, nA, nB);
+                    var g = LowlandGround(climate, nA, nB, nC);
+                    double low = 60 + 20 * nA + 15 * nB;
 
                     // 110, down from 160: at 160 the sand buried the ground under it, and the
                     // shore read as a strip of bare dirt rather than as land meeting water.
                     return Mix(
                         sand, 110,
-                        lowA, (byte)((40 + nA * 30) * confA),
-                        lowB, (byte)((30 + nB * 25) * confB),
+                        g.A, Part(low, g.FA),
+                        g.B, Part(low, g.FB),
+                        g.C, Part(low, g.FC),
                         Accent(climate, nC), (byte)((15 + nC * 20) * AccentConfidence(climate, nC))
                     );
                 }
 
             case TerrainClass.Floodplains:
                 {
-                    var (lowA, _, confA, _) = LowlandPair(family, nA, nB);
+                    var g = LowlandGround(climate, nA, nB, nC);
+                    double low = 35 + (1.0 - nA) * 25;
                     return Mix(
                         Floodplains, (byte)(110 + nA * 40),
                         WetlandsMud, (byte)(50 + nB * 30),
-                        lowA, (byte)((40 + (1.0 - nA) * 30) * confA),
+                        g.A, Part(low, g.FA + g.FC),
+                        g.B, Part(low, g.FB),
                         PlainsDryMud, (byte)(20 + nC * 20)
                     );
                 }
 
             case TerrainClass.Wetlands:
                 {
-                    var (lowA, _, confA, _) = LowlandPair(family, nA, nB);
+                    var g = LowlandGround(climate, nA, nB, nC);
+                    double low = 35 + (1.0 - nA) * 20;
                     return Mix(
                         Wetlands, (byte)(120 + nA * 40),
                         WetlandsMud, (byte)(70 + nB * 30),
-                        lowA, (byte)((40 + (1.0 - nA) * 20) * confA),
+                        g.A, Part(low, g.FA + g.FC),
+                        g.B, Part(low, g.FB),
                         ForestFloor, (byte)(15 + nC * 15)
                     );
                 }
@@ -618,7 +701,8 @@ public static class TerrainPalette
                         Climate.Mediterranean or Climate.Drylands => MediFarmlands,
                         _ => Farmland,
                     };
-                    var (lowA, lowB, confA, confB) = LowlandPair(family, nA, nB);
+                    var g = LowlandGround(climate, nA, nB, nC);
+                    double low = 85 + 30 * (1.0 - nA);
 
                     // Parcels, not a carpet. Cultivation stamps a whole barony Farmlands, and led
                     // by fields at full weight every pixel of it was field — one solid block the
@@ -634,8 +718,9 @@ public static class TerrainPalette
 
                     return Mix(
                         fields, (byte)(190 * parcel),
-                        lowA, (byte)((60 + (1.0 - nA) * 40) * confA),
-                        lowB, (byte)((50 + nB * 30) * confB),
+                        g.A, Part(low, g.FA),
+                        g.B, Part(low, g.FB),
+                        g.C, Part(low, g.FC),
                         Accent(climate, nC), (byte)((20 + nC * 20) * AccentConfidence(climate, nC))
                     );
                 }
@@ -678,26 +763,37 @@ public static class TerrainPalette
                     // painted here thin out over the same ground the tree *instances* thin out over.
                     // Sharing one field is the whole point: two independent noises average back into
                     // an even carpet, which is what made forest read as uniform.
-                    double canopyWeight = 72 + 60 * canopyDensity;
+                    //
+                    // The canopy leads and the family's lowland shows through where it thins.
+                    // Forest floor led here once (70-145, above the canopy): measured against
+                    // vanilla it was 23% of forested ground where vanilla's is 3%, and rendered as
+                    // pale, speckled woodland where vanilla's forest is solid dark canopy. It is an
+                    // accent now, strongest in the open patches.
+                    double canopyWeight = 110 + 70 * canopyDensity;
 
-                    var (lowA, _, confA, _) = LowlandPair(family, nA, nB);
+                    // Two of the three lowlands: the case already hands Mix six candidates' worth.
+                    var g = LowlandGround(climate, nA, nB, nC);
+                    double low = 40 + nB * 30 + 40 * (1.0 - canopyDensity);
 
                     return Mix(
-                        ForestFloor, (byte)Math.Clamp(70 + 55 * canopyDensity + nA * 20, 0, 255),
+                        ForestFloor, (byte)Math.Clamp(10 + 25 * (1.0 - canopyDensity) * nC, 0, 255),
                         canopy, (byte)(canopyWeight * (0.5 + 0.5 * canopyConf)),
-                        lowA, (byte)((40 + nB * 30) * confA),
+                        g.A, Part(low, g.FA + g.FC),
                         family.Hills, (byte)((20 + nC * 20) * hillTex),
-                        canopyAlt, (byte)(canopyWeight * 0.5 * (1.0 - canopyConf))
+                        canopyAlt, (byte)(canopyWeight * 0.5 * (1.0 - canopyConf)),
+                        g.B, Part(low, g.FB)
                     );
                 }
 
             case TerrainClass.Jungle:
                 {
-                    var (lowA, lowB, confA, confB) = LowlandPair(Families[(int)Climate.Tropical], nA, nB);
+                    var g = LowlandGround(Climate.Tropical, nA, nB, nC);
+                    double low = 105 + (1.0 - nA) * 30 + nB * 20;
                     return Mix(
                         ForestJungle, (byte)Math.Clamp(60 + 95 * canopyDensity + nA * 20, 0, 255),
-                        lowA, (byte)((70 + (1.0 - nA) * 40) * confA),
-                        lowB, (byte)((50 + nB * 30) * confB),
+                        g.A, Part(low, g.FA),
+                        g.B, Part(low, g.FB),
+                        g.C, Part(low, g.FC),
                         nC < 0.5 ? ForestFloor : Families[(int)Climate.Tropical].Hills,
                             (byte)((20 + nC * 20) * (nC < 0.5 ? 1.0 : hillTex))
                     );
@@ -709,14 +805,12 @@ public static class TerrainPalette
                     // northern family's own biome, and a warm-side subarctic pixel painted out of
                     // Central was one of the seams in the far north.
                     ref readonly var north = ref Families[(int)Climate.Northern];
-                    // Taken as a tuple and read field by field rather than deconstructed: the
-                    // confidences are used twice each below, and a deconstruction would copy them
-                    // into four more locals on a path that already carries a dozen.
-                    var pair = LowlandPair(north, nA, nB);
-                    byte lowA = pair.First;
-                    byte lowB = pair.Second;
-                    double confA = pair.ConfA;
-                    double confB = pair.ConfB;
+                    var g = LowlandGround(Climate.Northern, nA, nB, nC);
+                    double low = 95 + 35 * (1.0 - canopyDensity) + 15 * nB;
+                    byte underTreeMaterial = nC < 0.45 ? ForestFloor : nC < 0.75 ? PlainsDry : PlainsDryMud;
+                    byte underTree = (byte)Math.Clamp((30 + nC * 25)
+                        * Math.Min(CutConfidence(nC, 0.45), CutConfidence(nC, 0.75)), 0, 255);
+                    byte bushes = (byte)(NorthernBushes(speck, nB) * Ramp(1.0 - canopyDensity, 0.5, 0.2));
 
                     // Pine leads. Measured over every taiga province, forest_pine_01 is 38.8% of
                     // the painted weight — the heaviest single material in the biome — against
@@ -731,11 +825,16 @@ public static class TerrainPalette
                     // plains pair (3.6% / 1.4%), none of which this case could previously reach.
                     return Mix(
                         ForestPine, (byte)Math.Clamp(11 + 50 * canopyDensity, 0, 255),
-                        lowA, (byte)Math.Clamp((70 + 45 * (1.0 - canopyDensity)) * confA, 0, 255),
-                        lowB, (byte)Math.Clamp((40 + nB * 30) * confB, 0, 255),
-                        nC < 0.45 ? ForestFloor : nC < 0.75 ? PlainsDry : PlainsDryMud,
-                            (byte)Math.Clamp((30 + nC * 25)
-                                * Math.Min(CutConfidence(nC, 0.45), CutConfidence(nC, 0.75)), 0, 255),
+                        g.A, Part(low, g.FA),
+                        g.B, Part(low, g.FB),
+                        g.C, Part(low, g.FC),
+                        // Where the canopy thins, taiga is open northern ground and takes its bush
+                        // specks; under dense pine vanilla has none. They share the under-tree
+                        // accent's slot, whichever is heavier here: a seventh candidate would have
+                        // to fold a lowland away, and folding the third into the first made the
+                        // darkest northern lowland half the ground.
+                        bushes > underTree ? SteppeBushes : underTreeMaterial,
+                            Math.Max(bushes, underTree),
                         north.Hills, (byte)Math.Clamp(18 * (1.0 - nA) * hillTex, 0, 255)
                     );
                 }
@@ -743,13 +842,15 @@ public static class TerrainPalette
             case TerrainClass.Arctic:
                 {
                     ref readonly var north = ref Families[(int)Climate.Northern];
-                    var (lowA, lowB, confA, confB) = LowlandPair(north, nA, nB);
+                    var g = LowlandGround(Climate.Northern, nA, nB, nC);
+                    double low = 75 + nA * 25 + nB * 20;
 
                     // Heavy snow over northern ground, exposing what the wind scours bare.
                     return Mix(
                         Snow, (byte)(120 + (1.0 - nC) * 80),
-                        lowA, (byte)((60 + nA * 40) * confA),
-                        lowB, (byte)((35 + nB * 30) * confB),
+                        g.A, Part(low, g.FA),
+                        g.B, Part(low, g.FB),
+                        g.C, Part(low, g.FC),
                         nC < 0.5 ? north.Hills : north.Mountain,
                             (byte)((20 + nC * 30) * CutConfidence(nC, 0.5) * (nC < 0.5 ? hillTex : 1.0))
                     );
@@ -904,7 +1005,8 @@ public static class TerrainPalette
 
             case TerrainClass.Plains:
                 {
-                    var (lowA, lowB, confA, confB) = LowlandPair(family, nA, nB);
+                    var g = LowlandGround(climate, nA, nB, nC);
+                    double low = 135 + 20 * nA;
 
                     // The tail slot used to spend 60% of its range on the family's *hill* texture.
                     // That is hill ground painted across land the classifier called flat, on more
@@ -927,10 +1029,12 @@ public static class TerrainPalette
                     // plains_* is 19% of vanilla's plains and was 6% of ours, so the accent is
                     // weighted up to carry it.
                     return Mix(
-                        lowA, (byte)((80 + nA * 40) * confA),
-                        lowB, (byte)((70 + (1.0 - nA) * 40) * confB),
+                        g.A, Part(low, g.FA),
+                        g.B, Part(low, g.FB),
+                        g.C, Part(low, g.FC),
                         PlainsAccent(climate, nB), (byte)((70 + nB * 40) * PlainsAccentConfidence(climate, nB)),
-                        hilly ? family.Hills : PlainsAccent(climate, 1.0 - nC), (byte)tail
+                        hilly ? family.Hills : PlainsAccent(climate, 1.0 - nC), (byte)tail,
+                        SteppeBushes, climate is Climate.Northern ? NorthernBushes(speck, nB) : (byte)0
                     );
                 }
 
@@ -945,10 +1049,12 @@ public static class TerrainPalette
 
             default:
                 {
-                    var (lowA, lowB, confA, confB) = LowlandPair(family, nA, nB);
+                    var g = LowlandGround(climate, nA, nB, nC);
+                    double low = 150 + 20 * nA;
                     return Mix(
-                        lowA, (byte)((90 + nA * 50) * confA),
-                        lowB, (byte)((70 + (1.0 - nA) * 40) * confB),
+                        g.A, Part(low, g.FA),
+                        g.B, Part(low, g.FB),
+                        g.C, Part(low, g.FC),
                         family.Hills, (byte)((50 + nB * 30) * hillTex),
                         Accent(climate, nC), (byte)((25 + nC * 20) * AccentConfidence(climate, nC))
                     );
@@ -1103,21 +1209,22 @@ public static class TerrainPalette
         double broken = Math.Clamp(rugged, 0, 1);
         double hillTex = HillTexture(broken);
         double exposed = RockExposure(broken);
-        var (lowA, lowB, confA, confB) = LowlandPair(family, nA, nB);
+        var g = LowlandGround(climate, nA, nB, nC);
 
         // Kept at its old strength on broken ground and cut hard on smooth, where the freed weight
         // goes back to the lowlands through Normalized rather than being lost.
         double rock = (30 + nB * 25) * exposed * HillRockConfidence(climate, nC);
-        double soil = 70 - toMountain / 3.0 + (1.0 - nA) * 20 + 60 * (1.0 - broken);
+        double soil = 60 - toMountain / 3.0 + (1.0 - nA) * 15 + 90 * (1.0 - broken);
 
         return Mix(
             family.Hills, (byte)((100 + nA * 30) * hillTex),
-            lowA, (byte)(soil * confA),
+            g.A, Part(soil, g.FA),
             // The shoulder into mountain rock is a slope by definition, so it has no business on
             // flat ground at all and gets the smallest floor of the three.
             family.Transition, (byte)(toMountain * (0.15 + 0.85 * broken)),
             HillRock(climate, nC), (byte)rock,
-            lowB, (byte)(55 * (1.0 - broken) * confB)
+            g.B, Part(soil, g.FB),
+            g.C, Part(soil, g.FC)
         );
     }
 
@@ -1150,7 +1257,8 @@ public static class TerrainPalette
         double foot = 1.0 - Ramp(r, 0.60, 0.30);
         double face = Ramp(r, 0.45, 0.30);
 
-        var (lowA, lowB, confA, confB) = LowlandPair(family, nA, nB);
+        var g = LowlandGround(climate, nA, nB, nC);
+        double low = (95 + 30 * nA) * foot;
 
         return Mix(
             family.Mountain, (byte)Math.Clamp(55 + 165 * face, 0, 255),
@@ -1159,8 +1267,8 @@ public static class TerrainPalette
             // and mediterranean mountains — ahead of the mountain material itself.
             family.Transition, (byte)Math.Clamp(25 + 130 * Bump(r, 0.55, 0.60), 0, 255),
             family.Hills, (byte)Math.Clamp(110 * foot, 0, 255),
-            lowA, (byte)Math.Clamp((30 + 120 * foot) * confA, 0, 255),
-            lowB, (byte)Math.Clamp(75 * foot * confB, 0, 255)
+            g.A, Part(20 + low, g.FA + g.FC),
+            g.B, Part(low, g.FB)
         );
     }
 
