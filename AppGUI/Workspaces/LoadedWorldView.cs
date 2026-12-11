@@ -338,8 +338,21 @@ public sealed class LoadedWorldView
     public IReadOnlyList<(string Key, string Label)> PaintChoices(string field)
     {
         var choices = World.Provinces.Values.Select(p => p.Field(field)?.Options).FirstOrDefault(o => o is not null)?.Invoke() ?? [];
-        return field == "holding" ? [.. choices.Select(c => (c.Key, PreviewRenderer.HoldingName(c.Key)))] : choices;
+        if (field != "holding") return choices;
+        // Wilderness is not a holding painted barony by barony but a whole county changing hands
+        // (Core.WorldSurgery.MakeWild), so it is offered last and painted county by county.
+        return [.. choices.Select(c => (c.Key, PreviewRenderer.HoldingName(c.Key))),
+            .. Core.WorldSurgery.HasWilderness(World) ? [(WildBrush, "Wilderness (whole county)")] : Array.Empty<(string, string)>()];
     }
+
+    /// <summary>The Holdings brush that turns whole counties into wilderness.</summary>
+    public const string WildBrush = "@wilderness";
+
+    /// <summary>
+    /// Counties a wilderness stroke has crossed and not yet turned wild: drawn as wilderness on
+    /// the Holdings view while the stroke is under way, made wild in one change when it ends.
+    /// </summary>
+    public HashSet<string> PendingWild { get; } = new(StringComparer.Ordinal);
 
     /// <summary>What stands in a barony at the start date, as its province history has it; empty when it has none.</summary>
     public string HoldingOf(Title barony) => World.Provinces.GetValueOrDefault(barony.ProvinceId)?.Value("holding") ?? "";
@@ -430,7 +443,8 @@ public sealed class LoadedWorldView
             : Inherited(ProvinceOf(c)?.Value("culture"), World.InheritedCultures)),
         "Faiths" => PreviewRenderer.RenderByCounty(_provinces, c => FaithOf(c) is { } e ? Rgb(e)
             : Inherited(ProvinceOf(c)?.Value("religion"), World.InheritedFaiths)),
-        "Holdings" => PreviewRenderer.RenderByBarony(_provinces, b => PreviewRenderer.HoldingColour(HoldingOf(b))),
+        "Holdings" => PreviewRenderer.RenderByBarony(_provinces, b => PreviewRenderer.HoldingColour(
+            b.Parent is { } county && PendingWild.Contains(county.Key) ? "wilderness_holding" : HoldingOf(b))),
         "Government" => PreviewRenderer.RenderByCounty(_provinces, c => PreviewRenderer.GovernmentColour(GovernmentOf(c) ?? "")),
         "Wilderness" => PreviewRenderer.RenderByCounty(_provinces, _ => ((byte)108, (byte)114, (byte)122)),
         _ => PreviewRenderer.RenderTitles(_provinces, "c"),

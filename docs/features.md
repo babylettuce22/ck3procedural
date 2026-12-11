@@ -101,6 +101,16 @@ opened world. On an opened world it is painted the same way, barony by barony ra
 by county; wilderness is left alone. The first barony of a county is its capital, and the world
 check refuses a held county whose capital has been emptied.
 
+The last choice on the Holdings brush, **Wilderness (whole county)**, turns the counties a stroke
+crosses into wilderness the way the generator writes it: held by the wilderness holder on its
+government and under no liege, the capital a wilderness holding and the other baronies empty, its
+people the Unsettled culture and faith. The stroke shows in the view as it is drawn and becomes one
+change when the button is let go. A ruler left with a title and no county is named in the log, and
+the world check flags them until they are given land. Granting a wild county to someone in
+**People** settles it again: it takes their government, its capital the holding that government
+builds, and its people their culture and faith. The brush is offered only on a world written with
+a wilderness.
+
 Every change to an opened world can be undone and redone (**Undo** and **Redo** on the toolbar,
 Ctrl+Z and Ctrl+Y, from the main window or an inspector). A brush stroke is one step however many
 counties it crossed. The **Changes** list on the left names each step since the world was opened
@@ -121,7 +131,8 @@ mod that still names a removed key is listed in the log, not rewritten.
 **People** opens everyone in the world's character history: a searchable list, rulers first, and
 for whoever is picked a family tree of grandparents, parents, spouses and children, each a click
 away. From there a person is added (alone, or as a child of the one on show) or deleted, given a
-father, mother or house, married or unmarried on a date, given or stripped of a trait, and has
+father, mother or house, married or unmarried on a date, given or stripped of a trait (picked from
+every trait the game would load for the world, by its in-game name and category), and has
 their birth and death dates changed; a title is granted to them, taken from them, or put under
 another liege or none, all as of the start date. Double-clicking anyone opens the ordinary
 inspector for their name, skills, culture, faith and gold. The editor refuses a parent who

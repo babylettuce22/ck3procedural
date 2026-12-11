@@ -344,6 +344,40 @@ public sealed class LoadedWorld
 
     public bool IsBookmarked(string character) => _bookmarkCharacters.ContainsKey(character);
 
+    private IReadOnlyList<(string Key, string Category)>? _traits;
+
+    /// <summary>
+    /// Every trait the game would load for this world (the base game's and the mod's, through
+    /// <see cref="Layers"/>), with its category: personality, education, lifestyle and so on. Read
+    /// the first time it is asked for, by a plain scan of the top-level blocks: the base game's
+    /// trait file is nineteen thousand lines, for a list of a few hundred names.
+    /// </summary>
+    public IReadOnlyList<(string Key, string Category)> Traits => _traits ??= ReadTraits();
+
+    private List<(string Key, string Category)> ReadTraits()
+    {
+        var found = new Dictionary<string, string>(StringComparer.Ordinal);
+        var top = new Regex(@"^([A-Za-z0-9_]+)[ \t]*=[ \t]*\{");
+        var category = new Regex(@"^[ \t]+category[ \t]*=[ \t]*([A-Za-z0-9_]+)");
+        foreach (var file in Layers.Folder("common/traits"))
+        {
+            string? current = null;
+            foreach (string line in File.ReadLines(file.Path))
+            {
+                if (top.Match(line) is { Success: true } head) { current = head.Groups[1].Value; found[current] = found.GetValueOrDefault(current) ?? ""; }
+                else if (current is not null && found[current].Length == 0 && category.Match(line) is { Success: true } c) found[current] = c.Groups[1].Value;
+            }
+        }
+        return [.. found.Select(p => (p.Key, p.Value)).OrderBy(p => p.Value, StringComparer.Ordinal).ThenBy(p => p.Key, StringComparer.Ordinal)];
+    }
+
+    /// <summary>A trait's name in game, from its <c>trait_&lt;key&gt;</c> localisation, or the key when there is none.</summary>
+    public string TraitName(string key)
+    {
+        string name = Localized("trait_" + key);
+        return name.StartsWith("trait_", StringComparison.Ordinal) ? key : name;
+    }
+
     public IReadOnlyCollection<string> LocKeys => _loc.Keys;
 
     /// <summary>The English localisation files of the mod, by path relative to it.</summary>

@@ -7,8 +7,9 @@ namespace Ck3MapGen.AppGUI;
 /// <param name="Choices">For a pick: each choice's key and what is shown for it. Null for free text.</param>
 /// <param name="Optional">Whether the answer may be left empty.</param>
 /// <param name="Tick">A tick box; the answer is "yes" or empty.</param>
+/// <param name="Open">For a pick: a key typed that is not in the list is taken as it is (a trait from another mod).</param>
 internal sealed record AskField(string Label, string Value = "", IReadOnlyList<(string Key, string Label)>? Choices = null,
-    bool Optional = false, bool Tick = false);
+    bool Optional = false, bool Tick = false, bool Open = false);
 
 /// <summary>
 /// The small forms the world editor's structural actions ask their questions with — a name and a
@@ -129,6 +130,7 @@ internal sealed class AskDialog : ChromeForm
                 // What was picked or completed, else a key typed outright, else the one choice the text narrows to.
                 var match = choices.Where(c => c.Label.Equals(text, StringComparison.OrdinalIgnoreCase) || c.Key.Equals(text, StringComparison.OrdinalIgnoreCase)).ToList();
                 if (match.Count == 0) match = [.. choices.Where(c => c.Label.Contains(text, StringComparison.OrdinalIgnoreCase)).Take(2)];
+                if (match.Count == 0 && field.Open && System.Text.RegularExpressions.Regex.IsMatch(text, "^[A-Za-z0-9_]+$")) match = [(text, text)];
                 if (match.Count != 1)
                 {
                     Refuse(control, match.Count == 0 ? $"\"{text}\" is not in the list for {field.Label.TrimEnd(':').ToLowerInvariant()}." : $"\"{text}\" matches more than one. Pick one from the list.");

@@ -567,6 +567,133 @@ public sealed class WorldSurgery(LoadedWorld world)
         }
         _granted[title] = character;
         SetHistory(title, "holder", character ?? "0");
+        if (character is not null && character != WildernessHolder && character != RuinsHolder && title[0] == 'c'
+            && world.Governments.GetValueOrDefault(title) == LoadedWorld.WildernessGovernment)
+            Settle(title, character);
+    }
+
+    // --- Wilderness -------------------------------------------------------------------------------
+    //
+    // A generated world's unsettled land is held by one dummy character on wilderness_government:
+    // the county's history names it, the county's first barony is a wilderness_holding and the
+    // rest are empty, and its people are the Unsettled culture and faith. The ~30 triggers that
+    // guard the wilds read that government, so all of it changes together or none of it does.
+
+    public const string WildernessHolder = "gen_wilderness_holder";
+    public const string RuinsHolder = "gen_ruins_holder";
+    public const string UnsettledCulture = "gen_culture_unsettled";
+    public const string UnsettledFaith = "gen_faith_unsettled";
+
+    /// <summary>Whether this world has a wilderness to turn land into: a generated world written with one.</summary>
+    public static bool HasWilderness(LoadedWorld world) => world.Characters.ContainsKey(WildernessHolder);
+
+    /// <summary>
+    /// Turns counties into wilderness, as the generator writes it. Whoever held them stops; a ruler
+    /// left with no county is named in <see cref="Notes"/>. Returns how many counties changed.
+    /// </summary>
+    public int MakeWild(IEnumerable<string> counties)
+    {
+        if (!HasWilderness(world))
+            throw new ArgumentException("This world has no wilderness to paint: it was not written with one, so it has no wilderness holder or Unsettled people.");
+        string? culture = world.Entries.Any(e => e.Kind == "Culture" && e.Key == UnsettledCulture) ? UnsettledCulture : null;
+        string? faith = world.Entries.Any(e => e.Kind == "Faith" && e.Key == UnsettledFaith) ? UnsettledFaith : null;
+
+        int changed = 0;
+        var dispossessed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string county in counties.Distinct())
+        {
+            if (county[0] != 'c' || !world.Titles.ContainsKey(county)) continue;
+            if (world.Governments.GetValueOrDefault(county) == LoadedWorld.WildernessGovernment
+                && world.Holders.GetValueOrDefault(county) is WildernessHolder or RuinsHolder) continue;
+            if (world.Holders.GetValueOrDefault(county) is { } was && was != "0") dispossessed.Add(was);
+
+            _granted[county] = WildernessHolder;
+            SetHistory(county, "holder", WildernessHolder);
+            SetHistory(county, "government", LoadedWorld.WildernessGovernment);
+            if (world.Lieges.ContainsKey(county)) SetHistory(county, "liege", "0");
+
+            var baronies = Baronies(county);
+            for (int i = 0; i < baronies.Count; i++)
+                SetProvince(baronies[i], i == 0 ? "wilderness_holding" : "none", culture, faith);
+            changed++;
+        }
+
+        // Who has nothing left: every county they held is in this stroke or given away before it.
+        foreach (string ruler in dispossessed)
+            if (!world.Holders.Any(h => h.Value == ruler && h.Key[0] is 'c' or 'b' && _granted.GetValueOrDefault(h.Key, ruler) == ruler))
+            {
+                var held = world.Holders.Where(h => h.Value == ruler && h.Key[0] is not ('c' or 'b')).Select(h => world.Titles.GetValueOrDefault(h.Key)?.Name ?? h.Key).ToList();
+                if (held.Count > 0)
+                    Notes.Add($"{world.Characters.GetValueOrDefault(ruler)?.Name ?? ruler} is left with {string.Join(", ", held.Take(3))} and no county; grant them a county or take the title, or the game starts them landless.");
+            }
+        return changed;
+    }
+
+    /// <summary>
+    /// A wild county given to a real ruler: it takes their government, its capital becomes the
+    /// holding that government builds, and its people their culture and faith. Without this the
+    /// ruler would land on wilderness_government, which the game's wilderness guards treat as the dummy.
+    /// </summary>
+    private void Settle(string county, string ruler)
+    {
+        string government = world.Holders.Where(h => h.Value == ruler && h.Key != county)
+                                .Select(h => world.Governments.GetValueOrDefault(h.Key))
+                                .FirstOrDefault(g => g is not null && g != LoadedWorld.WildernessGovernment)
+                            ?? "feudal_government";
+        SetHistory(county, "government", government);
+        string holding = government switch
+        {
+            "tribal_government" => "tribal_holding",
+            "republic_government" => "city_holding",
+            "theocracy_government" => "church_holding",
+            "nomad_government" or "herder_government" => "nomad_holding",
+            _ => "castle_holding",
+        };
+        var person = world.Characters.GetValueOrDefault(ruler);
+        string? culture = person?.Value("culture") is { Length: > 0 } c ? c : null;
+        string? faith = person?.Value("religion") is { Length: > 0 } f ? f : null;
+        var baronies = Baronies(county);
+        for (int i = 0; i < baronies.Count; i++)
+            SetProvince(baronies[i], i == 0 ? holding : null, culture, faith);
+        Notes.Add($"{world.Titles[county].Name} is settled: {government.Replace("_government", "")}, a {holding.Replace("_holding", "")} at its capital, "
+                  + $"and {(person is null ? "its holder's" : person.Name + "'s")} culture and faith.");
+    }
+
+    /// <summary>A county's baronies' provinces, its capital first, as the landed titles order them.</summary>
+    private List<int> Baronies(string county)
+    {
+        var entry = world.Titles[county];
+        return [.. world.Titles.Values.Where(t => ReferenceEquals(t.Parent, entry) && t.Key.StartsWith("b_", StringComparison.Ordinal) && t.ProvinceId > 0)
+            .Select(t => t.ProvinceId)];
+    }
+
+    /// <summary>Sets a province's holding, culture and faith lines (null leaves one as it is), adding any it lacks.</summary>
+    private void SetProvince(int id, string? holding, string? culture, string? faith)
+    {
+        string key = id.ToString(CultureInfo.InvariantCulture);
+        var history = Open(FileOf("Province", key, ProvincesFile));
+        if (history.Root(key) is not { } node)
+        {
+            var lines = new[] { ("culture", culture), ("religion", faith), ("holding", holding) }.Where(l => l.Item2 is not null).Select(l => $"\t{l.Item1} = {l.Item2}");
+            history.AppendRoot($"{key} = {{\n{string.Join('\n', lines)}\n}}");
+            return;
+        }
+        void Line(string[] names, string? value)
+        {
+            if (value is null) return;
+            if (node.Children.FirstOrDefault(n => !n.IsBlock && names.Contains(n.Key) && n.Value is not null) is { } line) history.SetValue(line, value);
+            else history.Append(node, $"\n\t{names[0]} = {value}");
+        }
+        Line(["culture"], culture);
+        // Faith is written `faith =` since 1.20, `religion =` before. The rite beside it follows a
+        // generated faith, whose main rite has its own key; a vanilla faith's rite is not known here.
+        Line(["faith", "religion"], faith);
+        if (faith is not null && node.Children.FirstOrDefault(n => !n.IsBlock && n.Key == "rite" && n.Value is not null) is { } rite)
+        {
+            if (faith.StartsWith("gen_faith", StringComparison.Ordinal)) history.SetValue(rite, faith);
+            else history.Remove(rite);
+        }
+        Line(["holding"], holding);
     }
 
     /// <summary>Which title a title's holder answers to at the start date; null makes them independent.</summary>

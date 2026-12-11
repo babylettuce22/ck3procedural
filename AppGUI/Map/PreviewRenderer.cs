@@ -514,7 +514,7 @@ public static class PreviewRenderer
     [
         ("castle_holding", "Castle"), ("city_holding", "City"), ("church_holding", "Temple"),
         ("tribal_holding", "Tribal"), ("nomad_holding", "Nomad camp"), ("temple_citadel_holding", "Temple citadel"),
-        ("none", "Empty"),
+        ("none", "Empty"), ("wilderness_holding", "Wilderness"),
     ];
 
     public static string HoldingName(string holding)
@@ -530,7 +530,9 @@ public static class PreviewRenderer
         "nomad_holding" => (198, 150, 98),
         "temple_citadel_holding" => (150, 120, 192),
         "none" or "" => (132, 136, 126),
-        _ => (108, 114, 122),   // wilderness, and anything a later version adds
+        // Darker and greener than an empty barony, which it sat a shade away from and could not be told from.
+        "wilderness_holding" => (62, 76, 60),
+        _ => (108, 114, 122),   // anything a later version adds
     };
 
     public static Image RenderCultures(GenerationResult result, MapGen.CultureMap? cultures, MapGen.WildernessMap? wilderness)

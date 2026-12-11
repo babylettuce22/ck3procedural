@@ -32,6 +32,7 @@ public sealed partial class MainForm
             int painted = _painted;
             _paintFrom = null;
             if (painted == 0 || _loadedWorld is null) return;
+            if (_loadedWorld.PendingWild.Count > 0) { EndWildStroke(); return; }
             // Everything an edit refreshes: the pending bar, the inspectors, the other views.
             string what = (_legendBar.Controls["loadedPaintValue"] as ComboBox)?.SelectedItem is PaintChoice choice ? choice.Label : "";
             if (what.IndexOf("  [", StringComparison.Ordinal) is > 0 and var cut) what = what[..cut];
@@ -47,6 +48,7 @@ public sealed partial class MainForm
             if (LoadedWorldView.PaintField(_view) is not { } field) return;
             var at = _viewer.ToImagePoint(e.Location);
             if (loaded.PaintedAt(field, OnLoadedGrid(new Point((int)at.X, (int)at.Y))) is not { } value) return;
+            if (value == "wilderness_holding") value = LoadedWorldView.WildBrush;
             if (_legendBar.Controls["loadedPaintValue"] is not ComboBox pick) return;
             var choice = pick.Items.OfType<PaintChoice>().FirstOrDefault(c => c.Key == value);
             if (choice is null) return;
@@ -121,7 +123,7 @@ public sealed partial class MainForm
         {
             Text = _paintOn
                 ? field == "holding"
-                    ? "Drag across baronies · right-click picks one up · a county's first barony is its capital · middle button pans"
+                    ? "Drag across baronies · right-click picks one up · a county's first barony is its capital · Wilderness takes whole counties · middle button pans"
                     : $"Drag across counties to give them this {(field == "culture" ? "culture" : "faith")} · right-click picks one up · middle button pans"
                 : field == "holding" ? "Turn on to paint holdings, barony by barony"
                 : $"Turn on to paint a {(field == "culture" ? "culture" : "faith")} across counties",
@@ -168,8 +170,17 @@ public sealed partial class MainForm
         {
             float t = (float)i / steps;
             var pixel = OnLoadedGrid(new Point((int)(from.X + (point.X - from.X) * t), (int)(from.Y + (point.Y - from.Y) * t)));
-            if (loaded.PaintTarget(field, pixel) is not { } county || ReferenceEquals(county, _paintLast)) continue;
+            bool wild = value == LoadedWorldView.WildBrush;
+            if ((wild ? loaded.CountyAt(pixel) : loaded.PaintTarget(field, pixel)) is not { } county || ReferenceEquals(county, _paintLast)) continue;
             _paintLast = county;
+            if (wild)
+            {
+                // Gathered, not written: the stroke becomes one change when it ends (EndWildStroke).
+                if (loaded.IsWild(county) || !loaded.PendingWild.Add(county.Key)) continue;
+                _painted++;
+                changed = true;
+                continue;
+            }
             try
             {
                 if (!loaded.Paint(county, field, value)) continue;
@@ -195,8 +206,27 @@ public sealed partial class MainForm
         _status.Text = $"Painting · {Places(_painted)}";
     }
 
+    /// <summary>
+    /// The end of a wilderness stroke: every county it crossed turned wild in one structural
+    /// change (holder, government, holdings, people), which is one undo step.
+    /// </summary>
+    private void EndWildStroke()
+    {
+        if (_loadedWorld is not { } loaded) return;
+        var counties = loaded.PendingWild.ToList();
+        loaded.PendingWild.Clear();
+        string label = $"Wilderness over {(counties.Count == 1 ? loaded.Titles.GetValueOrDefault(counties[0])?.Name ?? "1 county" : $"{counties.Count} counties")}";
+        if (!RunSurgery(label, s => s.MakeWild(counties)))
+        {
+            // Refused: the stroke's grey is taken off again.
+            _rendered.Remove(_view, out var old);
+            old?.Dispose();
+            SelectLoadedView(_view);
+        }
+    }
+
     /// <summary>A count of what the view on show paints by: baronies for holdings, counties otherwise.</summary>
-    private string Places(int n) => LoadedWorldView.PaintField(_view) == "holding"
+    private string Places(int n) => (LoadedWorldView.PaintField(_view) == "holding" && Brush?.Value != LoadedWorldView.WildBrush)
         ? (n == 1 ? "1 barony" : $"{n} baronies")
         : (n == 1 ? "1 county" : $"{n} counties");
 }

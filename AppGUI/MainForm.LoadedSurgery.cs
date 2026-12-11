@@ -175,6 +175,40 @@ public sealed partial class MainForm
             Application.DoEvents();
             check(ReferenceEquals(_loadedWorld, loaded) && !loaded.World.ChangedFiles.Any() && !_pendingBar.Visible, "Revert all goes back to the world as opened");
 
+            // A wilderness stroke across the middle of the Holdings view: one change, then undone.
+            if (WorldSurgery.HasWilderness(world) && loaded.Available("Holdings"))
+            {
+                int wildBefore = world.Governments.Count(g => g.Key[0] == 'c' && g.Value == LoadedWorld.WildernessGovernment);
+                _paintOn = true;
+                _paintValue["holding"] = LoadedWorldView.WildBrush;
+                SelectLoadedView("Holdings");
+                Application.DoEvents();
+                check(_legendBar.Controls["loadedPaintValue"] is ComboBox { SelectedItem: var picked } && picked?.ToString()?.Contains("Wilderness") == true,
+                    "The Holdings brush offers wilderness");
+                if (_rendered.TryGetValue("Holdings", out var shown))
+                {
+                    int width = shown.Width, height = shown.Height;
+                    _paintFrom = null; _paintLast = null; _painted = 0;
+                    for (int x = width / 5; x < width * 4 / 5; x += 8) PaintTo(new PointF(x, height * 0.45f));
+                    int crossed = loaded.PendingWild.Count;
+                    EndWildStroke();
+                    Application.DoEvents();
+                    var after = _loadedWorld!.World;
+                    int wildAfter = after.Governments.Count(g => g.Key[0] == 'c' && g.Value == LoadedWorld.WildernessGovernment);
+                    check(crossed > 0 && !ReferenceEquals(_loadedWorld, loaded) && wildAfter == wildBefore + crossed && loaded.PendingWild.Count == 0,
+                        $"A wilderness stroke turns the {crossed} counties it crossed wild in one change");
+                    using (var shot = new Bitmap(Width, Height))
+                    {
+                        DrawToBitmap(shot, new Rectangle(0, 0, Width, Height));
+                        shot.Save(Path.Combine(directory, "editor-paint-wilderness.png"), System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    StepLoaded(redo: false);
+                    check(ReferenceEquals(_loadedWorld, loaded), "One undo takes the whole stroke back");
+                }
+                _paintOn = false;
+                SelectLoadedView("Counties");
+            }
+
             using var ask = new AskDialog("New title", "A duchy, kingdom or empire. It starts empty.", "Add",
             [
                 new AskField("Name:", "Testmark"), new AskField("Rank:", "k", [("d", "Duchy"), ("k", "Kingdom"), ("e", "Empire")]),

@@ -205,6 +205,53 @@ internal static class WorldSurgeryChecks
             Check(!lowborn.Houses.ContainsKey(house) && lowborn.Characters[lord].Value("dynasty_house") == "" && !lowborn.LocKeys.Contains(house.Replace("house_", "dynn_"))
                   && Serious(lowborn) == 0, "Removing a house leaves its members lowborn" + Problems(lowborn));
 
+            // --- Traits ------------------------------------------------------------------------------
+            if (world.Layers.HasGame)
+                Check(world.Traits.Count > 100 && world.Traits.Any(t => t.Key == "brave" && t.Category == "personality")
+                      && world.Traits.Any(t => t.Key == "education_martial_3") && world.TraitName("brave") == "Brave",
+                    $"The trait list is the game's ({world.Traits.Count} traits, brave is \"{world.TraitName("brave")}\")");
+
+            // --- Wilderness --------------------------------------------------------------------------
+            if (WorldSurgery.HasWilderness(world))
+            {
+                // A county whose ruler keeps others, and a ruler whose only county it is.
+                var rulers = world.Holders.Where(h => h.Key[0] == 'c' && world.Governments.GetValueOrDefault(h.Key) != LoadedWorld.WildernessGovernment
+                                                      && world.Characters.ContainsKey(h.Value)).GroupBy(h => h.Value).ToList();
+                var many = rulers.First(g => g.Count() >= 3);
+                string tame = many.First().Key, owner = many.Key;
+                var capital = world.Titles.Values.First(t => t.Parent?.Key == tame && t.Key.StartsWith("b_") && t.ProvinceId > 0);
+                var rest = world.Titles.Values.Where(t => t.Parent?.Key == tame && t.Key.StartsWith("b_") && t.ProvinceId > 0).Skip(1).ToList();
+
+                s = new WorldSurgery(world);
+                Check(s.MakeWild([tame]) == 1, "Wilderness is painted over a county");
+                var wild = s.Apply("Wilderness");
+                Check(wild.Holders[tame] == WorldSurgery.WildernessHolder && wild.Governments[tame] == LoadedWorld.WildernessGovernment
+                      && !wild.Lieges.ContainsKey(tame), "A wild county is held by the wilderness, on its government, under no liege");
+                Check(wild.Provinces[capital.ProvinceId].Value("holding") == "wilderness_holding"
+                      && rest.All(b => wild.Provinces[b.ProvinceId].Value("holding") == "none")
+                      && wild.Provinces[capital.ProvinceId].Value("culture") == WorldSurgery.UnsettledCulture
+                      && wild.Provinces[capital.ProvinceId].Value("religion") == WorldSurgery.UnsettledFaith,
+                    "Its capital is a wilderness holding, its other baronies empty, its people Unsettled");
+                Check(Serious(wild) == 0 && wild.SaveCheck().Safe, "The world check and the save check are quiet about it" + Problems(wild));
+
+                s = new WorldSurgery(wild);
+                s.SetHolder(tame, owner);
+                var settled = s.Apply("Settle");
+                string government = world.Governments[tame];
+                Check(settled.Holders[tame] == owner && settled.Governments[tame] == government
+                      && settled.Provinces[capital.ProvinceId].Value("holding") != "wilderness_holding"
+                      && settled.Provinces[capital.ProvinceId].Value("culture") == world.Characters[owner].Value("culture")
+                      && Serious(settled) == 0,
+                    $"Granted back, it is settled: {government}, a {settled.Provinces[capital.ProvinceId].Value("holding")}, its ruler's people" + Problems(settled));
+
+                if (rulers.FirstOrDefault(g => g.Count() == 1 && world.Holders.Any(h => h.Value == g.Key && h.Key[0] is 'd' or 'k' or 'e')) is { } lone)
+                {
+                    s = new WorldSurgery(world);
+                    s.MakeWild([lone.First().Key]);
+                    Check(s.Notes.Any(n => n.Contains("no county")), "A ruler left with no county is named: " + s.Notes.FirstOrDefault(n => n.Contains("no county")));
+                }
+            }
+
             // --- Undo across a restructure, then save and reopen -----------------------------------
             Check(world.Earlier is { } before && before.Later == world && !before.Entries.Any(e => e.Key == newCulture), "Undo across a restructure is the world before it");
             int files = world.Save(Path.Combine(root, "backups"));

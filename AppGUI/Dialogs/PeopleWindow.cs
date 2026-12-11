@@ -236,7 +236,7 @@ internal sealed class PeopleWindow : ChromeForm
         if (person is null || World is not { } world) { _facts.Text = ""; return; }
 
         string Named(string kind, string key) => world.Entries.FirstOrDefault(e => e.Kind == kind && e.Key == key)?.Name ?? key;
-        var traits = person.Fields.Where(f => f.Name == "trait" || f.Name.StartsWith("trait ")).Select(f => f.Read()).ToList();
+        var traits = Traits(person).Select(world.TraitName).ToList();
         string held = string.Join("; ", (_holds.GetValueOrDefault(person.Key) ?? []).OrderByDescending(Rank)
             .Select(t => (world.Titles.GetValueOrDefault(t)?.Name ?? t) + (world.Lieges.GetValueOrDefault(t) is { } liege ? $" (under {world.Titles.GetValueOrDefault(liege)?.Name ?? liege})" : "")));
         _facts.Text = $"{person.Name} {HouseName(person)}  ·  {(person.Value("female") == "yes" ? "woman" : "man")}  ·  {Named("Culture", person.Value("culture"))}  ·  {Named("Faith", person.Value("religion"))}  ·  {person.Key}\n"
@@ -349,18 +349,32 @@ internal sealed class PeopleWindow : ChromeForm
 
     private void AddTrait()
     {
-        if (Person is not { } person) return;
-        var a = AskDialog.Ask(this, $"Trait for {person.Name}", "A CK3 trait key: brave, just, education_martial_3, beauty_good_2.", "Give", new AskField("Trait:"));
-        if (a is not null) Run($"{person.Name}: trait {a[0]}", s => s.SetTrait(person.Key, a[0], true));
+        if (Person is not { } person || World is not { } world) return;
+        var has = Traits(person).ToHashSet(StringComparer.Ordinal);
+        // Grouped by category, then by the name the game shows, so a dropped-down list reads as the game's own.
+        var choices = world.Traits.Where(t => !has.Contains(t.Key))
+            .Select(t => (t.Key, Label: $"{world.TraitName(t.Key)} · {(t.Category.Length > 0 ? t.Category : "other")}  [{t.Key}]"))
+            .ToList();
+        var a = AskDialog.Ask(this, $"Trait for {person.Name}",
+            choices.Count > 0
+                ? "Pick from the list or start typing a name. A key the list does not have (a trait from another mod) is taken as typed."
+                : "A CK3 trait key: brave, just, education_martial_3, beauty_good_2. The game's trait list could not be read for this world.",
+            "Give", new AskField("Trait:", "", choices, Open: true));
+        if (a is not null) Run($"{person.Name}: trait {world.TraitName(a[0])}", s => s.SetTrait(person.Key, a[0], true));
     }
+
+    private static IEnumerable<string> Traits(WorldEntry person)
+        => person.Fields.Where(f => f.Name == "trait" || f.Name.StartsWith("trait ")).Select(f => f.Read()).Distinct();
 
     private void RemoveTrait()
     {
         if (Person is not { } person) return;
-        var traits = person.Fields.Where(f => f.Name == "trait" || f.Name.StartsWith("trait ")).Select(f => f.Read()).Distinct().ToList();
+        var traits = Traits(person).ToList();
         if (traits.Count == 0) { Tell($"{person.Name} has no traits."); return; }
-        var a = AskDialog.Ask(this, $"Remove a trait from {person.Name}", null, "Remove", new AskField("Trait:", traits[0], [.. traits.Select(t => (t, t))]));
-        if (a is not null) Run($"{person.Name}: trait {a[0]} removed", s => s.SetTrait(person.Key, a[0], false));
+        var world = World!;
+        var a = AskDialog.Ask(this, $"Remove a trait from {person.Name}", null, "Remove",
+            new AskField("Trait:", traits[0], [.. traits.Select(t => (t, $"{world.TraitName(t)}  [{t}]"))]));
+        if (a is not null) Run($"{person.Name}: trait {world.TraitName(a[0])} removed", s => s.SetTrait(person.Key, a[0], false));
     }
 
     private void SetDate(bool death)
