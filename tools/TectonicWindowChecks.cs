@@ -104,9 +104,38 @@ internal static class TectonicWindowChecks
 
         window.SetView("Plates");
         Settle(5000);
+        Check(window.Showing == (-1, "Plates"), $"the Plates view shows the finished world ({window.Showing})");
         Capture("5-plates");
         window.SetView("Relief");
         Settle(5000);
+
+        // The map always ends on the last thing asked for: quick scrubs, a view change and a land
+        // dial while frames are still being drawn must not leave an older picture behind.
+        var frameSteps = window.FrameSteps;
+        if (frameSteps.Count > 4)
+        {
+            window.ScrubTo(1);
+            window.ScrubTo(2);
+            window.ScrubTo(3);
+            window.SetView("Heightmap");
+            Settle(8000);
+            Check(window.Showing == (frameSteps[3], "Heightmap"),
+                $"after quick scrubs and a view change the map shows step {frameSteps[3]} as a heightmap ({window.Showing})");
+            Check(window.ScrubText.StartsWith($"Step {frameSteps[3]} "), $"the slider's label names that step ({window.ScrubText})");
+
+            window.SetDial("Mountain height", 70);   // the finished world starts drawing...
+            window.ScrubTo(2);                       // ...and an earlier frame is asked for at once
+            Settle(8000);
+            Check(window.Showing == (frameSteps[2], "Heightmap"), $"a scrub asked for during a redraw wins ({window.Showing})");
+
+            window.ScrubTo(frameSteps.Count - 1);
+            Settle(8000);
+            Check(window.Showing == (-1, "Heightmap"), $"scrubbing back to the world's step shows the finished world ({window.Showing})");
+            window.SetView("Relief");
+            Settle(5000);
+            Check(window.Showing == (-1, "Relief") && window.ScrubText == $"Step {window.WorldStep}",
+                $"back on the finished relief at step {window.WorldStep} ({window.Showing}, {window.ScrubText})");
+        }
 
         // Keep running past where the run stopped, then Pause: the world is taken from there.
         int before = window.WorldStep;
@@ -169,7 +198,26 @@ internal static class TectonicWindowChecks
 
         window.DragWith("Land", (0.4f, 0.5f), (0.6f, 0.5f));
         Check(Settle(5000), "painting land redraws the forecast");
+        Check(!window.PlatesDialEnabled, "the Plates dial is locked while the start is arranged by hand");
         Capture("11-arranged");
+
+        // Undo takes back the paint, then the merge; Redo puts them back.
+        string? painted = window.EditLayout;
+        window.UndoNow();
+        Check(window.EditLayout != painted && window.LayoutPlates == platesBefore, "Undo takes back the land paint");
+        window.UndoNow();
+        Check(window.LayoutPlates == platesBefore + 1, $"a second Undo takes back the merge ({window.LayoutPlates})");
+        window.RedoNow();
+        window.RedoNow();
+        Check(window.EditLayout == painted, "Redo puts both back");
+        Settle(5000);
+
+        // Escape leaves Arrange without closing the window or dropping the arrangement.
+        window.PressKey(Keys.Escape);
+        Check(!window.Arranging && window.Visible && window.EditLayout == painted, "Escape leaves Arrange and keeps the arrangement");
+        Check(!window.PlatesDialEnabled, "the Plates dial stays locked for the arranged start");
+        window.StartArrangingNow();
+        Settle(5000);
 
         int arrangedSeeds = window.LayoutSeeds;
         window.RunNow();
@@ -180,6 +228,20 @@ internal static class TectonicWindowChecks
         Check(window.MatchesStraightRun(), "the arranged world equals a run made straight from that start");
         Settle(10000);
         Capture("12-ran-arranged");
+
+        window.SetView("Plates");
+        Settle(5000);
+        Capture("13-ran-arranged-plates");
+        window.SetView("Relief");
+        Settle(5000);
+
+        // Discard goes back to scattered plates (pending a run) and frees the dial; Undo brings the arrangement back.
+        string? ran = window.EditLayout;
+        window.DiscardNow();
+        Check(window.EditLayout is null && window.PlatesDialEnabled && window.PendingRun, "Discard drops the arrangement and frees the Plates dial");
+        window.UndoNow();
+        Check(window.EditLayout == ran && !window.PendingRun, "Undo after Discard brings the arrangement back, up to date");
+        Settle(8000);
 
         window.Reroll();
         Check(Settle(30000), "Reroll runs a new world");

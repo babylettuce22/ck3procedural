@@ -69,11 +69,22 @@ across a plate: the halves pull apart), Merge (click two plates) and Land (paint
 continents; Shift sinks them); the selected plate's speed, heading and "hold still" sit under the
 map. An arranged start is part of the world's story, so it waits for Run the plates, and it is
 saved with the Quick choices; a run from it keeps the map's seams where they are, so things stay
-where they were put. Changing the plate count, Reroll and Back to defaults drop it.
+where they were put. While a start is arranged by hand the Plates dial is locked (the layout has
+its own count) and a line under it offers **Edit** and **Discard**; Reroll and Back to defaults
+drop it too. Every change to the start can be taken back with **Undo** (Ctrl+Z) and put back with
+Redo (Ctrl+Y), Discard included; Escape cancels a drag in progress, and otherwise leaves Arrange.
+
+The Plates view tints each plate and draws an arrow from its middle for where it is heading, on
+the finished world and on every frame while a run is watched. Frames are dressed with the same
+preview stages as the finished world, so the picture keeps its look when the run ends; while a
+run goes, the log and the CK3 chips belong to the last finished world and are greyed. Keys: F5
+runs the plates, Space pauses a run or plays the replay, and a double-click on a dial's name puts
+it back to its default.
 
 The second group dresses the finished run and shows as it moves (mountain height
 and width, worn or jagged ranges, the coastline, volcanoes, and whether the sea closes the map
-edges). Everything set there goes to the Quick page as it changes; the page's own relief choice
+edges). The seed, Reroll and Back to defaults sit in the panel's footer, so they stay in reach
+however far the dials scroll. Everything set there goes to the Quick page as it changes; the page's own relief choice
 scales the mountains. Regional relief is not used for this type: the plates already decide
 where the rugged ground is.
 

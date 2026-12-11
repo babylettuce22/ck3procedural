@@ -29,8 +29,7 @@ internal sealed partial class TectonicWindow
     private const float ArrowScale = 0.14f;   // of the map's width per unit
     private const int ForecastWidth = 256;
 
-    private bool _arranging, _layoutFresh;
-    private int _arrangeFromPlates;
+    private bool _arranging;
     private Tool _tool = Tool.Move;
     private PlateStart? _layout;
     private int _selSeed = -1;
@@ -64,6 +63,8 @@ internal sealed partial class TectonicWindow
     private readonly Button _splitButton = Theme.MakeButton("Split in two", 96);
     private readonly Button _mergeButton = Theme.MakeButton("Merge with…", 96);
     private readonly Button _removeButton = Theme.MakeButton("Remove", 76);
+    private readonly Button _undoButton = Theme.MakeButton("Undo", 70);
+    private readonly Button _redoButton = Theme.MakeButton("Redo", 70);
     private readonly LegendView _legend = new();
 
     /// <summary>The boundary kinds, each with its own colour, and how much of each the start sets up.</summary>
@@ -128,19 +129,30 @@ internal sealed partial class TectonicWindow
             + "Each boundary shows what it will become before you run.");
         _forecastCheck.CheckedChanged += (_, _) => { _showForecast = _forecastCheck.Checked; _forecastDirty = true; };
 
-        _speed.ValueChanged += v => EditGroup(s => { float a = MathF.Atan2(s.Vy, s.Vx), sp = v / 100f; return s with { Vx = MathF.Cos(a) * sp, Vy = MathF.Sin(a) * sp }; });
+        // Speed keeps the heading the Heading slider shows, so a plate slowed to a stop and sped up
+        // again still goes the way it went.
+        _speed.ValueChanged += v => EditGroup(s =>
+        {
+            float a = _heading.Value * MathF.PI / 180f, sp = v / 100f;
+            return s with { Vx = MathF.Sin(a) * sp, Vy = -MathF.Cos(a) * sp };
+        }, "speed");
         _heading.ValueChanged += v => EditGroup(s =>
         {
             float sp = MathF.Max(0.05f, MathF.Sqrt(s.Vx * s.Vx + s.Vy * s.Vy)), a = v * MathF.PI / 180f;
             return s with { Vx = MathF.Sin(a) * sp, Vy = -MathF.Cos(a) * sp };
-        });
-        _held.CheckedChanged += (_, _) => { if (!_syncingArrange) EditGroup(s => s with { Held = _held.Checked }); };
+        }, "heading");
+        _held.CheckedChanged += (_, _) => { if (!_syncingArrange) { EndGesture(); EditGroup(s => s with { Held = _held.Checked }, "held"); EndGesture(); } };
         _splitButton.Click += (_, _) => SplitSelected();
         _mergeButton.Click += (_, _) => { if (_selSeed >= 0) { _tool = Tool.Merge; _mergeFrom = Group(_selSeed); SyncArrange(); } };
         _removeButton.Click += (_, _) => RemoveSelected();
+        _undoButton.Click += (_, _) => UndoLayout();
+        _redoButton.Click += (_, _) => RedoLayout();
+        _tips.SetToolTip(_undoButton, "Take back the last change to the start (Ctrl+Z).");
+        _tips.SetToolTip(_redoButton, "Put back a change taken back (Ctrl+Y).");
+        _tips.SetToolTip(_removeButton, "Remove the selected plate; its neighbours take its ground (Delete).");
 
         _inspector.Controls.AddRange([_selTitle, _selKind, _speedLabel, _speedText, _speed, _headingLabel, _headingText, _heading, _held,
-            _splitButton, _mergeButton, _removeButton, _legend, _doneArranging]);
+            _splitButton, _mergeButton, _removeButton, _undoButton, _redoButton, _legend, _doneArranging]);
         _inspector.Layout += (_, _) => ArrangeInspector();
 
         left.Controls.AddRange([_arrangeButton, _toolTrack, _forecastCheck, _toolHint, _inspector]);
@@ -190,8 +202,6 @@ internal sealed partial class TectonicWindow
         // scattered start draws the random stream differently, so it would not be the same world.
         _layout = PlateStart.Decode(_edit.Layout) ?? _sim?.StartUsed.Clone();
         if (_layout is null) return;
-        _layoutFresh = _edit.Layout is null;
-        _arrangeFromPlates = _edit.Plates;
         _arranging = true;
         _view = View.Plates;
         _selSeed = _layout.Seeds.Count > 0 ? 0 : -1;
@@ -214,7 +224,6 @@ internal sealed partial class TectonicWindow
     private void LayoutChanged()
     {
         if (_layout is null) return;
-        _layoutFresh = false;
         _edit.Layout = _layout.Encode();
         _edit.StoppedAt = null;
         _forecastDirty = true;
@@ -222,13 +231,97 @@ internal sealed partial class TectonicWindow
         SyncArrange();
     }
 
+    // ================================================================ undo
+
+    /// <summary>The start as it stood before one change: its layout (null: scattered from the seed) and where the world was taken.</summary>
+    private readonly record struct StartState(string? Layout, int? StoppedAt);
+
+    private readonly List<StartState> _undo = [], _redo = [];
+    private string? _gesture;
+    private DateTime _gestureAt;
+
+    private const int MaxUndo = 60;
+
+    private bool CanUndoLayout => _undo.Count > 0 && !_running;
+    private bool CanRedoLayout => _redo.Count > 0 && !_running;
+
+    /// <summary>
+    /// Keeps the start as it stands, before a change to it. One gesture (a drag, a slider being
+    /// moved) is one step back however many changes it makes: a new gesture, or the same one
+    /// after a pause, starts the next.
+    /// </summary>
+    private void RememberLayout(string gesture)
+    {
+        var now = DateTime.UtcNow;
+        bool same = gesture == _gesture && (now - _gestureAt).TotalSeconds < 1.5;
+        _gesture = gesture;
+        _gestureAt = now;
+        if (same) return;
+        var state = new StartState(_edit.Layout, _edit.StoppedAt);
+        if (_undo.Count > 0 && _undo[^1] == state) return;
+        _undo.Add(state);
+        if (_undo.Count > MaxUndo) _undo.RemoveAt(0);
+        _redo.Clear();
+    }
+
+    /// <summary>The gesture is over (mouse up): the next change is a step of its own.</summary>
+    private void EndGesture() => _gesture = null;
+
+    /// <summary>Escape during a drag: the drag is undone, as if it never happened.</summary>
+    private void CancelDrag()
+    {
+        if (_drag is null) return;
+        bool changed = _gesture is not null && _undo.Count > 0;
+        _drag = null;
+        if (changed)
+        {
+            UndoLayout();
+            if (_redo.Count > 0) _redo.RemoveAt(_redo.Count - 1);
+        }
+        _map.Invalidate();
+    }
+
+    /// <summary>A change that is a step of its own (a click: split, merge, remove, hold still).</summary>
+    private void RememberStep(string what) { _gesture = null; RememberLayout(what); _gesture = null; }
+
+    private void ClearUndo() { _undo.Clear(); _redo.Clear(); _gesture = null; }
+
+    private void UndoLayout() => StepLayout(_undo, _redo);
+    private void RedoLayout() => StepLayout(_redo, _undo);
+
+    private void StepLayout(List<StartState> from, List<StartState> to)
+    {
+        var now = new StartState(_edit.Layout, _edit.StoppedAt);
+        // Skip steps that would change nothing (a click that moved nothing still opened a gesture).
+        while (from.Count > 0 && from[^1] == now) from.RemoveAt(from.Count - 1);
+        if (from.Count == 0 || _running) return;
+        var state = from[^1];
+        from.RemoveAt(from.Count - 1);
+        to.Add(now);
+        _gesture = null;
+        _drag = null;
+        _mergeFrom = null;
+        _edit.Layout = state.Layout;
+        _edit.StoppedAt = state.StoppedAt;
+        if (_arranging)
+        {
+            _layout = PlateStart.Decode(state.Layout) ?? _sim?.StartUsed.Clone();
+            if (_layout is null) _arranging = false;
+            else if (_selSeed >= _layout.Seeds.Count) _selSeed = _layout.Seeds.Count - 1;
+            _forecastDirty = true;
+        }
+        SyncControls();
+        if (!_arranging) RedrawCurrent();
+    }
+
     // ================================================================ the plates
 
     private int Group(int seed) => _layout!.Seeds[seed].Group;
 
-    private void EditGroup(Func<PlateSeed, PlateSeed> change)
+    private void EditGroup(Func<PlateSeed, PlateSeed> change, string gesture)
     {
         if (_layout is null || _selSeed < 0 || _syncingArrange) return;
+        RememberLayout(gesture);
         int g = Group(_selSeed);
         for (int i = 0; i < _layout.Seeds.Count; i++)
             if (_layout.Seeds[i].Group == g) _layout.Seeds[i] = change(_layout.Seeds[i]);
@@ -254,6 +347,7 @@ internal sealed partial class TectonicWindow
         float l = MathF.Sqrt(nx * nx + ny * ny);
         if (l < 1e-5f) return;
         nx /= l; ny /= l;
+        RememberStep("split");
         float mx = (a.X + b.X) / 2f, my = (a.Y + b.Y) / 2f, off = 0.05f;
         int g = s.Group, fresh = _layout.Seeds.Max(p => p.Group) + 1;
         _layout.Seeds[seed] = s with { X = mx - nx * off / 2f, Y = my - ny * off, Vx = s.Vx - nx * 0.25f, Vy = s.Vy - ny * 0.25f, Held = false };
@@ -268,6 +362,7 @@ internal sealed partial class TectonicWindow
     private void Merge(int intoGroup, int fromGroup)
     {
         if (_layout is null || intoGroup == fromGroup) return;
+        RememberStep("merge");
         var root = _layout.Seeds.First(p => p.Group == intoGroup);
         for (int i = 0; i < _layout.Seeds.Count; i++)
             if (_layout.Seeds[i].Group == fromGroup)
@@ -279,6 +374,7 @@ internal sealed partial class TectonicWindow
     private void RemoveSelected()
     {
         if (_layout is null || _selSeed < 0 || _layout.Groups.Count <= 2) return;
+        RememberStep("remove");
         int g = Group(_selSeed);
         _layout.Seeds.RemoveAll(p => p.Group == g);
         _selSeed = _layout.Seeds.Count > 0 ? 0 : -1;
@@ -334,6 +430,7 @@ internal sealed partial class TectonicWindow
         switch (what)
         {
             case "down" when e.Button == MouseButtons.Left:
+                EndGesture();
                 switch (_tool)
                 {
                     case Tool.Split:
@@ -341,6 +438,8 @@ internal sealed partial class TectonicWindow
                         break;
                     case Tool.Land:
                         _drag = ("land", -1, m, m);
+                        EndGesture();
+                        RememberLayout("land");
                         _layout.Paint(m.X, m.Y, 0.05f, shift ? -0.15f : 0.15f);
                         LayoutChanged();
                         break;
@@ -370,6 +469,7 @@ internal sealed partial class TectonicWindow
                 _drag = d with { To = m };
                 if (d.Kind == "move")
                 {
+                    RememberLayout("move");
                     _layout.Seeds[d.Seed] = _layout.Seeds[d.Seed] with { X = Math.Clamp(m.X, 0.01f, 0.99f), Y = Math.Clamp(m.Y, 0.01f, 0.99f) };
                     LayoutChanged();
                 }
@@ -380,7 +480,7 @@ internal sealed partial class TectonicWindow
                     float sp = MathF.Sqrt(vx * vx + vy * vy);
                     if (sp > 1f) { vx /= sp; vy /= sp; }
                     _selSeed = d.Seed;
-                    EditGroup(p => p with { Vx = vx, Vy = vy, Held = false });
+                    EditGroup(p => p with { Vx = vx, Vy = vy, Held = false }, "steer");
                 }
                 else if (d.Kind == "land")
                 {
@@ -392,6 +492,7 @@ internal sealed partial class TectonicWindow
 
             case "up" when _drag is { } d:
                 _drag = null;
+                EndGesture();
                 if (d.Kind == "split")
                 {
                     float len = MathF.Sqrt((d.To.X - d.From.X) * (d.To.X - d.From.X) + (d.To.Y - d.From.Y) * (d.To.Y - d.From.Y));
@@ -427,7 +528,7 @@ internal sealed partial class TectonicWindow
         {
             var sim = new PlateSim(run);
             var kinds = sim.Forecast();
-            return (Paint(sim, kinds, selGroup, forecast), kinds, sim.Owner.Select(o => (byte)o).ToArray());
+            return (PaintStart(sim, kinds, selGroup, forecast), kinds, sim.Owner.Select(o => (byte)o).ToArray());
         }).ContinueWith(task =>
         {
             if (IsDisposed) return;
@@ -447,7 +548,7 @@ internal sealed partial class TectonicWindow
         }, TaskScheduler.Default);
     }
 
-    private static Bitmap Paint(PlateSim sim, byte[] kinds, int selPlate, bool forecast)
+    private static Bitmap PaintStart(PlateSim sim, byte[] kinds, int selPlate, bool forecast)
     {
         int w = sim.W, h = sim.H, n = w * h;
         // Where ranges will rise: land near a closing boundary, in a band.
@@ -571,7 +672,7 @@ internal sealed partial class TectonicWindow
                 Tool.Split => "Draw a line across a plate. It breaks in two along the line and the halves pull apart: a rift.",
                 Tool.Merge => _mergeFrom is null ? "Click the first plate, then the one to merge it with." : "Now click the plate to merge it with.",
                 _ => "Drag to raise the first continents; hold Shift to sink them.",
-            };
+            } + "   Ctrl+Z undoes; Escape cancels a drag.";
 
             if (_layout is not null && _selSeed >= 0 && _selSeed < _layout.Seeds.Count)
             {
@@ -582,8 +683,9 @@ internal sealed partial class TectonicWindow
                 _selKind.Text = s.Held ? "Held still" : "Moving";
                 float sp = MathF.Sqrt(s.Vx * s.Vx + s.Vy * s.Vy);
                 _speed.Value = (int)Math.Round(Math.Min(1f, sp) * 100);
-                _speedText.Text = s.Held ? "Held still" : sp < 0.3f ? "Slow" : sp < 0.55f ? "Steady" : "Fast";
-                int deg = (int)Math.Round((MathF.Atan2(s.Vx, -s.Vy) * 180 / MathF.PI + 360) % 360);
+                _speedText.Text = s.Held ? "Held still" : sp < 0.01f ? "Not moving" : sp < 0.3f ? "Slow" : sp < 0.55f ? "Steady" : "Fast";
+                // A stopped plate has no heading of its own: it keeps the one the slider shows.
+                int deg = sp < 0.005f ? _heading.Value : (int)Math.Round((MathF.Atan2(s.Vx, -s.Vy) * 180 / MathF.PI + 360) % 360) % 360;
                 _heading.Value = deg;
                 _headingText.Text = $"{deg}° ({Compass(deg)})";
                 _held.Checked = s.Held;
@@ -594,6 +696,8 @@ internal sealed partial class TectonicWindow
                 _selTitle.Text = "No plate selected";
                 _selKind.Text = "Click a plate on the map";
             }
+            _undoButton.Enabled = CanUndoLayout;
+            _redoButton.Enabled = CanRedoLayout;
 
             int total = Math.Max(1, _forecastCounts.Skip(1).Sum());
             _legend.Lines = Kinds.Select(k =>
@@ -638,5 +742,9 @@ internal sealed partial class TectonicWindow
         _legend.Bounds = new Rectangle(lx, 0, w - lx, _legend.PreferredHeight);
         _doneArranging.FitWidth();
         _doneArranging.Location = new Point(w - _doneArranging.Width, Math.Max(_legend.Bottom + Dpi.S(10), y));
+        // Undo and Redo sit with Done, along the bottom right.
+        int by = _doneArranging.Top + (_doneArranging.Height - _redoButton.Height) / 2;
+        _redoButton.Location = new Point(_doneArranging.Left - _redoButton.Width - Dpi.S(12), by);
+        _undoButton.Location = new Point(_redoButton.Left - _undoButton.Width - Dpi.S(6), by);
     }
 }

@@ -59,6 +59,9 @@ public sealed class QuickTectonics
     /// <summary>The step the world is taken from.</summary>
     public int Steps => StoppedAt ?? StepsForAge(Age);
 
+    /// <summary>The simulation's plate speed multiplier for <see cref="Restlessness"/>.</summary>
+    public float Speed => 0.55f + 0.9f * F(Restlessness);
+
     // --- The land: dressing, live ----------------------------------------------------------------
     /// <summary>Mountain height: low (0) to towering (100).</summary>
     public int Height { get; set; } = 50;
@@ -126,7 +129,7 @@ public sealed class QuickTectonics
         p.Set("landShare", Math.Clamp(Land, 5, 90) / 100f);
         p.Set("continents", Math.Clamp(Land / 100f * 1.43f, 0.1f, 0.9f));
         p.Set("steps", Math.Clamp(Steps, 0, 6000));
-        p.Set("speed", 0.55f + 0.9f * F(Restlessness));
+        p.Set("speed", Speed);
         p.Set("rifts", (int)Math.Round(0.8f + 4f * scatter));
 
         float freq = 1.5f + 2.4f * scatter;
