@@ -210,13 +210,58 @@ public sealed partial class MainForm
     /// The end of a wilderness stroke: every county it crossed turned wild in one structural
     /// change (holder, government, holdings, people), which is one undo step.
     /// </summary>
+    /// <summary>The verification tool's answer to whether stranded people go, in place of asking.</summary>
+    private bool? _wildAnswer;
+
     private void EndWildStroke()
     {
         if (_loadedWorld is not { } loaded) return;
         var counties = loaded.PendingWild.ToList();
         loaded.PendingWild.Clear();
         string label = $"Wilderness over {(counties.Count == 1 ? loaded.Titles.GetValueOrDefault(counties[0])?.Name ?? "1 county" : $"{counties.Count} counties")}";
-        if (!RunSurgery(label, s => s.MakeWild(counties)))
+
+        // Rulers the stroke leaves with nothing, and the families who live with them: kept, the
+        // game leaves them standing about in the wilds as landless people, so they are offered
+        // to be written out of the start.
+        var people = new List<string>();
+        var stranded = new List<string>();
+        try
+        {
+            var probe = new Core.WorldSurgery(loaded.World);
+            probe.MakeWild(counties);
+            stranded = [.. probe.Stranded];
+            people = [.. stranded.SelectMany(probe.Household).Distinct()];
+        }
+        catch (ArgumentException) { }   // the real run below says why
+        bool remove = false;
+        if (people.Count > 0)
+        {
+            var world = loaded.World;
+            string names = string.Join(", ", stranded.Take(4).Select(r => world.Characters.GetValueOrDefault(r)?.Name ?? r)) + (stranded.Count > 4 ? $" and {stranded.Count - 4} more" : "");
+            var take = new TaskDialogButton("Remove them");
+            var leave = new TaskDialogButton("Leave them");
+            var page = new TaskDialogPage
+            {
+                Caption = "Wilderness",
+                Heading = stranded.Count == 1 ? $"{names} loses all their land" : $"{stranded.Count} rulers lose all their land",
+                Text = (stranded.Count == 1 ? "" : names + ".\n\n")
+                       + $"Left as they are, they and the {people.Count - stranded.Count} people who live with them (spouses, children and their families) "
+                       + "start the game as landless people in the wilds. Remove them, and nobody lives there, as in wilderness the generator makes.\n\n"
+                       + "Someone a title's past still names dies the day before the start instead of vanishing, so that past stays whole. Undo brings everyone back.",
+                Icon = TaskDialogIcon.Information,
+                Buttons = { take, leave },
+                DefaultButton = take,
+            };
+            remove = _wildAnswer ?? TaskDialog.ShowDialog(this, page) == take;
+        }
+
+        if (!RunSurgery(label, s =>
+            {
+                s.MakeWild(counties);
+                if (!remove) return;
+                var (removed, died) = s.RemovePeople(people);
+                s.Notes.Add($"{removed} people removed from the history and {died} dead the day before the start, so nobody is left living in the new wilds.");
+            }))
         {
             // Refused: the stroke's grey is taken off again.
             _rendered.Remove(_view, out var old);

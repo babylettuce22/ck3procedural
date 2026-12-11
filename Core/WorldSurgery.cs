@@ -301,13 +301,15 @@ public sealed class WorldSurgery(LoadedWorld world)
     /// spouse. Refused for anyone a title's history or a bookmark names: give the title to someone
     /// else first.
     /// </summary>
-    public void DeleteCharacter(string id)
+    public void DeleteCharacter(string id) => DeleteCharacter(id, mentions: true);
+
+    private void DeleteCharacter(string id, bool mentions)
     {
         Entry("Character", id);
-        var held = world.Holders.Where(h => h.Value == id).Select(h => world.Titles.TryGetValue(h.Key, out var t) ? t.Name : h.Key).ToList();
+        var held = HeldBy(id).Select(t => world.Titles.TryGetValue(t, out var e) ? e.Name : t).ToList();
         if (held.Count > 0)
             throw new ArgumentException($"{world.Characters[id].Name} holds {string.Join(", ", held.Take(4))}{(held.Count > 4 ? $" and {held.Count - 4} more" : "")}. Give those to someone else first.");
-        if (Has(TitleHistoryFile) && Regex.IsMatch(Read(TitleHistoryFile), $@"\bholder\s*=\s*{Regex.Escape(id)}\b"))
+        if (NamedInTitleHistory(id))
             throw new ArgumentException($"{world.Characters[id].Name} is a past holder in the title history, which would be left naming no one.");
         if (world.IsBookmarked(id))
             throw new ArgumentException($"{world.Characters[id].Name} is one of the start screen's featured characters.");
@@ -332,8 +334,79 @@ public sealed class WorldSurgery(LoadedWorld world)
                 else foreach (var line in spouse) characters.Remove(line);
             }
         }
-        if (links > 0) Notes.Add($"{links} family link(s) to them were removed with them.");
-        Mentions(id);
+        if (links > 0 && mentions) Notes.Add($"{links} family link(s) to them were removed with them.");
+        // Read again, so the statements below are found in the text as the lines above left it.
+        Flush();
+        int statements = StripLinks(id, file);
+        if (statements > 0 && mentions) Notes.Add($"{statements} scripted thing(s) done to or by them at the start (alliances, wars, artifacts) were removed with them.");
+        if (mentions) Mentions(id);
+    }
+
+    /// <summary>
+    /// Takes out what the start-of-game script does with someone who is gone: each statement in an
+    /// <c>effect</c> block that names <c>character:&lt;id&gt;</c> — an alliance in another
+    /// character's history, a starting war, an artifact handed over in a generated on_action. Left,
+    /// each is a "Referencing non-existent character" error in the game's log and does nothing.
+    /// Only the world's own files are touched. Returns how many statements went.
+    /// </summary>
+    private int StripLinks(string id, string characterFile)
+    {
+        string link = "character:" + id;
+        var files = new List<string> { characterFile };
+        files.AddRange(world.Layers.Folder("common/on_action").Where(f => ReferenceEquals(f.Layer, world.Layers.Target)).Select(f => f.Relative));
+        int count = 0;
+        foreach (string relative in files.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (Read(relative) is not { } text || !text.Contains(link, StringComparison.Ordinal)) continue;
+            var doc = Open(relative);
+            var chosen = new HashSet<GuiNode>(ReferenceEqualityComparer.Instance);
+            foreach (var node in doc.Roots.SelectMany(r => r.Descendants().Prepend(r))
+                         .Where(n => n.Key == link || n.Value is { } v && GuiNode.Unquote(v) == link))
+            {
+                var statement = node;
+                while (statement.Parent is { } parent && parent.Key != "effect") statement = parent;
+                if (statement.Parent is not null) chosen.Add(statement);
+            }
+            // Outermost only, and a block emptied by the removal goes with it.
+            var removals = chosen.Where(n => !Ancestors(n).Any(chosen.Contains)).ToList();
+            var gone = new HashSet<GuiNode>(removals, ReferenceEqualityComparer.Instance);
+            var tops = new HashSet<GuiNode>(ReferenceEqualityComparer.Instance);
+            foreach (var statement in removals)
+            {
+                var top = statement;
+                while (top.Parent is { } parent && (parent.Key == "effect" || IsDate(parent.Key))
+                       && parent.Children.All(c => gone.Contains(c) || ReferenceEquals(c, top)))
+                {
+                    gone.Add(parent);
+                    top = parent;
+                }
+                tops.Add(top);
+            }
+            // Each removed once, and nothing inside something already removed.
+            foreach (var top in tops.Where(t => !Ancestors(t).Any(tops.Contains))) doc.Remove(top);
+            count += removals.Count;
+            Flush();
+        }
+        return count;
+
+        static IEnumerable<GuiNode> Ancestors(GuiNode node)
+        {
+            for (var p = node.Parent; p is not null; p = p.Parent) yield return p;
+        }
+    }
+
+    /// <summary>The titles someone holds at the start date once this change is made: the world's, less any given away here, plus any given here.</summary>
+    private List<string> HeldBy(string id)
+        => [.. world.Holders.Where(h => h.Value == id && _granted.GetValueOrDefault(h.Key, id) == id).Select(h => h.Key)
+            .Union(_granted.Where(g => g.Value == id).Select(g => g.Key))];
+
+    /// <summary>Whether any title history, as this change leaves it, still names someone as a holder at some date.</summary>
+    private bool NamedInTitleHistory(string id)
+    {
+        Flush();
+        var line = new Regex($@"\bholder\s*=\s*{Regex.Escape(id)}\b");
+        return world.Layers.Folder("history/titles").Any(f => (_texts.GetValueOrDefault(f.Relative) ?? world.Text(f.Relative)) is { } text && line.IsMatch(text))
+               || Has(TitleHistoryFile) && line.IsMatch(Read(TitleHistoryFile));
     }
 
     /// <summary>
@@ -611,12 +684,20 @@ public sealed class WorldSurgery(LoadedWorld world)
             SetHistory(county, "holder", WildernessHolder);
             SetHistory(county, "government", LoadedWorld.WildernessGovernment);
             if (world.Lieges.ContainsKey(county)) SetHistory(county, "liege", "0");
+            // After the lines above, which may insert beside one of the lines this takes out.
+            ClearTitleHistory(county);
 
             var baronies = Baronies(county);
             for (int i = 0; i < baronies.Count; i++)
+            {
                 SetProvince(baronies[i], i == 0 ? "wilderness_holding" : "none", culture, faith);
+                ClearSettlement(baronies[i]);
+            }
             changed++;
         }
+        Stranded = [.. dispossessed.Where(r => HeldBy(r).Count == 0)];
+        foreach (string featured in Stranded.Where(world.IsBookmarked))
+            Notes.Add($"{world.Characters.GetValueOrDefault(featured)?.Name ?? featured} is on the start screen, so stays: give them land, or the start screen offers someone who has none.");
 
         // Who has nothing left: every county they held is in this stroke or given away before it.
         foreach (string ruler in dispossessed)
@@ -627,6 +708,127 @@ public sealed class WorldSurgery(LoadedWorld world)
                     Notes.Add($"{world.Characters.GetValueOrDefault(ruler)?.Name ?? ruler} is left with {string.Join(", ", held.Take(3))} and no county; grant them a county or take the title, or the game starts them landless.");
             }
         return changed;
+    }
+
+    /// <summary>The rulers <see cref="MakeWild"/> left holding nothing at all.</summary>
+    public IReadOnlyList<string> Stranded { get; private set; } = [];
+
+    /// <summary>
+    /// What makes a county settled beyond who holds it, taken out of its title history: its
+    /// prosperity (a generated wild county has none), and any holder, government or liege dated
+    /// after the start date, which would settle it again on a later bookmark.
+    /// </summary>
+    private void ClearTitleHistory(string county)
+    {
+        var history = Open(HistoryFileOf(county));
+        if (history.Root(county) is not { } node) return;
+        int start = LoadedWorld.DateNumber(StartDate);
+        foreach (var date in node.Children.Where(n => n.IsBlock && IsDate(n.Key)))
+        {
+            bool later = LoadedWorld.DateNumber(date.Key) > start;
+            // The effect block beside it carries the prosperity's progress (and nothing a wild county keeps).
+            var gone = date.Children.Where(c => c.Key is "change_prosperity_level" or "change_development_level" || c.IsBlock && c.Key == "effect"
+                                                || later && !c.IsBlock && c.Key is "holder" or "government" or "liege").ToList();
+            if (gone.Count == 0) continue;
+            if (later && gone.Count == date.Children.Count) history.Remove(date);
+            else foreach (var line in gone) history.Remove(line);
+        }
+    }
+
+    /// <summary>
+    /// What makes a barony a settlement, taken out of its province history: its settlement size and
+    /// districts (CK3 1.21 draws a town's buildings from them, wilderness or not), and any holding,
+    /// people or faith dated after the start, which a later bookmark would put back. A special
+    /// building's own district stays, as it does in a wild county the generator writes.
+    /// </summary>
+    private void ClearSettlement(int id)
+    {
+        string key = id.ToString(CultureInfo.InvariantCulture);
+        var history = Open(FileOf("Province", key, ProvincesFile));
+        if (history.Root(key) is not { } node) return;
+        string? special = node.Children.FirstOrDefault(n => !n.IsBlock && n.Key == "special_district_slot")?.Value;
+        foreach (var date in node.Children.Where(n => n.IsBlock && IsDate(n.Key)))
+        {
+            var gone = new List<GuiNode>();
+            foreach (var child in date.Children)
+            {
+                if (!child.IsBlock && child.Key is "province_size" or "holding" or "culture" or "faith" or "religion" or "rite") gone.Add(child);
+                else if (child.IsBlock && child.Key == "districts")
+                {
+                    var keep = child.Children.Where(d => d.IsBlock && special is not null && d.Field("type") == special).ToList();
+                    if (keep.Count == 0) gone.Add(child);
+                    else foreach (var district in child.Children.Except(keep)) history.Remove(district);
+                }
+            }
+            if (gone.Count == 0) continue;
+            if (gone.Count == date.Children.Count) history.Remove(date);
+            else foreach (var line in gone) history.Remove(line);
+        }
+    }
+
+    /// <summary>
+    /// The people who live with a ruler and would be left in the wilds with them: the living
+    /// spouses and descendants, and their spouses, who hold nothing once this change is made and
+    /// are not on the start screen. Blood is followed down, never up or across to siblings, who
+    /// have courts of their own to go to.
+    /// </summary>
+    public IReadOnlyList<string> Household(string ruler)
+    {
+        int start = LoadedWorld.DateNumber(StartDate);
+        bool Living(string id) => world.Characters.TryGetValue(id, out var c)
+                                  && LoadedWorld.DateNumber(c.Value("Birth date")) is var born && (born == 0 || born <= start)
+                                  && LoadedWorld.DateNumber(c.Value("Death date")) is var died && (died == 0 || died > start);
+        bool Free(string id) => Living(id) && HeldBy(id).Count == 0 && !world.IsBookmarked(id);
+
+        var found = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal) { ruler };
+        var blood = new Queue<string>([ruler]);
+        if (Free(ruler)) found.Add(ruler);
+        while (blood.TryDequeue(out string? at))
+        {
+            foreach (string spouse in world.SpousesOf(at))
+                if (seen.Add(spouse) && Free(spouse)) found.Add(spouse);
+            foreach (var child in world.ChildrenOf(at))
+                if (seen.Add(child.Key) && Free(child.Key)) { found.Add(child.Key); blood.Enqueue(child.Key); }
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// Takes people out of the world at its start: deleted from the history where nothing else
+    /// names them, and where a title's past still does, dead the day before the start date, which
+    /// keeps that past whole. Returns how many of each.
+    /// </summary>
+    public (int Removed, int Died) RemovePeople(IEnumerable<string> people)
+    {
+        int removed = 0, died = 0;
+        string dayBefore = DayBefore(StartDate);
+        foreach (string id in people.Distinct())
+        {
+            if (!world.Characters.ContainsKey(id) || world.IsBookmarked(id) || HeldBy(id).Count > 0) continue;
+            Flush();
+            if (NamedInTitleHistory(id))
+            {
+                Flush();
+                SetLifeDate(id, death: true, dayBefore);
+                died++;
+            }
+            else
+            {
+                DeleteCharacter(id, mentions: false);
+                removed++;
+            }
+        }
+        Flush();
+        return (removed, died);
+
+        static string DayBefore(string date)
+        {
+            var p = date.Split('.').Select(int.Parse).ToArray();
+            if (p[2] > 1) return $"{p[0]}.{p[1]}.{p[2] - 1}";
+            if (p[1] > 1) return $"{p[0]}.{p[1] - 1}.28";
+            return $"{Math.Max(1, p[0] - 1)}.12.31";
+        }
     }
 
     /// <summary>

@@ -191,7 +191,9 @@ public sealed partial class MainForm
                     _paintFrom = null; _paintLast = null; _painted = 0;
                     for (int x = width / 5; x < width * 4 / 5; x += 8) PaintTo(new PointF(x, height * 0.45f));
                     int crossed = loaded.PendingWild.Count;
+                    _wildAnswer = true;
                     EndWildStroke();
+                    _wildAnswer = null;
                     Application.DoEvents();
                     var after = _loadedWorld!.World;
                     int wildAfter = after.Governments.Count(g => g.Key[0] == 'c' && g.Value == LoadedWorld.WildernessGovernment);

@@ -167,8 +167,16 @@ check refuses a held county whose capital has been emptied.
 The last choice on the Holdings brush, **Wilderness (whole county)**, turns the counties a stroke
 crosses into wilderness the way the generator writes it: held by the wilderness holder on its
 government and under no liege, the capital a wilderness holding and the other baronies empty, its
-people the Unsettled culture and faith. The stroke shows in the view as it is drawn and becomes one
-change when the button is let go. A ruler left with a title and no county is named in the log, and
+people the Unsettled culture and faith. Whatever made it a town goes too: its settlement size and
+districts (which CK3 1.21 draws a town's buildings from), its prosperity, and any holding or holder
+dated for a later bookmark; a special building's own district stays. The stroke shows in the view
+as it is drawn and becomes one change when the button is let go. A ruler the stroke leaves with no
+land at all is offered to be removed along with the family who live with them (spouses and
+descendants who hold nothing), so nobody is left standing about in the new wilds; someone a title's
+past still names dies the day before the start instead of vanishing, and anyone on the start screen
+stays. Removing a person also takes out what the start-of-game script does with them: alliances,
+starting wars and artifacts handed over. `--make-wild <mod> <county>…` does the same from the
+command line. A ruler left with a title and no county is named in the log, and
 the world check flags them until they are given land. Granting a wild county to someone in
 **People** settles it again: it takes their government, its capital the holding that government
 builds, and its people their culture and faith. The brush is offered only on a world written with

@@ -215,6 +215,31 @@ public static class Program
                     return Tools.WorldSurgeryChecks.Run(args[i + 1], keep >= 0 && keep + 1 < args.Length ? args[keep + 1] : null);
                 }
 
+                // --make-wild <mod> <county>... [--keep-people]: turns counties into wilderness and
+                // saves, as the editor's wilderness brush does; rulers left with nothing go with
+                // their households unless --keep-people.
+                case "--make-wild" when i + 2 < args.Length:
+                {
+                    try
+                    {
+                        var world = LoadedWorld.Open(args[i + 1]);
+                        var counties = args.Skip(i + 2).TakeWhile(a => !a.StartsWith("--")).ToList();
+                        var surgery = new WorldSurgery(world);
+                        int made = surgery.MakeWild(counties);
+                        var people = surgery.Stranded.SelectMany(surgery.Household).Distinct().ToList();
+                        if (!args.Contains("--keep-people"))
+                        {
+                            var (removed, died) = surgery.RemovePeople(people);
+                            Console.WriteLine($"{surgery.Stranded.Count} ruler(s) left with nothing; {removed} people removed, {died} dead the day before the start: {string.Join(" ", people)}");
+                        }
+                        var after = surgery.Apply("Wilderness");
+                        foreach (string note in surgery.Notes) Console.WriteLine("  " + note);
+                        Console.WriteLine($"{made} counties made wild; saved {after.Save()} files.");
+                        return 0;
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or IOException) { Console.Error.WriteLine(ex.Message); return 1; }
+                }
+
                 case "--verify-world-editor":
                     return Tools.WorldEditorChecks.Run(i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[++i] : null);
 

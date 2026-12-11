@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Ck3MapGen.Core;
 
 namespace Ck3MapGen.Tools;
@@ -249,6 +250,46 @@ internal static class WorldSurgeryChecks
                     s = new WorldSurgery(world);
                     s.MakeWild([lone.First().Key]);
                     Check(s.Notes.Any(n => n.Contains("no county")), "A ruler left with no county is named: " + s.Notes.FirstOrDefault(n => n.Contains("no county")));
+                }
+
+                // A sized town made wild: no settlement size or districts left to draw buildings from.
+                string provincesText = world.Text(WorldSurgery.ProvincesFile) ?? "";
+                var sized = Regex.Matches(provincesText, @"(?ms)^(\d+) = \{(?:(?!^\d+ = \{).)*?province_size").Select(m => int.Parse(m.Groups[1].Value)).ToHashSet();
+                if (world.Titles.Values.FirstOrDefault(t => t.Key.StartsWith("b_") && sized.Contains(t.ProvinceId) && t.Parent is { } c
+                        && world.Governments.GetValueOrDefault(c.Key) != LoadedWorld.WildernessGovernment) is { Parent: { } town } sizedBarony)
+                {
+                    s = new WorldSurgery(world);
+                    s.MakeWild([town.Key]);
+                    var cleared = s.Apply("Wild town");
+                    string block = Regex.Match(cleared.Text(WorldSurgery.ProvincesFile)!, $@"(?ms)^{sizedBarony.ProvinceId} = \{{.*?^\}}").Value;
+                    // A special building's own district is the one that may stay.
+                    string? slot = Regex.Match(block, @"special_district_slot\s*=\s*(\S+)") is { Success: true } m ? m.Groups[1].Value : null;
+                    var kept = Regex.Matches(block, @"type\s*=\s*(\S+)").Select(t => t.Groups[1].Value).ToList();
+                    Check(block.Length > 0 && !block.Contains("province_size") && kept.All(t => t == slot) && block.Contains("wilderness_holding")
+                          && Serious(cleared) == 0,
+                        $"A town made wild loses its settlement size and districts (province {sizedBarony.ProvinceId}, {kept.Count} special kept)"
+                        + Problems(cleared) + (kept.All(t => t == slot) ? "" : "\n" + block));
+                }
+                else Console.WriteLine("  (no sized settlement in this world to clear)");
+
+                // A ruler whose only land it was, and their family: offered to leave with it.
+                var alone = rulers.Where(g => g.Count() == 1 && !world.Holders.Any(h => h.Value == g.Key && h.Key[0] != 'c' && h.Key[0] != 'b')
+                                              && !world.IsBookmarked(g.Key))
+                    .Select(g => (Ruler: g.Key, County: g.First().Key)).FirstOrDefault(r => world.SpousesOf(r.Ruler).Count + world.ChildrenOf(r.Ruler).Count > 0);
+                if (alone.Ruler is not null)
+                {
+                    s = new WorldSurgery(world);
+                    s.MakeWild([alone.County]);
+                    var household = s.Household(alone.Ruler);
+                    Check(s.Stranded.Contains(alone.Ruler) && household.Contains(alone.Ruler) && household.Count > 1,
+                        $"A ruler left with nothing is stranded, with a household of {household.Count}");
+                    var (removed, died) = s.RemovePeople(household);
+                    var emptied = s.Apply("Wild, emptied");
+                    int start = LoadedWorld.DateNumber(emptied.StartDate);
+                    Check(household.All(id => !emptied.Characters.TryGetValue(id, out var c)
+                                              || LoadedWorld.DateNumber(c.Value("Death date")) is > 0 and var d && d <= start)
+                          && Serious(emptied) == 0,
+                        $"Nobody of the household is left living at the start ({removed} removed, {died} dead the day before)" + Problems(emptied));
                 }
             }
 
