@@ -527,15 +527,18 @@ internal sealed partial class TectonicWindow : ChromeForm
     // ================================================================ running
 
     /// <summary>The preset with these settings, the page's seed and its relief choice applied.</summary>
-    private HeightPipeline Pipeline(QuickTectonics settings)
+    private HeightPipeline Pipeline(QuickTectonics settings) => Pipeline(settings, _seed, _relief);
+
+    /// <summary>As above with the seed and relief given, so it can run off the window's thread.</summary>
+    private HeightPipeline Pipeline(QuickTectonics settings, int seed, QuickRelief relief)
     {
         var pipeline = new HeightPipeline();
         if (!File.Exists(_presetPath)) return pipeline;
         PresetIO.Load(pipeline, _presetPath);
         pipeline.SeaLevel = Ck3.SeaLevelNormalised;
-        pipeline.MasterSeed = _seed;
-        QuickTerrain.Apply(pipeline, _relief);
-        QuickTectonics.Configure(pipeline, settings, _relief);
+        pipeline.MasterSeed = seed;
+        QuickTerrain.Apply(pipeline, relief);
+        QuickTectonics.Configure(pipeline, settings, relief);
         return pipeline;
     }
 
@@ -551,8 +554,10 @@ internal sealed partial class TectonicWindow : ChromeForm
     private string _runNote = "";
 
     /// <summary>The simulation settings a story comes to, with the page's seed and relief.</summary>
-    private PlateSimSettings? SimSettings(QuickTectonics story) =>
-        Pipeline(story).Stages.OfType<TectonicWorldStage>().FirstOrDefault()?.SimSettings(_seed);
+    private PlateSimSettings? SimSettings(QuickTectonics story) => SimSettings(story, _seed, _relief);
+
+    private PlateSimSettings? SimSettings(QuickTectonics story, int seed, QuickRelief relief) =>
+        Pipeline(story, seed, relief).Stages.OfType<TectonicWorldStage>().FirstOrDefault()?.SimSettings(seed);
 
     /// <summary>A fresh run with the dials as they stand, drawn as it goes, stopping where World age says.</summary>
     private void RunPlates()
@@ -937,6 +942,7 @@ internal sealed partial class TectonicWindow : ChromeForm
     private void Tick()
     {
         ForecastTick();
+        if (MouseButtons == MouseButtons.None) CatchUpAfterGesture();
         if (_running)
         {
             if (!_watching || _frameDrawing) return;

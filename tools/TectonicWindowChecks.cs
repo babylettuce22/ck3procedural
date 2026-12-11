@@ -196,20 +196,56 @@ internal static class TectonicWindowChecks
         Settle(5000);
         Check(window.LayoutPlates == platesBefore, $"Merge joins two plates ({window.LayoutPlates})");
 
+        string? beforeStroke = window.EditLayout;
+        // Painting shows as it goes: each mouse move is cheap, and the start redraws during the
+        // stroke, not after the mouse comes up.
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            int moves = 0, drawnDuring = 0, shownBefore = window.ForecastsShown;
+            window.MouseOnMap("down", (0.25f, 0.3f), "Land");
+            var strokeEnds = DateTime.UtcNow.AddMilliseconds(900);
+            double slowest = 0;
+            while (DateTime.UtcNow < strokeEnds)
+            {
+                float along = moves / 40f;
+                var one = System.Diagnostics.Stopwatch.StartNew();
+                window.MouseOnMap("move", (0.25f + 0.2f * (along % 1f), 0.3f + 0.05f * MathF.Sin(along * 6f)), "Land");
+                slowest = Math.Max(slowest, one.Elapsed.TotalMilliseconds);
+                moves++;
+                // A mouse sends a move every ~8 ms; between them only what is already queued runs.
+                Application.DoEvents();
+                Thread.Sleep(8);
+            }
+            drawnDuring = window.ForecastsShown - shownBefore;
+            window.MouseOnMap("up", (0.45f, 0.3f), "Land");
+            Console.WriteLine($"  info  stroke: {moves} moves, slowest {slowest:0.0} ms, {drawnDuring} redraws during it, {watch.ElapsedMilliseconds} ms");
+            // Off-screen nothing is painted, so a move costs little here whatever it invalidates.
+            // What painting the whole window costs on screen, for scale:
+            var whole = System.Diagnostics.Stopwatch.StartNew();
+            using (var shot = new Bitmap(window.Width, window.Height)) window.DrawToBitmap(shot, new Rectangle(0, 0, window.Width, window.Height));
+            Console.WriteLine($"  info  painting the whole window takes {whole.Elapsed.TotalMilliseconds:0} ms");
+            Check(drawnDuring >= 3, $"the start redraws while the land is being painted ({drawnDuring} times in 0.9 s)");
+            Check(slowest < 15, $"a paint move is quick ({slowest:0.0} ms at worst)");
+        }
+        Check(Settle(5000), "painting land redraws the forecast");
+        Check(window.ForecastCurrent, "the start shown is the start as painted");
         window.DragWith("Land", (0.4f, 0.5f), (0.6f, 0.5f));
         Check(Settle(5000), "painting land redraws the forecast");
         Check(!window.PlatesDialEnabled, "the Plates dial is locked while the start is arranged by hand");
         Capture("11-arranged");
 
-        // Undo takes back the paint, then the merge; Redo puts them back.
+        // Undo takes back each stroke, then the merge; Redo puts them back.
         string? painted = window.EditLayout;
         window.UndoNow();
         Check(window.EditLayout != painted && window.LayoutPlates == platesBefore, "Undo takes back the land paint");
         window.UndoNow();
-        Check(window.LayoutPlates == platesBefore + 1, $"a second Undo takes back the merge ({window.LayoutPlates})");
+        Check(window.EditLayout == beforeStroke, "a second Undo takes back the whole paced stroke in one step");
+        window.UndoNow();
+        Check(window.LayoutPlates == platesBefore + 1, $"a third Undo takes back the merge ({window.LayoutPlates})");
         window.RedoNow();
         window.RedoNow();
-        Check(window.EditLayout == painted, "Redo puts both back");
+        window.RedoNow();
+        Check(window.EditLayout == painted, "Redo puts all three back");
         Settle(5000);
 
         // Escape leaves Arrange without closing the window or dropping the arrangement.

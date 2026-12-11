@@ -40,6 +40,8 @@ internal sealed partial class TectonicWindow
     private Bitmap? _forecastImage;
     private int[] _forecastCounts = new int[6];
     private bool _forecastDirty, _forecastBusy;
+    // Every change to the start bumps the version; the map knows which version it shows.
+    private int _layoutVersion, _shownVersion, _forecastsShown;
 
     // A drag in progress.
     private (string Kind, int Seed, PointF From, PointF To)? _drag;
@@ -127,7 +129,7 @@ internal sealed partial class TectonicWindow
         _doneArranging.Click += (_, _) => StopArranging();
         _tips.SetToolTip(_arrangeButton, "Lay out the plates by hand: move them, steer them, split and merge them, paint the first continents. "
             + "Each boundary shows what it will become before you run.");
-        _forecastCheck.CheckedChanged += (_, _) => { _showForecast = _forecastCheck.Checked; _forecastDirty = true; };
+        _forecastCheck.CheckedChanged += (_, _) => { _showForecast = _forecastCheck.Checked; RequestForecast(); };
 
         // Speed keeps the heading the Heading slider shows, so a plate slowed to a stop and sped up
         // again still goes the way it went.
@@ -160,6 +162,7 @@ internal sealed partial class TectonicWindow
         _map.MouseDown += (_, e) => ArrangeMouse("down", e);
         _map.MouseMove += (_, e) => ArrangeMouse("move", e);
         _map.MouseUp += (_, e) => ArrangeMouse("up", e);
+        _map.MouseLeave += (_, _) => { if (_hover is null) return; _hover = null; _map.Invalidate(); };
         _map.Decorate = DecorateArrange;
     }
 
@@ -191,6 +194,19 @@ internal sealed partial class TectonicWindow
 
     internal void ClickWith(string tool, (float X, float Y) at) => DragWith(tool, at, at);
 
+    /// <summary>One mouse event on the map with a tool (map coordinates 0-1), for strokes paced like a real mouse.</summary>
+    internal void MouseOnMap(string what, (float X, float Y) at, string tool)
+    {
+        _tool = Enum.Parse<Tool>(tool);
+        var p = new Point((int)(at.X * _map.Width), (int)(at.Y * _map.Height));
+        ArrangeMouse(what, new MouseEventArgs(MouseButtons.Left, what == "move" ? 0 : 1, p.X, p.Y, 0));
+    }
+
+    /// <summary>How many forecasts have reached the map.</summary>
+    internal int ForecastsShown => _forecastsShown;
+    /// <summary>Whether the start on the map is the start as it now stands.</summary>
+    internal bool ForecastCurrent => _shownVersion == _layoutVersion;
+
     // ================================================================ entering and leaving
 
     private void StartArranging()
@@ -205,9 +221,10 @@ internal sealed partial class TectonicWindow
         _arranging = true;
         _view = View.Plates;
         _selSeed = _layout.Seeds.Count > 0 ? 0 : -1;
-        _forecastDirty = true;
+        _layoutVersion++;
+        _dabs.Clear();
         SyncControls();
-        SyncArrange();
+        RequestForecast();
     }
 
     private void StopArranging()
@@ -215,20 +232,47 @@ internal sealed partial class TectonicWindow
         _arranging = false;
         _drag = null;
         _mergeFrom = null;
+        _dabs.Clear();
+        _hover = null;
+        _syncOwed = false;
         SyncControls();
-        SyncArrange();
         RedrawCurrent();
     }
 
-    /// <summary>A layout change: kept in the dials (a story change, so it waits for a run) and redrawn.</summary>
+    /// <summary>
+    /// A layout change: kept in the dials (a story change, so it waits for a run) and redrawn.
+    /// While a gesture goes on (a drag on the map, a slider held), only the map and the plate's
+    /// own controls follow each move and the rest of the window catches up when it ends: syncing
+    /// the whole window on every mouse move repaints all of it, and the stream of repaints kept
+    /// the start from being redrawn until the mouse came up.
+    /// </summary>
     private void LayoutChanged()
     {
         if (_layout is null) return;
         _edit.Layout = _layout.Encode();
         _edit.StoppedAt = null;
-        _forecastDirty = true;
+        _layoutVersion++;
+        RequestForecast();
+        if (_drag is not null || MouseButtons != MouseButtons.None)
+        {
+            _syncOwed = true;
+            if (_drag?.Kind == "land") _map.Invalidate();   // nothing about the plate changes
+            else SyncArrange();
+            return;
+        }
+        _syncOwed = false;
         SyncControls();
-        SyncArrange();
+    }
+
+    // The window's controls still show the start from before the gesture now going on.
+    private bool _syncOwed;
+
+    /// <summary>The gesture is over: the rest of the window catches up with the start.</summary>
+    private void CatchUpAfterGesture()
+    {
+        if (!_syncOwed || _drag is not null) return;
+        _syncOwed = false;
+        SyncControls();
     }
 
     // ================================================================ undo
@@ -308,10 +352,11 @@ internal sealed partial class TectonicWindow
             _layout = PlateStart.Decode(state.Layout) ?? _sim?.StartUsed.Clone();
             if (_layout is null) _arranging = false;
             else if (_selSeed >= _layout.Seeds.Count) _selSeed = _layout.Seeds.Count - 1;
-            _forecastDirty = true;
+            _layoutVersion++;
+            _dabs.Clear();
         }
         SyncControls();
-        if (!_arranging) RedrawCurrent();
+        if (_arranging) RequestForecast(); else RedrawCurrent();
     }
 
     // ================================================================ the plates
@@ -427,6 +472,12 @@ internal sealed partial class TectonicWindow
         if (!_arranging || _layout is null) return;
         var m = ToMap(e.Location);
         bool shift = (ModifierKeys & Keys.Shift) != 0;
+        // The Land brush shows where it will paint, and how wide, before and while painting.
+        if (what == "move" && _tool == Tool.Land)
+        {
+            _hover = m;
+            if (_drag is null) _map.Invalidate();
+        }
         switch (what)
         {
             case "down" when e.Button == MouseButtons.Left:
@@ -440,8 +491,7 @@ internal sealed partial class TectonicWindow
                         _drag = ("land", -1, m, m);
                         EndGesture();
                         RememberLayout("land");
-                        _layout.Paint(m.X, m.Y, 0.05f, shift ? -0.15f : 0.15f);
-                        LayoutChanged();
+                        PaintLand(m, shift);
                         break;
                     case Tool.Merge:
                     {
@@ -482,11 +532,7 @@ internal sealed partial class TectonicWindow
                     _selSeed = d.Seed;
                     EditGroup(p => p with { Vx = vx, Vy = vy, Held = false }, "steer");
                 }
-                else if (d.Kind == "land")
-                {
-                    _layout.Paint(m.X, m.Y, 0.05f, shift ? -0.15f : 0.15f);
-                    LayoutChanged();
-                }
+                else if (d.Kind == "land") PaintLand(m, shift);
                 else _map.Invalidate();
                 break;
 
@@ -504,6 +550,22 @@ internal sealed partial class TectonicWindow
                 _map.Invalidate();
                 break;
         }
+        if (what == "up") CatchUpAfterGesture();
+    }
+
+    /// <summary>Land brush radius, in map heights (Paint measures it in rows of the paint grid).</summary>
+    private const float BrushRadius = 0.05f;
+
+    // Where the Land brush is, and the dabs painted since the start on the map was drawn: shown at
+    // once, before the forecast catches up.
+    private PointF? _hover;
+    private readonly List<(PointF At, bool Sink, int Version)> _dabs = [];
+
+    private void PaintLand(PointF m, bool sink)
+    {
+        _layout!.Paint(m.X, m.Y, BrushRadius, sink ? -0.15f : 0.15f);
+        LayoutChanged();
+        _dabs.Add((m, sink, _layoutVersion));
     }
 
     // ================================================================ drawing
@@ -513,22 +575,35 @@ internal sealed partial class TectonicWindow
     /// <summary>
     /// Runs the real start-up of the layout on a small grid and paints it: land and sea, each plate
     /// tinted, the boundaries coloured by <see cref="PlateSim.Forecast"/>, and shaded bands where
-    /// ranges will rise. Called from the tick when the layout changed and no forecast is running.
+    /// ranges will rise. Started as soon as the start changes; a change made while one is drawn
+    /// starts the next the moment it lands, so a stroke redraws as fast as the forecast goes. (The
+    /// tick is only a backstop: a timer does not fire while mouse moves keep arriving.)
     /// </summary>
+    private void RequestForecast()
+    {
+        _forecastDirty = true;
+        ForecastTick();
+    }
+
     private void ForecastTick()
     {
         if (!_arranging || !_forecastDirty || _forecastBusy || _layout is null) return;
-        if (SimSettings(_edit) is not { } settings) return;
         _forecastDirty = false;
         _forecastBusy = true;
-        var run = settings with { Width = ForecastWidth, Steps = 0, Start = _layout.Encode() };
+        // Everything the worker needs, taken now: the preset is loaded there, not on this thread.
+        var story = _edit.Clone();
+        int seed = _seed;
+        var relief = _relief;
+        string start = _layout.Encode();
         int selGroup = _selSeed >= 0 && _selSeed < _layout.Seeds.Count ? _layout.Groups.ToList().IndexOf(Group(_selSeed)) : -1;
         bool forecast = _showForecast;
-        Task.Run(() =>
+        int version = _layoutVersion;
+        Task.Run<(Bitmap? Image, byte[]? Kinds, byte[]? Owner)>(() =>
         {
-            var sim = new PlateSim(run);
+            if (SimSettings(story, seed, relief) is not { } settings) return default;
+            var sim = new PlateSim(settings with { Width = ForecastWidth, Steps = 0, Start = start });
             var kinds = sim.Forecast();
-            return (PaintStart(sim, kinds, selGroup, forecast), kinds, sim.Owner.Select(o => (byte)o).ToArray());
+            return (Image: PaintStart(sim, kinds, selGroup, forecast), Kinds: kinds, Owner: sim.Owner.Select(o => (byte)o).ToArray());
         }).ContinueWith(task =>
         {
             if (IsDisposed) return;
@@ -536,14 +611,23 @@ internal sealed partial class TectonicWindow
             {
                 _forecastBusy = false;
                 if (task.IsFaulted) { _toolHint.Text = "The start could not be drawn: " + task.Exception?.GetBaseException().Message; return; }
-                var (image, kinds, owner) = task.Result;
+                if (task.Result.Image is not { } image) { _toolHint.Text = "The Tectonic preset is missing from the presets folder."; return; }
                 _forecastImage?.Dispose();
                 _forecastImage = image;
-                _forecastOwner = owner;
+                _forecastOwner = task.Result.Owner;
                 _forecastCounts = new int[6];
-                foreach (byte k in kinds) _forecastCounts[k]++;
-                if (_arranging) _map.SetImage(new Bitmap(image));
-                SyncArrange();
+                foreach (byte k in task.Result.Kinds!) _forecastCounts[k]++;
+                if (_arranging)
+                {
+                    _map.SetImage(new Bitmap(image));
+                    _shownVersion = version;
+                    _forecastsShown++;
+                    _dabs.RemoveAll(d => d.Version <= version);
+                }
+                // The legend and the plate's controls; during a land stroke only the map moves.
+                if (_drag?.Kind == "land") _map.Invalidate(); else SyncArrange();
+                // The start moved on while this one was drawn: draw it as it is now.
+                ForecastTick();
             });
         }, TaskScheduler.Default);
     }
@@ -605,6 +689,27 @@ internal sealed partial class TectonicWindow
     {
         if (!_arranging || _layout is null) return;
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        float brush = BrushRadius * box.Height;
+        // Land painted since the start on the map was drawn: one even wash per kind, so overlapping
+        // dabs do not stack up darker. Replaced by the real start as the forecast catches up.
+        foreach (bool sink in new[] { false, true })
+        {
+            using var path = new GraphicsPath { FillMode = FillMode.Winding };
+            foreach (var dab in _dabs)
+                if (dab.Sink == sink && dab.Version > _shownVersion)
+                    path.AddEllipse(box.X + dab.At.X * box.Width - brush, box.Y + dab.At.Y * box.Height - brush, brush * 2, brush * 2);
+            if (path.PointCount == 0) continue;
+            using var wash = new SolidBrush(sink ? Color.FromArgb(120, 30, 66, 112) : Color.FromArgb(120, 150, 180, 100));
+            g.FillPath(wash, path);
+        }
+        if (_tool == Tool.Land && _hover is { } at)
+        {
+            float hx = box.X + at.X * box.Width, hy = box.Y + at.Y * box.Height;
+            using var dark = new Pen(Color.FromArgb(150, 10, 10, 10), Dpi.S(3));
+            using var light = new Pen(Color.White, Dpi.S(1));
+            g.DrawEllipse(dark, hx - brush, hy - brush, brush * 2, brush * 2);
+            g.DrawEllipse(light, hx - brush, hy - brush, brush * 2, brush * 2);
+        }
         int sel = _selSeed >= 0 && _selSeed < _layout.Seeds.Count ? Group(_selSeed) : -1;
         var drawnArrows = new HashSet<int>();
         for (int i = 0; i < _layout.Seeds.Count; i++)
