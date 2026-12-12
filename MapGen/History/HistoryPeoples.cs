@@ -35,8 +35,10 @@ public sealed record SimConversion(Title County, int Year, Culture? Culture, Fai
 /// later stage is new peoples and faiths — divergence, hybrids, heresy.
 ///
 /// Feeds back through the realm simulation's cohesion (<see cref="Formation.Cohesion"/>), which
-/// measures a realm's counties against its people: a realm that assimilates its conquests holds
-/// together better. Faith is not read by the realm simulation.
+/// measures a realm's counties against its people and, under <see cref="RealmRules.Creed"/>, its
+/// religion: a realm that assimilates or converts its conquests holds together better. Cohesion
+/// reads the religion, not the faith, as generation does — a heresy at home is a quarrel, another
+/// religion is another world — so a conversion inside one religion moves no realm.
 /// </summary>
 public sealed partial class HistorySim
 {
@@ -81,8 +83,32 @@ public sealed partial class HistorySim
 
     private PeopleGround? _peoples;
 
-    /// <summary>Every held county's faith. Settled counties take their settlers'.</summary>
+    /// <summary>Every held county's faith. Settled counties take their settlers'. Written only through <see cref="SetFaith"/>.</summary>
     private readonly Dictionary<Title, Faith> _faith = [];
+
+    /// <summary>Each religion's number in the realm simulation's <see cref="Formation.Sim.CountyCreed"/>, in the order the world lists its faiths.</summary>
+    private readonly Dictionary<Religion, int> _religionNumber = [];
+
+    /// <summary>
+    /// Whether two counties are of different religions, where that counts: under
+    /// <see cref="RealmRules.Creed"/>, in a history with the world's faiths. False otherwise.
+    /// </summary>
+    private bool OtherCreed(Title a, Title b)
+        => _settings.Rules.HasFlag(RealmRules.Creed) && _sim.CountyCreed is { } creed
+           && creed.TryGetValue(a, out int ra) && creed.TryGetValue(b, out int rb) && ra != rb;
+
+    /// <summary>
+    /// A county's faith, and with it the religion the realm simulation weighs its realm's cohesion
+    /// by, which must never disagree with it.
+    /// </summary>
+    private void SetFaith(Title county, Faith faith)
+    {
+        _faith[county] = faith;
+        if (_sim.CountyCreed is not { } creed) return;
+        if (!_religionNumber.TryGetValue(faith.Religion, out int number))
+            _religionNumber[faith.Religion] = number = _religionNumber.Count;
+        creed[county] = number;
+    }
 
     /// <summary>Who holds each county, and since when — what a county's rooting is measured from.</summary>
     private readonly Dictionary<Title, (int Realm, int Since)> _heldSince = [];
@@ -135,9 +161,12 @@ public sealed partial class HistorySim
         _peoples = peoples;
         if (peoples is null) return;
 
+        foreach (var faith in peoples.Faiths.Faiths)
+            if (!_religionNumber.ContainsKey(faith.Religion)) _religionNumber[faith.Religion] = _religionNumber.Count;
+
         foreach (var county in _sim.Owner.Keys)
         {
-            _faith[county] = peoples.Faiths.For(county);
+            SetFaith(county, peoples.Faiths.For(county));
             int holder = _sim.Owner[county].Id;
             _heldSince[county] = (holder,
                 earlier is not null && earlier.Holdings.TryGetValue(county.Index, out var held) && held.Realm == holder
@@ -167,7 +196,7 @@ public sealed partial class HistorySim
     {
         _repeopled.Add(county.Index);
         if (_peoples is null) return;
-        _faith[county] = _faith.GetValueOrDefault(colonist.Capital) ?? _peoples.Faiths.For(colonist.Capital);
+        SetFaith(county, _faith.GetValueOrDefault(colonist.Capital) ?? _peoples.Faiths.For(colonist.Capital));
         _heldSince[county] = (colonist.Id, _sim.Year);
         _changes.RemoveAll(c => c.County == county);
     }
@@ -257,7 +286,7 @@ public sealed partial class HistorySim
                 bool roll = faithRng.NextDouble() < p;
                 if (convert && roll)
                 {
-                    _faith[county] = lords;
+                    SetFaith(county, lords);
                     faithNow[faith]--;
                     faithNow[lords] = faithNow.GetValueOrDefault(lords) + 1;
                     _changes.Add(new SimConversion(county, _sim.Year, null, lords));

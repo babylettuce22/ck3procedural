@@ -141,6 +141,10 @@ public sealed partial class HistorySim
                 : rules.Adjacent.ToDictionary(kv => kv.Key, kv => new HashSet<Title>(kv.Value)),
             Development = rules.Development,
             CountyCulture = wilds is null && peoples is null ? rules.CountyCulture : new Dictionary<Title, Culture>(rules.CountyCulture),
+            // Not the formation's ground, which was a guess at where religions would lie: the written
+            // world's own faiths, filled and kept by SeatPeoples. None without them.
+            CountyCreed = peoples is null ? null : [],
+            ForeignFirst = true,
             Events = [],
             AvgKingdom = rules.AvgKingdom,
             Reach = rules.Reach,

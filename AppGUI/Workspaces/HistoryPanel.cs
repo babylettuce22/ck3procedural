@@ -131,6 +131,11 @@ internal sealed class HistoryPanel : Panel
         ("Cultures and faiths",RealmRules.Conversion, "Conversion", "A county slowly takes its lords' faith, a little faster than their "
             + "culture and slowest where it is holy to the faith it keeps. No faith loses more than half its land or "
             + "grows past twice it"),
+        ("Cultures and faiths",RealmRules.Creed, "Faith shapes realms", "A realm's religion counts towards how well it holds "
+            + "together, beside its people: counties that pray as the capital does keep the realm whole, and a realm "
+            + "split between religions frays sooner. A vassal of another religion breaks away more readily, and a "
+            + "realm coming apart loses its land of another religion or people first. Heresies of one religion do "
+            + "not count against it"),
     ];
 
     /// <summary>
@@ -715,7 +720,7 @@ internal sealed class HistoryPanel : Panel
         {
             RealmRules.Colonisation => _sim?.HasWilds == true,
             RealmRules.Ruination => _sim?.CanRuin == true,
-            RealmRules.Assimilation or RealmRules.Conversion => _sim?.HasPeoples == true,
+            RealmRules.Assimilation or RealmRules.Conversion or RealmRules.Creed => _sim?.HasPeoples == true,
             _ => true,
         };
         foreach (var (rule, box) in _ruleBoxes)

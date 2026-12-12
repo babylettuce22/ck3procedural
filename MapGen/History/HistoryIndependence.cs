@@ -82,7 +82,8 @@ public sealed partial class HistorySim
 
         double power = Math.Pow(Math.Clamp(Land(v, withVassals: true) / Math.Max(1.0, Land(liege, withVassals: false)), 0.2, 5.0), 0.75);
 
-        double foreign = v.Culture == root.Culture ? 1.0 : 1.5;
+        // Another people, and under RealmRules.Creed another religion, each loosen the tie.
+        double foreign = (v.Culture == root.Culture ? 1.0 : 1.5) * (OtherCreed(v.Capital, root.Capital) ? 1.5 : 1.0);
 
         double reign = 1.0;
         if (RulerOf(liege) is { } ruler)

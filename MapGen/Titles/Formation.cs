@@ -187,8 +187,20 @@ public enum RealmRules
     /// <summary>Rulers negotiate alliances, renew them at succession, and call direct allies to war.</summary>
     Alliances = 16384,
 
+    /// <summary>
+    /// A realm's religion counts towards its cohesion beside its people, as it does in generation
+    /// under <see cref="MapConfig.FaithShapesRealms"/>: counties that pray as the capital does hold
+    /// together, and conversion feeds back as assimilation does. And it decides what leaves when a
+    /// realm comes apart: a vassal of another religion breaks away more readily (as one of another
+    /// people does), and a fragmenting realm sheds its land of another religion or people first
+    /// (<see cref="Sim.ForeignFirst"/>). Rolls nothing of its own; it moves only odds and choices.
+    /// Only the History workspace, and only where it has the world's faiths (see
+    /// <c>HistorySim.SeatPeoples</c>); generation reads the config instead.
+    /// </summary>
+    Creed = 32768,
+
     All = Conquest | Homage | Secession | Collapse | Succession | DeJureDrift | Colonisation | Ruination | Wars | Independence
-          | Feuds | Standing | Assimilation | Conversion | Alliances,
+          | Feuds | Standing | Assimilation | Conversion | Alliances | Creed,
 }
 
 /// <summary>One thing the simulation did, dated, with both parties named.</summary>
@@ -412,11 +424,13 @@ public static class Formation
         public required Dictionary<Title, Culture> CountyCulture { get; init; }
 
         /// <summary>
-        /// Each county's religion, by region number, or null when faith does not count towards a
-        /// realm's cohesion (<see cref="MapConfig.FaithShapesRealms"/> off, an import, or the
-        /// History workspace, which runs on culture alone). The religion rather than the faith:
-        /// realms are grown before the faiths are cut, and only the religions' ground is known this
-        /// early. See <see cref="Faiths.ReligionGround"/>.
+        /// Each county's religion, by number, or null when faith does not count towards a realm's
+        /// cohesion (<see cref="MapConfig.FaithShapesRealms"/> off, an import, or a history without
+        /// the world's faiths). The religion rather than the faith: realms are grown before the
+        /// faiths are cut, and only the religions' ground is known this early. See
+        /// <see cref="Faiths.ReligionGround"/>. The History workspace fills its own from the written
+        /// world's faiths and keeps it in step with conversion and settling; there it counts only
+        /// under <see cref="RealmRules.Creed"/>.
         /// </summary>
         public Dictionary<Title, int>? CountyCreed { get; init; }
         public required List<FormationEvent> Events { get; init; }
@@ -485,6 +499,14 @@ public static class Formation
         /// <c>HistorySim.Fragility</c>); unset, every realm strains alike, as generation always has.
         /// </summary>
         public Func<Polity, double>? Fragility { get; set; }
+
+        /// <summary>
+        /// Whether, under <see cref="RealmRules.Creed"/>, a realm coming apart sheds first the land
+        /// least its own — of another religion (<see cref="CountyCreed"/>) or people — rather than
+        /// only the land most weakly attached. See <see cref="PeripheralBlock"/>. Only the History
+        /// workspace sets it; generation sheds its edge as it always has.
+        /// </summary>
+        public bool ForeignFirst { get; set; }
 
         public int NextId;
         public int Year;
@@ -920,7 +942,7 @@ public static class Formation
         // make up alone. A realm of one people split between two religions loses up to
         // CreedWeight of its homogeneity; a conquered people of the capital's religion is no longer
         // wholly foreign. A realm entirely of its capital's people and creed scores 1 either way.
-        if (sim.CountyCreed is { } creed && creed.TryGetValue(p.Capital, out int own))
+        if (sim.CountyCreed is { } creed && sim.Rules.HasFlag(RealmRules.Creed) && creed.TryGetValue(p.Capital, out int own))
         {
             int pray = 0;
             foreach (var c in p.Counties)
@@ -1103,7 +1125,10 @@ public static class Formation
 
     /// <summary>
     /// A connected block of about <paramref name="want"/> counties grown from the realm's weakest
-    /// attachment, never including the capital.
+    /// attachment, never including the capital. Under <see cref="Sim.ForeignFirst"/> the land
+    /// least the realm's own comes first: a county of another religion and people before one of
+    /// either, before one of neither, and only then the weakest attachment — so what breaks away
+    /// is the conquered province, not whatever edge happened to be thinnest.
     /// </summary>
     internal static List<Title> PeripheralBlock(Sim sim, Polity p, int want)
     {
@@ -1111,9 +1136,23 @@ public static class Formation
             ? near.Count(p.Counties.Contains)
             : 0;
 
+        var creed = sim.ForeignFirst && sim.Rules.HasFlag(RealmRules.Creed) ? sim.CountyCreed : null;
+        int ownCreed = creed is not null && creed.TryGetValue(p.Capital, out int r) ? r : -1;
+
+        // 0 to 2, or always 0 when foreignness does not count: the order below then falls back to
+        // exactly the weakest attachment, as it was before.
+        int Foreign(Title c)
+        {
+            if (creed is null) return 0;
+            int f = sim.CountyCulture.TryGetValue(c, out var culture) && culture != p.Culture ? 1 : 0;
+            if (ownCreed >= 0 && creed.TryGetValue(c, out int theirs) && theirs != ownCreed) f++;
+            return f;
+        }
+
         var seed = p.Counties
             .Where(c => c != p.Capital)
-            .OrderBy(Inward)
+            .OrderByDescending(Foreign)
+            .ThenBy(Inward)
             .ThenBy(c => c.Index)
             .FirstOrDefault();
 
@@ -1125,7 +1164,7 @@ public static class Formation
         while (block.Count < want)
         {
             Title? next = null;
-            int bestInward = int.MaxValue;
+            int bestInward = int.MaxValue, bestForeign = -1;
 
             foreach (var c in block)
             {
@@ -1134,11 +1173,12 @@ public static class Formation
                 {
                     if (n == p.Capital || taken.Contains(n) || !p.Counties.Contains(n)) continue;
 
-                    int inward = Inward(n);
-                    if (next is null || inward < bestInward)
+                    int inward = Inward(n), foreign = Foreign(n);
+                    if (next is null || foreign > bestForeign || (foreign == bestForeign && inward < bestInward))
                     {
                         next = n;
                         bestInward = inward;
+                        bestForeign = foreign;
                     }
                 }
             }
