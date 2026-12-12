@@ -103,7 +103,8 @@ public static partial class ContentWriter
         {
         // Full-resolution heightmap elevation passed to detail texture generator
         Core.Stage.Background("terrain textures", () => TerrainTextureWriter.WriteAll(modDir, cfg, terrain,
-            classified.Climate, terra.Elevation, classified.Field, rng, classified.RiverWater));
+            classified.Climate, terra.Elevation, classified.Field, rng, classified.RiverWater,
+            ImpassableRaster(provinces)));
 
         Core.Stage.Background("terrain masks", () => TerrainMaskWriter.WriteAll(modDir, gameDir, cfg));
 
@@ -665,6 +666,21 @@ public static partial class ContentWriter
         // harness re-emitting part of a world — and have no branch to wait on.
         return WriteAll(modDir, gameDir, cfg, provinces, order, baronyCount, landCount, riverCount,
             empires, terra, classified, rng, () => shippedHeightmap, writeHistory);
+    }
+
+    /// <summary>1 on every pixel of an impassable land province, per province pixel: where the
+    /// terrain writer paints the Arctic as ice rather than tundra.</summary>
+    private static byte[] ImpassableRaster(ProvinceMap provinces)
+    {
+        var raster = new byte[provinces.Label.Length];
+        Parallel.For(0, raster.Length, i =>
+        {
+            int label = provinces.Label[i];
+            if (label >= 0 && label < provinces.Count && provinces.Seeds[label].IsImpassable
+                && provinces.Seeds[label].IsLand)
+                raster[i] = 1;
+        });
+        return raster;
     }
 
     /// <summary>

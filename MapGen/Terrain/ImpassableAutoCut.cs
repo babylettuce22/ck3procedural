@@ -12,13 +12,15 @@ namespace Ck3MapGen.MapGen;
 /// slope score the share stopped at, and <c>PlateauShare</c> the ground walled outside the share
 /// for standing above the ceiling. <c>Desert</c> is the deep-desert walls' own mask, when
 /// <see cref="MapConfig.DesertWalls"/> drew any, and <c>DesertShare</c> their share of land
-/// (included in <c>MaskShare</c>).
+/// (included in <c>MaskShare</c>). <c>Polar</c> and <c>PolarShare</c> are the same for
+/// <see cref="MapConfig.PolarWalls"/>.
 /// </summary>
 public sealed record AutoCutDiagnostics(
     float MountainLine, float SteepLine, float GateLine, float CutHeight,
     double TargetShare, double PlateauShare, double MaskShare, int Pieces,
     IReadOnlyList<MountainPass>? Passes = null, bool BySlope = false,
-    bool[]? Desert = null, double DesertShare = 0);
+    bool[]? Desert = null, double DesertShare = 0,
+    bool[]? Polar = null, double PolarShare = 0);
 
 /// <summary>
 /// The impassable mask drawn from the terrain before any province exists, so the partition can be
@@ -96,8 +98,9 @@ public static class ImpassableAutoCut
     /// <summary>
     /// The mask, one flag per province-raster pixel, or null when there is nothing to cut — no
     /// target share, no land, or no mountain ground, and no desert walls — in which case the scored
-    /// pass runs instead. With a climate, the deep deserts are walled too (see
-    /// <see cref="DesertWalls"/>), outside the mountains' share, and the diagnostics carry their mask.
+    /// pass runs instead. With a climate, the deep deserts and the polar depths are walled too (see
+    /// <see cref="DesertWalls"/> and <see cref="PolarWalls"/>), outside the mountains' share, and the
+    /// diagnostics carry their masks.
     /// </summary>
     public static (bool[] Mask, AutoCutDiagnostics Diagnostics)? Build(
         byte[] landMask, float[] elevation, int width, int height, MapConfig cfg,
@@ -106,17 +109,30 @@ public static class ImpassableAutoCut
         var mountains = BuildMountains(landMask, elevation, width, height, cfg);
         if (climate is null) return mountains;
         var desert = DesertWalls.Build(landMask, climate, drainage, mountains?.Mask, width, height, cfg);
-        if (desert is null) return mountains;
+
+        // The polar walls go round both: hot desert and polar ground never meet, but the mountains
+        // run through both.
+        bool[]? earlier = mountains?.Mask;
+        if (desert is not null)
+        {
+            earlier = earlier is null ? (bool[])desert.Mask.Clone() : (bool[])earlier.Clone();
+            for (int i = 0; i < earlier.Length; i++) earlier[i] |= desert.Mask[i];
+        }
+        var polar = PolarWalls.Build(landMask, climate, earlier, width, height, cfg);
+        if (desert is null && polar is null) return mountains;
 
         var mask = mountains?.Mask ?? new bool[width * height];
-        for (int i = 0; i < mask.Length; i++) mask[i] |= desert.Mask[i];
+        if (desert is not null) for (int i = 0; i < mask.Length; i++) mask[i] |= desert.Mask[i];
+        if (polar is not null) for (int i = 0; i < mask.Length; i++) mask[i] |= polar.Mask[i];
         var diagnostics = mountains?.Diagnostics
             ?? new AutoCutDiagnostics(0, 0, 0, 0, 0, 0, 0, 0, null, cfg.ImpassableRanking == ImpassableRanking.Slope);
         diagnostics = diagnostics with
         {
-            MaskShare = diagnostics.MaskShare + desert.Share,
-            Desert = desert.Mask,
-            DesertShare = desert.Share,
+            MaskShare = diagnostics.MaskShare + (desert?.Share ?? 0) + (polar?.Share ?? 0),
+            Desert = desert?.Mask,
+            DesertShare = desert?.Share ?? 0,
+            Polar = polar?.Mask,
+            PolarShare = polar?.Share ?? 0,
         };
         return (mask, diagnostics);
     }

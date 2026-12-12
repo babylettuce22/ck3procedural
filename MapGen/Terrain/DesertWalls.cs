@@ -12,7 +12,8 @@ namespace Ck3MapGen.MapGen;
 /// <list type="number">
 /// <item>Dryness: rainfall over the Koppen arid line for the place's temperature and rain season,
 /// the line <see cref="Koppen.Classify"/> draws, so the field is continuous and the walls draw no
-/// seam where a class boundary falls. Polar ground (warmest month under 10 °C) is never desert.</item>
+/// seam where a class boundary falls. Only hot desert counts, the one class the terrain painter
+/// draws as sand: cold desert is painted steppe, so a wall there sat on grass.</item>
 /// <item>Water: the distance to the sea, a lake, a carved river channel or a river big enough to
 /// carry a valley (<see cref="ValleyFlowMultiple"/> times the drawn-river floor). Dry ground further
 /// than <see cref="MapConfig.DesertWallWaterReach"/> barony widths from water is wall. The reach
@@ -92,7 +93,8 @@ public static class DesertWalls
         double barony = cfg.BaronyPixels;
         double baronyWidth = Math.Sqrt(barony);
         var dryness = Dryness(climate, land, width, height);
-        var water = WaterDistance(land, drainage, valley, width, height);
+        var cold = ColdEdge(climate, land, dryness, width, height);
+        var water = WaterDistance(land, drainage, valley, cold, width, height);
         var wobble = Wobble(dryness, width, height, baronyWidth, cfg.Seed);
 
         int radius = Math.Max(1, (int)Math.Round(Math.Sqrt(barony / Math.PI)));
@@ -124,7 +126,7 @@ public static class DesertWalls
         }
         if (pixels == 0)
         {
-            var coast = drainage is null ? water : WaterDistance(land, null, valley, width, height);
+            var coast = WaterDistance(land, null, valley, null, width, height);
             long desert = 0, dry = 0, far = 0, farCoast = 0;
             for (int i = 0; i < n; i++)
             {
@@ -137,7 +139,7 @@ public static class DesertWalls
                 if (water[i] > r) far++;
                 if (coast[i] > r) farCoast++;
             }
-            Console.WriteLine($"  desert walls: none (desert {(double)desert / landTotal:P1} of land, drier than {line:F2} " +
+            Console.WriteLine($"  desert walls: none (hot desert {(double)desert / landTotal:P1} of land, drier than {line:F2} " +
                               $"{(double)dry / landTotal:P1}, of that away from water {(double)far / landTotal:P1} " +
                               $"(from the coast alone {(double)farCoast / landTotal:P1}); " +
                               $"nothing left as a wall of {cfg.DesertWallMinBaronies:0.#} baronies)");
@@ -173,6 +175,30 @@ public static class DesertWalls
     private static double Reach(double reach, float d, float line, float wobble)
         => reach * (0.5 + 0.5 * Math.Min(d, line) / line) * wobble;
 
+    /// <summary>
+    /// How far the walls keep from cold ground, as a share of the full reach: half, so a strip of
+    /// open sand about a barony wide runs between a wall and the steppe beyond it.
+    /// </summary>
+    private const float ColdEdgeSpan = 0.5f;
+
+    /// <summary>
+    /// Land too cold to be painted as sand (mean under Koppen's 18 °C): cold desert, steppe, polar
+    /// ground. Measured from as if it were water, at <see cref="ColdEdgeSpan"/>, so the walls stop
+    /// short of it along a wobbled line. Without it a wall ran right up to the 18 °C isotherm, and
+    /// where the climate is set by latitude alone that is a ruler-straight east-west line (seen on
+    /// a dry Pangaea 2026-12-11). The wet side needs nothing: the dryness line is ragged already.
+    /// </summary>
+    private static bool[] ColdEdge(ClimateField c, byte[] land, float[] dryness, int width, int height)
+    {
+        var cold = new bool[width * height];
+        Parallel.For(0, height, y =>
+        {
+            for (int i = y * width, end = i + width; i < end; i++)
+                cold[i] = land[i] == 1 && !float.IsFinite(dryness[i]) && c.MeanC[i] < 18f;
+        });
+        return cold;
+    }
+
     /// <summary>The flow a river needs to keep a valley, or +∞ when no river does.</summary>
     private static float ValleyFlow(Drainage? drainage, MapConfig cfg)
     {
@@ -192,7 +218,15 @@ public static class DesertWalls
         return (float)(ValleyHeadWidth + (1 - ValleyHeadWidth) * Math.Sqrt(t));
     }
 
-    /// <summary>Rainfall over the Koppen arid line, per land pixel; +∞ on polar ground and water.</summary>
+    /// <summary>
+    /// Rainfall over the Koppen arid line, per land pixel; +∞ on water and on any ground the
+    /// terrain painter does not draw as sand. That is every class but hot desert:
+    /// <see cref="Koppen.Terrain"/> paints cold desert as steppe and hot steppe as drylands, and a
+    /// wall over grass reads as a mistake (seen on a tectonic world 2026-12-11: a cold basin at
+    /// 37°N, dry enough for a wall, painted green). The walls' cold edge therefore follows the same
+    /// isotherm the sand does. Asked of <see cref="Koppen.Classify"/> itself, not restated, so the
+    /// two cannot drift apart.
+    /// </summary>
     private static float[] Dryness(ClimateField c, byte[] land, int width, int height)
     {
         var d = new float[width * height];
@@ -200,7 +234,12 @@ public static class DesertWalls
         {
             for (int i = y * width, end = i + width; i < end; i++)
             {
-                if (land[i] == 0 || c.WarmC[i] < 10f) { d[i] = float.PositiveInfinity; continue; }
+                if (land[i] == 0 || Koppen.Classify(c.WarmC[i], c.ColdC[i], c.MeanC[i], c.AnnualMm[i],
+                        c.SummerMm[i], c.WinterMm[i]) != KoppenClass.HotDesert)
+                {
+                    d[i] = float.PositiveInfinity;
+                    continue;
+                }
                 double annual = c.AnnualMm[i];
                 double share = annual <= 0 ? 0.5 : Math.Clamp(c.SummerMm[i] / annual, 0.0, 1.0);
                 double aridity = 20.0 * Math.Max(0.0, c.MeanC[i]) + 280.0 * (share * share * (3.0 - 2.0 * share));
@@ -236,12 +275,14 @@ public static class DesertWalls
     /// <summary>
     /// Distance to the nearest water, in pixels of full reach: to the sea, a lake or a carved
     /// channel at face value, and to a river big enough to keep a valley divided by its
-    /// <see cref="ValleyWidth"/>, so a small river's valley reaches less far than a great one's.
+    /// <see cref="ValleyWidth"/>, so a small river's valley reaches less far than a great one's;
+    /// and, given <paramref name="cold"/>, to ground too cold for sand at <see cref="ColdEdgeSpan"/>.
     /// A weighted chamfer (1, √2), each pixel carrying its nearest source's width, run forward and
     /// back twice: the weighted distance is not a plain chamfer's, and the second round settles
     /// where a great river's reach passes over a small one's.
     /// </summary>
-    private static float[] WaterDistance(byte[] land, Drainage? drainage, float valley, int width, int height)
+    private static float[] WaterDistance(byte[] land, Drainage? drainage, float valley, bool[]? cold,
+        int width, int height)
     {
         int n = width * height;
         var dist = new float[n];
@@ -250,6 +291,7 @@ public static class DesertWalls
         {
             if (land[i] == 0) { span[i] = 1f; continue; }
             if (drainage is not null && drainage.Flow[i] >= valley) { span[i] = ValleyWidth(drainage.Flow[i], valley); continue; }
+            if (cold is not null && cold[i]) { span[i] = ColdEdgeSpan; continue; }
             dist[i] = float.PositiveInfinity;
             span[i] = 1f;
         }
@@ -314,13 +356,13 @@ public static class DesertWalls
         Parallel.For(0, height, y =>
         {
             for (int i = y * width, end = i + width; i < end; i++)
-                mask[i] &= land[i] == 1 && (mountains is null || !mountains[i]);
+                mask[i] &= land[i] == 1 && float.IsFinite(dryness[i]) && (mountains is null || !mountains[i]);
         });
         mask = ImpassableAutoCut.Dilate(ImpassableAutoCut.Erode(mask, width, height, open), width, height, open);
         Parallel.For(0, height, y =>
         {
             for (int i = y * width, end = i + width; i < end; i++)
-                mask[i] &= land[i] == 1 && (mountains is null || !mountains[i]);
+                mask[i] &= land[i] == 1 && float.IsFinite(dryness[i]) && (mountains is null || !mountains[i]);
         });
 
         // Holes against the mountains count as enclosed: they are, for anyone crossing the desert.

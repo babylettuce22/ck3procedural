@@ -59,7 +59,7 @@ public sealed class ProvinceSeed
     public bool Pinned;
 }
 
-public enum ImpassableCause : byte { None, Score, Trapped, Mask, Height, Cut, Desert }
+public enum ImpassableCause : byte { None, Score, Trapped, Mask, Height, Cut, Desert, Polar }
 
 /// <summary>
 /// What the impassable pass measured on this map, kept so the preview can show the same lines
@@ -1091,6 +1091,28 @@ public static class Provinces
                 deserts++;
             }
             Console.WriteLine($"  impassable: {deserts} of them deep desert");
+        }
+
+        // And one mostly inside the polar walls is the frozen waste's.
+        if (cut.Polar is { } polar)
+        {
+            var area = new int[map.Count];
+            var cold = new int[map.Count];
+            for (int i = 0; i < map.Label.Length; i++)
+            {
+                int label = map.Label[i];
+                area[label]++;
+                if (polar[i]) cold[label]++;
+            }
+            int frozen = 0;
+            for (int i = 0; i < map.Count; i++)
+            {
+                var seed = map.Seeds[i];
+                if (seed.ImpassableCause != ImpassableCause.Cut || cold[i] * 2 <= area[i]) continue;
+                seed.ImpassableCause = ImpassableCause.Polar;
+                frozen++;
+            }
+            Console.WriteLine($"  impassable: {frozen} of them frozen waste");
         }
     }
 

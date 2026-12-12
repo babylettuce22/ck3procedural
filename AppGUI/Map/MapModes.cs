@@ -128,6 +128,7 @@ public static class MapModes
                 (PreviewRenderer.ImpassableFill, "Impassable"),
                 (PreviewRenderer.HeightFill, "Plateau or roof"),
                 (PreviewRenderer.DesertFill, "Deep desert"),
+                (PreviewRenderer.PolarFill, "Frozen waste"),
                 (PreviewRenderer.MaskFill, "Painted in mask"),
                 (PreviewRenderer.TrappedFill, "Trapped fill"),
                 (PreviewRenderer.QualifiesFill, "Over floor, cut by share"),

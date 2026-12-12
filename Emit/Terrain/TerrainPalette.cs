@@ -480,9 +480,9 @@ public static class TerrainPalette
         double nA, double nB, double nC,
         double canopyDensity = 0.5, double zoneA = 0.5, double zoneB = 0.5,
         double rugged = 0.5, double slope = -1, double peak = 0, double ridge = 0,
-        double snowAmount = 1, double snowStrength = -1, double speck = 0.5)
+        double snowAmount = 1, double snowStrength = -1, double speck = 0.5, double ice = 1)
     {
-        var blend = Biome(terrain, climate, relief, nA, nB, nC, canopyDensity, zoneA, zoneB, rugged, speck);
+        var blend = Biome(terrain, climate, relief, nA, nB, nC, canopyDensity, zoneA, zoneB, rugged, speck, ice);
 
         // Normalised before the merge, and only for that reason: every case above authors its
         // four layers as *relative* strengths, so their totals range from well under 255 to well
@@ -623,7 +623,7 @@ public static class TerrainPalette
 
     private static Blend Biome(TerrainClass terrain, Climate climate, double relief,
         double nA, double nB, double nC,
-        double canopyDensity, double zoneA, double zoneB, double rugged, double speck)
+        double canopyDensity, double zoneA, double zoneB, double rugged, double speck, double ice = 1)
     {
         double hillTex = HillTexture(rugged);
         ref readonly var family = ref Families[(int)climate];
@@ -845,8 +845,10 @@ public static class TerrainPalette
                     var g = LowlandGround(Climate.Northern, nA, nB, nC);
                     double low = 75 + nA * 25 + nB * 20;
 
-                    // Heavy snow over northern ground, exposing what the wind scours bare.
-                    return Mix(
+                    // Heavy snow over northern ground, exposing what the wind scours bare: the ice
+                    // sheet, painted in full only where the writer's ice weight says so — inside
+                    // the walls and on true ice-cap ground (see TerrainTextureWriter.IceField).
+                    var sheet = Mix(
                         Snow, (byte)(120 + (1.0 - nC) * 80),
                         g.A, Part(low, g.FA),
                         g.B, Part(low, g.FB),
@@ -854,6 +856,30 @@ public static class TerrainPalette
                         nC < 0.5 ? north.Hills : north.Mountain,
                             (byte)((20 + nC * 30) * CutConfidence(nC, 0.5) * (nC < 0.5 ? hillTex : 1.0))
                     );
+                    if (ice >= 0.999) return sheet;
+
+                    // Settled tundra. Vanilla's far north has no ice at all: it is dark northern
+                    // ground, with the seasonal snow mask doing the whitening in winter. Measured
+                    // 2026-09-30 on s4242, the Arctic class was 15.8% of land, 70% snow, and two
+                    // thirds of it was in playable provinces, so players held counties on an ice
+                    // sheet. The ground is the northern plains' (the three northern lowlands, the
+                    // open plains accent and bush specks), led harder by the darkest lowland, with
+                    // the family's hill texture where the ground breaks and lingering snow in
+                    // ragged patches on about a fifth of it, so it still reads colder than the
+                    // taiga. The patches ride the coarse selector with the dithered one only
+                    // roughening their edge: led by nC they rendered as white confetti.
+                    double lingering = Ramp(0.22 - nA + 0.12 * (nC - 0.5), 0.0, 0.10);
+                    var tundra = Mix(
+                        g.A, Part(low + 30, g.FA),
+                        g.B, Part(low + 30, g.FB),
+                        g.C, Part(low + 30, g.FC),
+                        PlainsAccent(Climate.Northern, nB), (byte)((45 + nB * 35) * PlainsAccentConfidence(Climate.Northern, nB)),
+                        north.Hills, (byte)((25 + 35 * (1.0 - nA)) * hillTex),
+                        Snow, (byte)(75 * lingering)
+                    );
+                    tundra = Merge(Normalized(tundra), Single(SteppeBushes), NorthernBushes(speck, nB) / 255.0 * 0.35);
+                    if (ice <= 0.001) return tundra;
+                    return Merge(Normalized(tundra), Normalized(sheet), ice);
                 }
 
             case TerrainClass.Steppe:

@@ -1387,11 +1387,13 @@ public sealed class MapConfig : CustomTypeDescriptor
     /// running parallel to the coast. Deserts whose walled heart would be smaller than
     /// <see cref="DesertWallMinBaronies"/> stay passable, and wherever the walls would split land
     /// the mountains had left joined, a barony-wide corridor is cut back through the wettest ground
-    /// between the pieces, so no settled pocket is sealed off. Polar ground is never a desert here.
+    /// between the pieces, so no settled pocket is sealed off. Only hot desert is walled, the one
+    /// Koppen class the terrain is painted as sand: cold desert is painted steppe, and polar ground
+    /// snow, so both stay passable.
     /// Recommended: on.
     /// </summary>
     [Category("03 Provinces")]
-    [Description("Make the heart of large deserts impassable, like vanilla's Sahara, leaving the coasts, rivers and wetter strips between them as passable corridors. Needs the impassable auto-cut.")]
+    [Description("Make the heart of large hot deserts (the ones painted as sand) impassable, like vanilla's Sahara, leaving the coasts, rivers and wetter strips between them as passable corridors. Needs the impassable auto-cut.")]
     public bool DesertWalls { get; set; } = true;
 
     /// <summary>
@@ -1427,6 +1429,59 @@ public sealed class MapConfig : CustomTypeDescriptor
     [Category("03 Provinces")]
     [Description("Most of the land desert walls may take, separate from the mountain walls. Past it, only the driest ground is walled. Default 0.2.")]
     public double DesertWallMaxShareOfLand { get; set; } = 0.2;
+
+    /// <summary>
+    /// Walls the depths of each large polar region, as terra incognita beyond the last settled
+    /// tundra, leaving a band of passable tundra along the tree line and along every coast and lake
+    /// shore. Read only with <see cref="ImpassableAutoCut"/> on, and outside its share:
+    /// <see cref="PolarWallMaxShareOfLand"/> caps these walls on their own.
+    ///
+    /// Polar is Koppen's test, the one the terrain classes use: the warmest month under 10 °C.
+    /// Polar ground further from the tree line than <see cref="PolarWallTreeLineReach"/> barony
+    /// widths and further from water than <see cref="PolarWallCoastReach"/> is walled; both reaches
+    /// shrink to half where the warmest month is at freezing, so the coldest ground is walled
+    /// furthest out. Regions whose walled depths would be smaller than
+    /// <see cref="PolarWallMinBaronies"/> stay passable, so a thin Arctic coast or a cold island
+    /// gets no wall at all.
+    /// Recommended: on.
+    /// </summary>
+    [Category("03 Provinces")]
+    [Description("Make the depths of large polar regions impassable, beyond a band of settled tundra along the tree line and the coasts. Needs the impassable auto-cut.")]
+    public bool PolarWalls { get; set; } = true;
+
+    /// <summary>
+    /// How deep into polar ground, in barony widths from the nearest land that is not polar, the
+    /// tundra stays passable under <see cref="PolarWalls"/>. Taken in full at the tree line's
+    /// temperature and shrinking to half where the warmest month is at freezing.
+    /// </summary>
+    [Category("03 Provinces")]
+    [Description("How wide a band of passable tundra polar walls leave beyond the tree line, in barony widths. Default 2.")]
+    public double PolarWallTreeLineReach { get; set; } = 2.0;
+
+    /// <summary>
+    /// How far, in barony widths, polar ground next to the sea or a lake stays passable under
+    /// <see cref="PolarWalls"/>: the settled coast of an Arctic land. Shrinks like the tree-line
+    /// reach on the coldest ground.
+    /// </summary>
+    [Category("03 Provinces")]
+    [Description("How wide a passable strip polar walls leave along coasts and lakes, in barony widths. Default 1.")]
+    public double PolarWallCoastReach { get; set; } = 1.0;
+
+    /// <summary>
+    /// The smallest polar wall kept, in baronies' worth of area. Smaller frozen interiors stay
+    /// passable whole.
+    /// </summary>
+    [Category("03 Provinces")]
+    [Description("Smallest polar wall kept, in baronies' worth of area; smaller frozen interiors stay passable. Default 25.")]
+    public double PolarWallMinBaronies { get; set; } = 25;
+
+    /// <summary>
+    /// The most land <see cref="PolarWalls"/> may wall, on its own account, apart from the mountain
+    /// and desert walls. Past it, the tree-line band is widened until the walls fit.
+    /// </summary>
+    [Category("03 Provinces")]
+    [Description("Most of the land polar walls may take, separate from the other walls. Past it, the band of passable tundra is widened. Default 0.15.")]
+    public double PolarWallMaxShareOfLand { get; set; } = 0.15;
 
     /// <summary>
     /// What the auto-cut ranks ground by. Only read with <see cref="ImpassableAutoCut"/> on.

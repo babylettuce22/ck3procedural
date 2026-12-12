@@ -37,7 +37,7 @@ public static class TerrainTextureWriter
     /// province pixels a cycle. Vanilla's steppe_bushes specks in open northern ground have a
     /// median size of one 4-unit sample (measured 2026-12-11).
     /// </summary>
-    private const double SpeckScale = 2.5;
+    private const double SpeckScale = 3.5;
 
     /// <summary>
     /// How far the fine jitter may push a selector, on the selectors' own 0-1 scale. Enough to
@@ -1245,8 +1245,14 @@ public static class TerrainTextureWriter
     /// 1 on major-river water at province resolution, or null. Those pixels are
     /// <see cref="TerrainClass.Sea"/> like the sea, but a riverbank is not a sea cliff.
     /// </param>
+    /// <param name="impassable">
+    /// 1 on impassable land at province resolution, or null. Read only for the Arctic class, which
+    /// is ice inside the walls and tundra outside them; see <see cref="PolarIce"/>. Null keeps the
+    /// ice sheet everywhere.
+    /// </param>
     public static void WriteAll(string modDir, MapConfig cfg, TerrainClass[] terrain,
-        KoppenClass[] climate, float[] elevation, ClimateField climateField, Rng rng, byte[]? riverWater = null)
+        KoppenClass[] climate, float[] elevation, ClimateField climateField, Rng rng, byte[]? riverWater = null,
+        byte[]? impassable = null)
     {
         string dir = Path.Combine(modDir, "gfx", "map", "terrain");
         Directory.CreateDirectory(dir);
@@ -1459,6 +1465,10 @@ public static class TerrainTextureWriter
               $"measured over {ruggedSpan} px"
             : "  terrain: no measurable relief; hill rock left at its smooth-ground weight");
 
+        // Ice on the walled and ice-cap Arctic, tundra on the rest. Read off the interlock field at
+        // offsets of its own: a new field would draw from rng.
+        var polarIce = PolarIce.Create(terrain, impassable, climateField, pWidth, pHeight, cfg, interlockField);
+
         var used = new bool[256];
         object gate = new();
 
@@ -1636,9 +1646,11 @@ public static class TerrainTextureWriter
                         TerrainPalette.TerrainOf(boundaryOther[pSrc]) != TerrainClass.Sea)
                         self = boundaryOther[pSrc];
 
+                    double ice = polarIce?.At(srcPx, srcPy) ?? 1.0;
+
                     var blend = TerrainPalette.For(TerrainPalette.TerrainOf(self),
                         TerrainPalette.ClimateFromLabel(self), relief, nA, nB, nC,
-                        canopyDensity, zoneA, zoneB, rugged, slope, peak, ridge, snowAmount, snowStrength, speck);
+                        canopyDensity, zoneA, zoneB, rugged, slope, peak, ridge, snowAmount, snowStrength, speck, ice);
 
                     // Distance from here to the nearest ground of a different class, measured
                     // inside its own region. A smooth function of a real distance is what makes a
@@ -1692,6 +1704,11 @@ public static class TerrainTextureWriter
                     //
                     // A smooth share, not interfingered patches: patches were tried (2026-10-05) and
                     // read as leopard spots, or as camo over broken hills.
+                    //
+                    // Decided here, merged after the biome band below: the two share the band's
+                    // ceiling of a half — see ecoTake there.
+                    TerrainPalette.Blend ecoShifted = default;
+                    double ecoTake = 0;
                     if (!fieldEdge && !shoreSelf)
                     {
                         // The nearest label of another *family*: the nearest label outright may be
@@ -1716,15 +1733,15 @@ public static class TerrainTextureWriter
                             if (te > 0)
                             {
                                 var ground = TerrainPalette.EcotoneGround(TerrainPalette.TerrainOf(self));
-                                var shifted = TerrainPalette.For(ground, otherFamily, relief, nA, nB, nC,
-                                    canopyDensity, zoneA, zoneB, rugged, slope, peak, ridge, snowAmount, snowStrength, speck);
-                                double take = Math.Min(0.5, 0.5 * te *
+                                ecoShifted = TerrainPalette.For(ground, otherFamily, relief, nA, nB, nC,
+                                    canopyDensity, zoneA, zoneB, rugged, slope, peak, ridge, snowAmount, snowStrength, speck, ice);
+                                ecoTake = Math.Min(0.5, 0.5 * te *
                                     (0.78 + 0.44 * shareField.Unit(sx * fB + 41.3, sy * fB - 9.9)));
-                                if (take > 0.002) blend = TerrainPalette.Merge(blend, shifted, take);
                             }
                         }
                     }
 
+                    double bandShare = 0;
                     float edge = (detailScale > 1
                         ? DistanceAt(boundaryDistance, pWidth, pHeight, srcPx, srcPy)
                         : boundaryDistance[pSrc]) * (1f / ChamferOrthogonal);
@@ -1787,6 +1804,7 @@ public static class TerrainTextureWriter
                                 // firing wherever this noise field happened to run high.
                                 double share = Math.Min(0.5, 0.5 * t * (0.78 + 0.44 *
                                     shareField.Unit(sx * fB - 88.2, sy * fB + 5.6)));
+                                bandShare = share;
 
                                 // Merge is a two-way lerp, so folding in two neighbours in sequence
                                 // needs the first one's share pre-divided by what the second will
@@ -1799,7 +1817,7 @@ public static class TerrainTextureWriter
                                 byte winner = boundaryOther[pSrc];
                                 var neighbour = TerrainPalette.For(TerrainPalette.TerrainOf(winner),
                                     TerrainPalette.ClimateFromLabel(winner), relief, nA, nB, nC,
-                                    canopyDensity, zoneA, zoneB, rugged, slope, peak, ridge, snowAmount, snowStrength, speck);
+                                    canopyDensity, zoneA, zoneB, rugged, slope, peak, ridge, snowAmount, snowStrength, speck, ice);
 
                                 blend = TerrainPalette.Merge(blend, neighbour, a);
 
@@ -1809,12 +1827,26 @@ public static class TerrainTextureWriter
                                     var runnerUp = TerrainPalette.For(
                                         TerrainPalette.TerrainOf(second),
                                         TerrainPalette.ClimateFromLabel(second), relief, nA, nB, nC,
-                                        canopyDensity, zoneA, zoneB, rugged, slope, peak, ridge, snowAmount, snowStrength, speck);
+                                        canopyDensity, zoneA, zoneB, rugged, slope, peak, ridge, snowAmount, snowStrength, speck, ice);
 
                                     blend = TerrainPalette.Merge(blend, runnerUp, b);
                                 }
                             }
                         }
+                    }
+
+                    // The ecotone takes only what the band leaves of the half. Stacked at full
+                    // strength, the two gave the neighbour up to three quarters of a pixel near the
+                    // edge, and the 4-slot cut then kept whichever neighbour materials happened to
+                    // be concentrated: a test2 desert (2026-12-11) drew its sand as a thin ghost line
+                    // 12-16 px outside its own edge, with steppe-coloured ground between, all the
+                    // way round — and the same at every family edge. Keeping self at half or more
+                    // is the rule the band's own ceiling exists for.
+                    if (ecoTake > 0)
+                    {
+                        double room = 1.0 - 0.5 / Math.Max(1e-6, 1.0 - bandShare);
+                        double take = Math.Min(ecoTake, Math.Max(0, room));
+                        if (take > 0.002) blend = TerrainPalette.Merge(blend, ecoShifted, take);
                     }
 
                     // The gradient is read at the *unwarped* position on purpose. Everything else

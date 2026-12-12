@@ -1616,6 +1616,7 @@ public static class PreviewRenderer
         MaskFill = (44, 120, 220),           // painted in the user's impassable mask
         TrappedFill = (196, 64, 200),        // filled by the connectivity pass
         DesertFill = (214, 168, 72),         // the heart of a deep desert (DesertWalls)
+        PolarFill = (196, 236, 246),         // frozen waste, deep in a polar region (PolarWalls)
         QualifiesFill = (232, 200, 64),      // over the floor, cut by the target share
         SteepTint = (236, 140, 36),          // pixel at or above the steep line
         HighTint = (150, 140, 236),          // pixel at or above the mountain line
@@ -1686,6 +1687,7 @@ public static class PreviewRenderer
                     ImpassableCause.Score or ImpassableCause.Cut => Mix(ground, ImpassableFill, 0.6),
                     ImpassableCause.Height => Mix(ground, HeightFill, 0.6),
                     ImpassableCause.Desert => Mix(ground, DesertFill, 0.6),
+                    ImpassableCause.Polar => Mix(ground, PolarFill, 0.6),
                     ImpassableCause.Mask => Mix(ground, MaskFill, 0.6),
                     ImpassableCause.Trapped => Mix(ground, TrappedFill, 0.6),
                     _ when seed.IsImpassable => Mix(ground, ImpassableFill, 0.6),
@@ -1739,6 +1741,7 @@ public static class PreviewRenderer
                 ImpassableCause.Cut => $"impassable — cut to the mountains (ground above {cut.GateLine:F0} m" +
                     (float.IsNegativeInfinity(cut.CutHeight) ? ")" : $", highest first down to about {cut.CutHeight:F0} m)"),
                 ImpassableCause.Desert => "impassable — the heart of a deep desert, far from water",
+                ImpassableCause.Polar => "impassable — frozen waste, deep in the polar north or south",
                 ImpassableCause.Mask => "impassable — painted in the mask",
                 ImpassableCause.Trapped => "impassable — trapped (landlocked behind impassables)",
                 _ when seed.IsImpassable => "impassable",

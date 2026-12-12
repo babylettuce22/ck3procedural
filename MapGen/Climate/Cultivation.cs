@@ -76,7 +76,14 @@ public static class Cultivation
         var farmlands = ChooseFarmlands(cfg, landCount, provinceTerrain, counties, governments,
             development, wilderness, water, rng);
 
-        var oases = ChooseOases(cfg, landCount, provinceTerrain, water, farmlands, rng);
+        // An oasis is somewhere to stop on the way across, so never inside a desert wall: the
+        // scrub pocket would draw a green spot in the impassable sand, and the province's terrain
+        // would read "oasis" in a place nobody can reach.
+        var impassable = new HashSet<int>();
+        for (int s = 0; s < provinces.Count; s++)
+            if (provinces.Seeds[s].IsImpassable) impassable.Add(order[s]);
+
+        var oases = ChooseOases(cfg, landCount, provinceTerrain, water, farmlands, impassable, rng);
 
         if (farmlands.Count == 0 && oases.Count == 0)
         {
@@ -207,17 +214,17 @@ public static class Cultivation
     }
 
     /// <summary>
-    /// Desert provinces holding standing water, capped at <see cref="MapConfig.OasisShare"/> of
-    /// the desert.
+    /// Passable desert provinces holding standing water, capped at
+    /// <see cref="MapConfig.OasisShare"/> of the passable desert.
     /// </summary>
     private static HashSet<int> ChooseOases(MapConfig cfg, int landCount,
-        TerrainClass[] provinceTerrain, Water[] water, HashSet<int> farmlands, Rng rng)
+        TerrainClass[] provinceTerrain, Water[] water, HashSet<int> farmlands, HashSet<int> impassable, Rng rng)
     {
         var chosen = new HashSet<int>();
 
         int desert = 0;
         for (int id = 1; id <= landCount; id++)
-            if (provinceTerrain[id] is TerrainClass.Desert) desert++;
+            if (provinceTerrain[id] is TerrainClass.Desert && !impassable.Contains(id)) desert++;
 
         int target = (int)Math.Round(desert * Math.Clamp(cfg.OasisShare, 0, 0.25));
         if (target <= 0) return chosen;
@@ -228,7 +235,7 @@ public static class Cultivation
         for (int id = 1; id <= landCount; id++)
         {
             if (provinceTerrain[id] is not TerrainClass.Desert) continue;
-            if (farmlands.Contains(id)) continue;
+            if (farmlands.Contains(id) || impassable.Contains(id)) continue;
 
             // Sand with no water in it is just sand. Standing water is what makes the oasis, so
             // the fill depth of a closed depression leads and through-flow only breaks ties — a
