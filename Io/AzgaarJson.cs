@@ -87,22 +87,22 @@ public static class AzgaarJson
                 Settings = Read<AzgaarSettings>(root, "settings") ?? new AzgaarSettings(),
                 MapCoordinates = Read<AzgaarCoordinates>(root, "mapCoordinates"),
                 Notes = ReadArray<AzgaarNote>(root, "notes"),
-                NameBases = ReadArray<AzgaarNameBase>(root, "nameBases"),
+                NameBases = ReadArray<AzgaarNameBase>(root, "nameBases", warnings),
             };
 
             if (root.TryGetProperty("pack", out var pack) && pack.ValueKind == JsonValueKind.Object)
             {
                 world.Pack = new AzgaarPack
                 {
-                    Cells = ReadArray<AzgaarCell>(pack, "cells"),
+                    Cells = ReadArray<AzgaarCell>(pack, "cells", warnings),
                     Features = ReadArray<AzgaarFeature>(pack, "features"),
                     Biomes = ReadBiomes(pack),
-                    Cultures = ReadArray<AzgaarCulture>(pack, "cultures"),
-                    Burgs = ReadArray<AzgaarBurg>(pack, "burgs"),
-                    States = ReadArray<AzgaarState>(pack, "states"),
-                    Provinces = ReadArray<AzgaarProvince>(pack, "provinces"),
-                    Religions = ReadArray<AzgaarReligion>(pack, "religions"),
-                    Rivers = ReadArray<AzgaarRiver>(pack, "rivers"),
+                    Cultures = ReadArray<AzgaarCulture>(pack, "cultures", warnings),
+                    Burgs = ReadArray<AzgaarBurg>(pack, "burgs", warnings),
+                    States = ReadArray<AzgaarState>(pack, "states", warnings),
+                    Provinces = ReadArray<AzgaarProvince>(pack, "provinces", warnings),
+                    Religions = ReadArray<AzgaarReligion>(pack, "religions", warnings),
+                    Rivers = ReadArray<AzgaarRiver>(pack, "rivers", warnings),
                     Markers = ReadArray<AzgaarMarker>(pack, "markers"),
                     Routes = ReadArray<AzgaarRoute>(pack, "routes"),
                     Zones = ReadArray<AzgaarZone>(pack, "zones"),
@@ -120,12 +120,13 @@ public static class AzgaarJson
             {
                 world.Grid = new AzgaarGrid
                 {
-                    Cells = ReadArray<AzgaarGridCell>(grid, "cells"),
+                    Cells = ReadArray<AzgaarGridCell>(grid, "cells", warnings),
                     CellsX = ReadInt(grid, "cellsX"),
                     CellsY = ReadInt(grid, "cellsY"),
                 };
             }
 
+            Normalize(world, warnings);
             Validate(world, path, warnings);
 
             Console.WriteLine($"Azgaar export {Path.GetFileName(path)}: " +
@@ -250,27 +251,91 @@ public static class AzgaarJson
     /// The per-element try/catch is the point. <c>pack.features[0]</c> is the number <c>0</c>, and
     /// binding the array as a whole throws on it and loses the other four hundred features with it.
     /// One malformed entry should cost one entry.
+    ///
+    /// It must not cost it silently, though: when Azgaar changes a field's type, *every* entry
+    /// fails the same way and the array comes back empty with no explanation (1.16x's string
+    /// culture <c>base</c> turned into "0 cultures"). Given <paramref name="warnings"/>, failures
+    /// are counted and reported with the first error.
     /// </summary>
-    internal static List<T> ReadArray<T>(JsonElement parent, string name) where T : class
+    internal static List<T> ReadArray<T>(JsonElement parent, string name, List<Warning>? warnings = null) where T : class
     {
         var result = new List<T>();
         if (!parent.TryGetProperty(name, out var array) || array.ValueKind != JsonValueKind.Array)
             return result;
 
+        int objects = 0, failed = 0;
+        string? firstError = null;
         foreach (var element in array.EnumerateArray())
         {
             if (element.ValueKind != JsonValueKind.Object) continue;
+            objects++;
 
             try
             {
                 if (element.Deserialize<T>(ElementOptions) is { } item) result.Add(item);
             }
-            catch (JsonException)
+            catch (JsonException e)
             {
                 // One unreadable entry among thousands is not worth failing the load over.
+                failed++;
+                firstError ??= e.Message;
             }
         }
 
+        if (failed > 0 && warnings != null)
+            warnings.Add(new Warning(
+                $"{failed} of {objects} {name} could not be read and were skipped.",
+                $"This export's \"{name}\" entries are shaped differently from what this version of " +
+                $"the generator expects, which usually means a newer Azgaar.\n\nFirst error: {firstError}"));
+
         return result;
+    }
+
+    /// <summary>
+    /// Brings 1.16x name bases and culture bases back to the shape the importer reads: name bases
+    /// numbered by position when the export leaves out <c>i</c>, the place list joined into the
+    /// comma corpus, <c>length</c> split into min/max, and each culture's <c>base</c> (an index in
+    /// older exports, a name-base id in newer ones) resolved to an index.
+    /// </summary>
+    private static void Normalize(AzgaarWorld world, List<Warning> warnings)
+    {
+        var bases = world.NameBases;
+        if (bases.Count > 1 && bases.Select(b => b.I).Distinct().Count() < bases.Count)
+            for (int i = 0; i < bases.Count; i++) bases[i].I = i;
+
+        foreach (var b in bases)
+        {
+            if (string.IsNullOrEmpty(b.B) && b.Places?.Names is { Length: > 0 } names)
+                b.B = string.Join(",", names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Replace(",", "")));
+            if (b.Length is [var min, var max, ..] && min > 0 && max >= min)
+                (b.Min, b.Max) = (min, max);
+        }
+
+        int unresolved = 0;
+        foreach (var culture in world.Pack.Cultures)
+        {
+            var field = culture.BaseField;
+            if (field.ValueKind == JsonValueKind.Number && field.TryGetInt32(out int index))
+                culture.Base = index;
+            else if (field.ValueKind == JsonValueKind.String && field.GetString() is { } key)
+            {
+                if (int.TryParse(key, out index)) { culture.Base = index; continue; }
+                var match = bases.FirstOrDefault(b => string.Equals(b.Id, key, StringComparison.OrdinalIgnoreCase))
+                         ?? bases.FirstOrDefault(b => string.Equals(Slug(b.Name), Slug(key), StringComparison.Ordinal));
+                if (match != null) culture.Base = match.I;
+                else
+                {
+                    culture.Base = -1;
+                    if (culture.I > 0 && !culture.Removed) unresolved++;
+                }
+            }
+        }
+
+        if (unresolved > 0)
+            warnings.Add(new Warning(
+                $"{unresolved} cultures name a name base the export does not carry.",
+                "Their places and people will be named from the generator's own languages instead."));
+
+        static string Slug(string s) => new(s.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
     }
 }

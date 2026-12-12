@@ -338,8 +338,19 @@ public sealed class AzgaarCulture
     [JsonPropertyName("i")] public int I { get; set; }
     [JsonPropertyName("name")] public string Name { get; set; } = "";
 
-    /// <summary>Index into <see cref="AzgaarWorld.NameBases"/> — the corpus this culture names from.</summary>
-    [JsonPropertyName("base")] public int Base { get; set; }
+    /// <summary>
+    /// Index into <see cref="AzgaarWorld.NameBases"/> — the corpus this culture names from.
+    /// Not bound directly: see <see cref="BaseField"/>. <see cref="AzgaarJson"/> fills it in.
+    /// </summary>
+    [JsonIgnore] public int Base { get; set; }
+
+    /// <summary>
+    /// The raw <c>base</c> field. Older exports give the name base's index (<c>9</c>); 1.16x
+    /// exports give its id (<c>"portuguese"</c>, <c>"human-generic"</c>). Binding an int straight
+    /// to the string form threw, and since arrays are read one tolerant element at a time, every
+    /// culture was dropped without a word (Discord report, 2026-12-11: "0 cultures").
+    /// </summary>
+    [JsonPropertyName("base")] public JsonElement BaseField { get; set; }
 
     /// <summary>Short code, two or three letters.</summary>
     [JsonPropertyName("code")] public string? Code { get; set; }
@@ -695,8 +706,18 @@ public sealed class AzgaarNote
 /// </summary>
 public sealed class AzgaarNameBase
 {
+    /// <summary>The base's position. 1.16x exports leave it out; <see cref="AzgaarJson"/> then numbers by position.</summary>
     [JsonPropertyName("i")] public int I { get; set; }
     [JsonPropertyName("name")] public string Name { get; set; } = "";
+
+    /// <summary>1.16x only: the key a culture's <c>base</c> names it by ("portuguese", "human-generic").</summary>
+    [JsonPropertyName("id")] public string? Id { get; set; }
+
+    /// <summary>1.16x only: [shortest, longest], replacing <see cref="Min"/>/<see cref="Max"/>.</summary>
+    [JsonPropertyName("length")] public int[]? Length { get; set; }
+
+    /// <summary>1.16x only: the place-name corpus as a list, replacing the comma string <see cref="B"/>.</summary>
+    [JsonPropertyName("places")] public AzgaarNameList? Places { get; set; }
 
     /// <summary>Shortest name to generate.</summary>
     [JsonPropertyName("min")] public int Min { get; set; } = 5;
@@ -709,4 +730,10 @@ public sealed class AzgaarNameBase
 
     /// <summary>The corpus itself: names separated by commas.</summary>
     [JsonPropertyName("b")] public string B { get; set; } = "";
+}
+
+/// <summary>A 1.16x name list: <c>{ "names": [...] }</c> (it also carries a pick/generate "mode" we ignore).</summary>
+public sealed class AzgaarNameList
+{
+    [JsonPropertyName("names")] public string[] Names { get; set; } = [];
 }
