@@ -2,6 +2,7 @@
 
 This page holds the longer explanations behind the summary in the [README](../README.md).
 
+- [Quick and Complex](#quick-and-complex)
 - [Heightmaps and map size](#heightmaps-and-map-size)
 - [Painting the climate](#painting-the-climate)
 - [Finding the game and output folder](#finding-the-game-and-output-folder)
@@ -15,6 +16,72 @@ This page holds the longer explanations behind the summary in the [README](../RE
 - [Coats of arms](#coats-of-arms)
 - [How generation works](#how-generation-works)
 - [Validation and current limits](#validation-and-current-limits)
+
+## Quick and Complex
+
+The start page offers two ways to make a world from scratch, and a third for
+[Azgaar imports](#azgaar-imports). **Quick** asks for a few choices in four steps and leaves
+everything else at good defaults; **Complex** is the full generator. They are not two
+generators: a Quick run resets the settings to their defaults, writes its choices over them, and
+runs the same pipeline and mod writer as Complex. Quick tends to give the most complete,
+best-looking worlds, and a common path is to make a world there and fine-tune it in Complex.
+
+### What Quick asks
+
+- **Map:** a map type (Continents, Pangaea, Twin Continents, Inland Sea, One Great Island,
+  Archipelago, [Tectonic](#tectonic-worlds), or one of the set pieces The Crater, The Drowned
+  Crater, The Scar, The Rift, The Spine and The Wall), or **Import heightmap**. Then a seed,
+  **Relief** (Lowlands, Standard or Highlands) and **Mountains** (Ranges or Classic; Tectonic
+  has its own). **Shape the plates…** opens the Tectonic window, and **Surprise me** picks for
+  you. Any other Forge preset in `assets\forge-presets` shows up as one more map type.
+- **World:** Size (Small 4096×2048, Standard 8192×4096, Large 9216×4608, Vanilla 18432×9216, or
+  Custom), Era (867, 1066 or 1178), Climate (Northern, Temperate, Warm or Whole globe) and
+  Provinces (Fewer and larger, Balanced, or Many and smaller).
+- **People:** Cultures and faiths, either Invented or Real CK3's own laid onto the map. Invented
+  peoples add **Religion…**, **Inspiration…** (real-world culture and face themes, several at
+  once) and Fantasy (None, Low or High, with **Race mix…**). Then Politics (Fragmented, Kingdoms
+  or Hegemony, with **Governments…**), Rulers (Historical, Mixed, Women rule or Equal), and the
+  extras Wilderness, Wars at the start, Native titles, Native realm names and Detailed paper map.
+- **Review**, then **Create my world**. The done screen offers **Simulate its history** (the
+  History workspace's simulation without its controls; the game begins in the year you stop
+  it), **Customize in Complex** and **Make another**.
+
+Every setting Quick does not ask about keeps its default, and a Quick world always gets
+Additional Bookmarks. To change anything else, make the world in Quick and use **Customize in
+Complex**.
+
+### What only one of them does
+
+Only Quick draws the set pieces (the crater, rift, wall and so on are placed by the seed, named,
+and lettered on the paper map), gives Relief its regional form (some regions plains, others
+rugged), takes several Inspiration themes at once, and has the Tectonic window. Its Religion,
+Governments and Race mix dialogs are shortcuts: Complex reaches the same results through
+individual settings. **Regen last** on the start page remakes the last Quick world exactly, with
+the same choices and seed, over the same folder; **Make another** keeps the choices and rolls a
+new seed.
+
+Only Complex can **Preview** (F5) without writing a mod, change any setting (the grid has a
+search box), start in any year or at any climate latitude, apply
+[climate paint](#painting-the-climate) and impassable paint (a Quick run ignores both: its
+climate is the one its page chose), choose the vanilla region for Real CK3 peoples (Quick lets
+the seed decide), sculpt terrain, save and load presets, build a heightmap at a size CK3 is not
+known to render, and run the full History workspace.
+
+### Your own heightmap in Quick
+
+**Import heightmap** takes a grayscale PNG, black for deep water and lighter for higher ground.
+It is fitted to the size chosen on the World step, which must be one CK3 is known to render.
+With an imported heightmap the seed, Relief and Mountains choices are hidden and the standard
+terrain mix is used. To sculpt it, or to build at the image's own size, use Complex.
+
+### Moving between them
+
+**Customize in Complex** opens the same world in Complex with all its settings, so anything can
+be changed and the mod written again over the same folder; after a failed run, **Show details in
+Complex** opens the log. Nothing flows the other way. Quick starts from the defaults every time,
+so settings changed in Complex never leak into a Quick world. Before replacing them, Quick saves
+them as a preset, which **Load preset** in Complex brings back. The Quick page always reopens on
+the last Quick choices with a new seed.
 
 ## Heightmaps and map size
 
