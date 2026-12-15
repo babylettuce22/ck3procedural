@@ -1,0 +1,73 @@
+﻿# What happens when a dummy dies anyway.
+#
+# It should not: the trait makes it immortal, and Emit/Gameplay/DummyDeathWriter.cs guards every
+# scripted death known to reach it. But `death = { }` ignores immortality, so any event in vanilla,
+# a DLC or another mod that kills "the holder of this county" can still do it. Left alone, the
+# titular kingdom is destroyed, the counties go to heirs the engine invents, and the save cannot be
+# repaired (GitHub issue 12).
+#
+# on_death runs while the dying character still holds everything, before succession. So a new
+# dummy is made there and takes every title, and by the time the engine looks for an heir there is
+# nothing left to inherit.
+#
+# Nothing else has to be told. Everything finds a dummy by its trait or by the title it holds.
+
+# Character scope: the dying dummy.
+wilderness_dummy_succession_effect = {
+	hidden_effect = {
+		# k_gen_ruins is not named, because it only exists when the Ruins set ships. The dummy that
+		# does not hold the wilderness is the ruins one.
+		if = {
+			limit = { has_title = title:k_gen_wilderness }
+			wilderness_create_dummy_effect = { NAME = wilderness_holder_name }
+		}
+		else = {
+			wilderness_create_dummy_effect = { NAME = ruins_holder_name }
+		}
+
+		# In every log, not only under debug_only: it means a guard is missing somewhere.
+		debug_log = "A wilderness or ruins holder died and was replaced"
+
+		create_title_and_vassal_change = {
+			type = returned
+			save_scope_as = change
+			add_claim_on_loss = no
+		}
+		every_held_title = {
+			limit = { tier >= tier_county }
+			change_title_holder = {
+				holder = scope:wilderness_new_dummy
+				change = scope:change
+				take_baronies = yes
+				# The new dummy has no land yet, so it copies the old one's government.
+				government_base = root
+			}
+		}
+		resolve_title_and_vassal_change = scope:change
+
+		# In case the engine picked a government of its own for the new holder.
+		scope:wilderness_new_dummy = {
+			wilderness_government_repair_effect = yes
+		}
+	}
+}
+
+# Character scope: the dummy being replaced. Saves scope:wilderness_new_dummy, the same person
+# history writes (Emit/History/HistoryWriter.cs) after wilderness_setup_on_start_effect is done
+# with it.
+wilderness_create_dummy_effect = {
+	create_character = {
+		name = $NAME$
+		age = 60
+		gender = male
+		location = root.location
+		culture = root.culture
+		faith = root.faith
+		dynasty = none
+		random_traits = no
+		trait = wilderness
+		trait = incapable
+		save_scope_as = wilderness_new_dummy
+	}
+	scope:wilderness_new_dummy = { set_sexuality = asexual }
+}

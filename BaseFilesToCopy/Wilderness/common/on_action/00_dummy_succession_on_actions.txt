@@ -1,0 +1,17 @@
+﻿# The net under the dummies. See 00_dummy_succession_effects.txt.
+
+on_death = {
+	on_actions = {
+		wilderness_dummy_on_death
+	}
+}
+
+wilderness_dummy_on_death = {
+	trigger = {
+		has_trait = wilderness
+		any_held_title = { tier >= tier_county }
+	}
+	effect = {
+		wilderness_dummy_succession_effect = yes
+	}
+}

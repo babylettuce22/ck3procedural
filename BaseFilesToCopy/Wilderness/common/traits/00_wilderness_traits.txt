@@ -40,6 +40,10 @@ wilderness = {
 	enemy_hostile_scheme_success_chance_max_add = -100
 	enemy_hostile_scheme_success_chance_growth_add = -100
 
+	# Feels nothing. At 300 stress a ruler rolls the level 3 mental breaks, and one of them
+	# (stress_threshold.3301, a heart attack) is a scripted death, which ignores `immortal`.
+	stress_gain_mult = -10
+
 	# The AI must never take an interest in anything.
 	ai_sociability = -1000
 	ai_energy = -1000
