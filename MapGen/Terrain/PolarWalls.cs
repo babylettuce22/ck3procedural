@@ -147,8 +147,7 @@ public static class PolarWalls
 
     /// <summary>Polar by the Koppen test the terrain classes use: warmest month under 10 °C.</summary>
     private static bool IsPolar(ClimateField c, int i)
-        => Koppen.IsPolar(Koppen.Classify(c.WarmC[i], c.ColdC[i], c.MeanC[i], c.AnnualMm[i],
-            c.SummerMm[i], c.WinterMm[i]));
+        => Koppen.IsPolar(c.Zone(i));
 
     /// <summary>The reaches' multiplier at one pixel: 1 at the tree line, half where the warmest
     /// month is at freezing or colder.</summary>

@@ -1181,6 +1181,16 @@ public sealed class MapConfig : CustomTypeDescriptor
     public double OasisShare { get; set; } = 0.06;
 
     /// <summary>
+    /// Share of the major-river length crossing desert and drylands whose banks are
+    /// <c>floodplains</c>. Vanilla's dry rivers carry it on about half their riverside baronies,
+    /// which comes to 1.8% of all baronies. Rivers through green country never get it. See
+    /// <see cref="MapGen.FloodPlains"/>.
+    /// </summary>
+    [Category("05 Rivers")]
+    [Description("How much of a major river's course through desert and drylands has green, flooding banks. Only a strip along the water is painted, and the baronies on it become rich floodplains. 0 turns them off, 1 lines every dry river from end to end; vanilla is about half.")]
+    public double FloodplainShare { get; set; } = 0.5;
+
+    /// <summary>
     /// How far, in vanilla province pixels, one biome's materials bleed across its boundary into
     /// the next. Scaled by <see cref="Scaled"/>, so the band is the same fraction of a continent at
     /// every map size.
@@ -3078,7 +3088,7 @@ public sealed class MapConfig : CustomTypeDescriptor
     [AdvancedSetting]
     [Category("8 Climate")]
     [Description("Warmth and cold that latitude cannot explain, in Celsius - what ocean currents do on Earth, where Norway and Labrador share a latitude and not a climate. 0 makes every isotherm a parallel, which is half of what makes a climate map look ruled.")]
-    public double TemperatureDriftC { get; set; } = 1;
+    public double TemperatureDriftC { get; set; } = 4;
 
     /// <summary>
     /// Height of the map's highest land in metres. A heightmap carries no absolute scale, so this is

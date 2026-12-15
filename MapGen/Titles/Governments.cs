@@ -653,7 +653,7 @@ public static class Governments
             //
             // Early and undeveloped is tribal unless the capital sits on fertile ground. Note the
             // escape hatch is narrower than it reads: cultivation makes Farmlands about 2% of
-            // provinces by design and nothing assigns Floodplains at all, so at any start before 950
+            // provinces by design and Floodplains at most as many, so at any start before 950
             // this clause — not the avgDev < 7 one — is what decides tribal-versus-feudal for nearly
             // every realm the nomad and clan clauses did not already take. Then the wild lands
             // (taiga, arctic, jungle, wetland capitals) before 1100, then poverty at any date.

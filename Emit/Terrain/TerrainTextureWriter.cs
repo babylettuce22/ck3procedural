@@ -139,6 +139,94 @@ public static class TerrainTextureWriter
 
     private static bool IsShore(byte label) => TerrainPalette.TerrainOf(label) is TerrainClass.Sea or TerrainClass.Beach;
 
+    /// <summary>How far the olive fringe of a dry stream's bank reaches, in vanilla province pixels.</summary>
+    private const double StreamFringeReach = 20;
+
+    /// <summary>How far its green core reaches, in vanilla province pixels.</summary>
+    private const double StreamCoreReach = 6.5;
+
+    /// <summary>
+    /// How strongly each pixel is a stream's green bank, as a core share and a wider fringe share.
+    /// Drylands and desert only: vanilla's steppe streams have gravel beside them and no green.
+    /// Null when there is nothing to paint.
+    ///
+    /// The strength wanders along each course and drops to nothing on some stretches. At one
+    /// strength everywhere the banks read as an outline drawn round every river.
+    /// </summary>
+    private static (float[]? Core, float[]? Fringe) StreamBanks(byte[]? streams, TerrainClass[] terrain,
+        int width, int height, MapConfig cfg, SimplexNoise noise)
+    {
+        if (streams is null) return (null, null);
+
+        // Not scaled all the way down with a small map: the stream itself is a pixel wide on all.
+        double scale = Math.Clamp(cfg.MapScale, 0.65, 1.0);
+        double fringeReach = StreamFringeReach * scale, coreReach = StreamCoreReach * scale;
+        int radius = (int)Math.Ceiling(fringeReach * 1.35);
+        double along = 1.0 / Math.Max(1, cfg.Scaled(130)), fray = 1.0 / (9 * scale);
+
+        static bool Dry(TerrainClass t) => t is TerrainClass.Drylands or TerrainClass.Desert;
+
+        float[]? core = null, fringe = null;
+        for (int i = 0; i < streams.Length; i++)
+        {
+            if (streams[i] > MapGen.RiverMap.PaletteWide || !Dry(terrain[i])) continue;
+            core ??= new float[streams.Length];
+            fringe ??= new float[streams.Length];
+
+            int cx = i % width, cy = i / width;
+            double size = Math.Clamp((streams[i] - MapGen.RiverMap.PaletteNarrow) / 5.0, 0, 1);
+            double lush = Math.Clamp((noise.Unit(cx * along + 61.7, cy * along - 23.9) - 0.22) / 0.3, 0, 1)
+                        * (0.72 + 0.28 * size);
+            if (lush <= 0) continue;
+
+            for (int y = Math.Max(0, cy - radius); y <= Math.Min(height - 1, cy + radius); y++)
+                for (int x = Math.Max(0, cx - radius); x <= Math.Min(width - 1, cx + radius); x++)
+                {
+                    int p = y * width + x;
+                    if (!Dry(terrain[p])) continue;
+                    double d = Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy))
+                             / (0.65 + 0.7 * noise.Unit(x * fray, y * fray));
+                    float f = (float)(0.45 * lush * Falloff((float)d, (float)fringeReach));
+                    if (f > fringe[p]) fringe[p] = f;
+                    float g = (float)(0.58 * lush * Falloff((float)d, (float)coreReach));
+                    if (g > core[p]) core[p] = g;
+                }
+        }
+        return (core, fringe);
+    }
+
+    /// <summary>The furthest the domain warp moves a sample, in heightmap pixels: its two octaves.</summary>
+    private const double WarpReach = 46;
+
+    /// <summary>Province pixels to a cell of <see cref="BankCalm"/>'s grid.</summary>
+    private const int CalmCell = 4;
+
+    /// <summary>
+    /// Distance to the nearest <see cref="TerrainClass.Floodplains"/> pixel on a coarse grid, as a
+    /// share of <paramref name="reach"/> province pixels. Null when the map has none.
+    /// </summary>
+    private static (float[]? Field, int Width, int Height) BankCalm(
+        TerrainClass[] terrain, int pWidth, int pHeight, double reach)
+    {
+        int w = (pWidth + CalmCell - 1) / CalmCell, h = (pHeight + CalmCell - 1) / CalmCell;
+        var away = new byte[w * h];
+        Array.Fill(away, (byte)1);
+        bool any = false;
+        for (int i = 0; i < terrain.Length; i++)
+            if (terrain[i] == TerrainClass.Floodplains)
+            {
+                away[i / pWidth / CalmCell * w + i % pWidth / CalmCell] = 0;
+                any = true;
+            }
+        if (!any) return (null, 0, 0);
+
+        int cells = Math.Clamp((int)Math.Ceiling(reach / CalmCell), 1, 250);
+        var distance = TerrainClassifier.DistanceToWater(away, w, h, cells);
+        var field = new float[w * h];
+        for (int i = 0; i < field.Length; i++) field[i] = Math.Min(1f, distance[i] / (float)cells);
+        return (field, w, h);
+    }
+
     /// <summary>
     /// Width of the transition where forest meets open ground, in pixels of a reference-width map.
     /// Vanilla's forest stands have crisp edges; at the biome band's 44 px the canopy washed over
@@ -1250,9 +1338,13 @@ public static class TerrainTextureWriter
     /// is ice inside the walls and tundra outside them; see <see cref="PolarIce"/>. Null keeps the
     /// ice sheet everywhere.
     /// </param>
+    /// <param name="streams">
+    /// rivers.png's palette indices at province resolution, or null. Read for the green banks of
+    /// streams through dry country.
+    /// </param>
     public static void WriteAll(string modDir, MapConfig cfg, TerrainClass[] terrain,
         KoppenClass[] climate, float[] elevation, ClimateField climateField, Rng rng, byte[]? riverWater = null,
-        byte[]? impassable = null)
+        byte[]? impassable = null, byte[]? streams = null)
     {
         string dir = Path.Combine(modDir, "gfx", "map", "terrain");
         Directory.CreateDirectory(dir);
@@ -1469,6 +1561,11 @@ public static class TerrainTextureWriter
         // offsets of its own: a new field would draw from rng.
         var polarIce = PolarIce.Create(terrain, impassable, climateField, pWidth, pHeight, cfg, interlockField);
 
+        // Nearness to the floodplain strips, 0 on them and 1 past the warp's reach; null without any.
+        var (bankCalm, calmW, calmH) = BankCalm(terrain, pWidth, pHeight, WarpReach * 2 * scaleX);
+
+        var (bankCore, bankFringe) = StreamBanks(streams, terrain, pWidth, pHeight, cfg, interlockField);
+
         var used = new bool[256];
         object gate = new();
 
@@ -1497,6 +1594,18 @@ public static class TerrainTextureWriter
                               + broadWarp.Noise2D(hx * fBroad, hy * fBroad) * 32.0;
                     double qy = warpField.Noise2D(hx * fWarp + 17.1, hy * fWarp - 11.3) * 14.0
                               + broadWarp.Noise2D(hx * fBroad + 23.4, hy * fBroad - 41.8) * 32.0;
+
+                    // The warp would copy a riverbank strip onto ground tens of pixels behind it, a
+                    // second strip running beside the first. Faded rather than switched off: an
+                    // edge between warped and unwarped ground draws a seam of its own.
+                    if (bankCalm is not null)
+                    {
+                        double calm = Smooth(Math.Clamp(Field.Sample(bankCalm, calmW, calmH,
+                            Math.Clamp((float)(hx * scaleX / CalmCell - 0.5), 0, calmW - 1),
+                            Math.Clamp((float)(hy * scaleY / CalmCell - 0.5), 0, calmH - 1)), 0, 1));
+                        qx *= calm;
+                        qy *= calm;
+                    }
 
                     double wx = hx + qx;
                     double wy = hy + qy;
@@ -1847,6 +1956,18 @@ public static class TerrainTextureWriter
                         double room = 1.0 - 0.5 / Math.Max(1e-6, 1.0 - bandShare);
                         double take = Math.Min(ecoTake, Math.Max(0, room));
                         if (take > 0.002) blend = TerrainPalette.Merge(blend, ecoShifted, take);
+                    }
+
+                    // Green banks on the streams of dry country. Read where the pixel is, not where
+                    // the warp puts it: the water is drawn on the map's own course.
+                    if (bankFringe is not null && bankFringe[pHere] > 0)
+                    {
+                        float bx = Math.Clamp((float)(hx * scaleX), 0, pWidth - 1);
+                        float by = Math.Clamp((float)(hy * scaleY), 0, pHeight - 1);
+                        double fringe = Field.Sample(bankFringe, pWidth, pHeight, bx, by);
+                        double core = Field.Sample(bankCore!, pWidth, pHeight, bx, by);
+                        if (fringe > 0.02) blend = TerrainPalette.Merge(blend, TerrainPalette.StreamFringe(), fringe);
+                        if (core > 0.02) blend = TerrainPalette.Merge(blend, TerrainPalette.StreamBank(nB, nC), core);
                     }
 
                     // The gradient is read at the *unwarped* position on purpose. Everything else

@@ -224,7 +224,7 @@ public static class DesertWalls
     /// <see cref="Koppen.Terrain"/> paints cold desert as steppe and hot steppe as drylands, and a
     /// wall over grass reads as a mistake (seen on a tectonic world 2026-12-11: a cold basin at
     /// 37°N, dry enough for a wall, painted green). The walls' cold edge therefore follows the same
-    /// isotherm the sand does. Asked of <see cref="Koppen.Classify"/> itself, not restated, so the
+    /// isotherm the sand does. Asked of <see cref="ClimateField.Zone"/> itself, not restated, so the
     /// two cannot drift apart.
     /// </summary>
     private static float[] Dryness(ClimateField c, byte[] land, int width, int height)
@@ -234,8 +234,7 @@ public static class DesertWalls
         {
             for (int i = y * width, end = i + width; i < end; i++)
             {
-                if (land[i] == 0 || Koppen.Classify(c.WarmC[i], c.ColdC[i], c.MeanC[i], c.AnnualMm[i],
-                        c.SummerMm[i], c.WinterMm[i]) != KoppenClass.HotDesert)
+                if (land[i] == 0 || c.Zone(i) != KoppenClass.HotDesert)
                 {
                     d[i] = float.PositiveInfinity;
                     continue;

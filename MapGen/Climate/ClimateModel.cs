@@ -35,6 +35,38 @@ public sealed class ClimateField
     /// <summary>Heightmap value of the sea surface, in the same units as <see cref="MetresPerUnit"/>.</summary>
     public float SeaLevel { get; init; }
 
+    /// <summary>Local departures from the smooth field, read only by <see cref="Zone"/>. Null leaves
+    /// the zones on the field's own contours.</summary>
+    public ClimateTexture? Texture { get; init; }
+
+    /// <summary>
+    /// The Koppen class at one pixel: the one place the field is turned into a class, so the painted
+    /// ground, the walls and the previews all draw the same borders.
+    ///
+    /// The field is smooth on purpose, and a smooth field cut at a fixed threshold gives a border like
+    /// a ruled line: the hot/cold line ran along a parallel for a thousand pixels. The small local
+    /// departures here are what soil and slope do to a real biome edge. They stay out of the arrays
+    /// because everything else reading those wants the regional climate, and the terrain painter
+    /// measures how fast it changes to decide how wide to blend.
+    /// </summary>
+    public KoppenClass Zone(int index)
+    {
+        float warmer = 0f, wetter = 1f;
+        if (Texture is { } texture)
+        {
+            int x = index % Width, y = index / Width;
+            float gx = (x + 0.5f) * texture.Width / Width - 0.5f;
+            float gy = (y + 0.5f) * texture.Height / Height - 0.5f;
+            // Painted ground is the user's statement and keeps the edge the brush gave it.
+            float share = Painted is null ? 1f : 1f - Math.Clamp(Painted.At(x, y, Width, Height), 0f, 1f);
+            warmer = Field.Sample(texture.DeltaC, texture.Width, texture.Height, gx, gy) * share;
+            wetter = MathF.Exp(Field.Sample(texture.LogRain, texture.Width, texture.Height, gx, gy) * share);
+        }
+
+        return Koppen.Classify(WarmC[index] + warmer, ColdC[index] + warmer, MeanC[index] + warmer,
+            AnnualMm[index] * wetter, SummerMm[index] * wetter, WinterMm[index] * wetter);
+    }
+
     /// <summary>
     /// Warmest-month temperature at a point whose own (unblurred) heightmap value is
     /// <paramref name="elevation"/>, sampled at field coordinates (<paramref name="x"/>, <paramref name="y"/>).
@@ -51,8 +83,18 @@ public sealed class ClimateField
     }
 }
 
+/// <summary>Local temperature and log-rainfall departures on the climate's coarse grid.</summary>
+public sealed record ClimateTexture(float[] DeltaC, float[] LogRain, int Width, int Height);
+
 public static class ClimateModel
 {
+    // Zone-border texture. The noise peaks near these and is mostly within a third of them, which
+    // moves a border by tens of pixels without seeding islands of one climate deep inside another.
+    private const double TextureC = 2.5;
+    private const double TextureLogRain = 0.22;
+    /// <summary>Cycles across a reference-width map for the broadest octave.</summary>
+    private const double TextureFrequency = 24.0;
+
     private const int GridWidth = 1024;
     private const int Sweeps = 6;
     public const double LapseCPerKm = 6.5;
@@ -97,6 +139,7 @@ public static class ClimateModel
         public required int Width { get; init; }
         public required int Height { get; init; }
         public required bool Imported { get; init; }
+        public required ClimateTexture? Texture { get; init; }
         public required AzgaarClimate.Framing? Framing { get; init; }
         public required long PrepareMs { get; init; }
     }
@@ -117,8 +160,8 @@ public static class ClimateModel
 
         var targets = paint is null || paint.IsEmpty ? null : paint.Targets(b.CoarseWidth, b.CoarseHeight);
 
-        var field = Assemble(b.Config, b.PixelKm, b.CoarseKm, b.LandMask, b.July, b.January, b.AnnualC,
-            b.SeasonalRange, b.CoarseWidth, b.CoarseHeight, b.Width, b.Height, b.Imported, b.Framing,
+        var field = Assemble(b.Config, b.PixelKm, b.CoarseKm, b.LandMask, b.CoarseWater, b.July, b.January, b.AnnualC,
+            b.SeasonalRange, b.CoarseWidth, b.CoarseHeight, b.Width, b.Height, b.Imported, b.Framing, b.Texture,
             targets, b.MetresPerUnit, b.SeaLevel);
 
         if (!report) return field;
@@ -235,9 +278,34 @@ public static class ClimateModel
             Width = pw,
             Height = ph,
             Imported = imported is not null,
+            // Last, so its draws move nothing above. An imported climate has the export's own
+            // borders to agree with and is left on them.
+            Texture = imported is null ? BuildTexture(cw, ch, pw, rng) : null,
             Framing = framing,
             PrepareMs = sw.ElapsedMilliseconds,
         };
+    }
+
+    private static ClimateTexture BuildTexture(int width, int height, int fieldWidth, Rng rng)
+    {
+        var warmth = new SimplexNoise(rng);
+        var wetness = new SimplexNoise(rng);
+        var deltaC = new float[width * height];
+        var logRain = new float[width * height];
+        // A fixed size in province pixels, like the terrain classifier's patches.
+        double frequency = TextureFrequency / MapConfig.ReferenceProvinceWidth * fieldWidth / width;
+
+        Parallel.For(0, height, y =>
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int i = y * width + x;
+                deltaC[i] = (float)(TextureC * Field.Fbm(warmth, x * frequency, y * frequency, 5, gain: 0.5));
+                logRain[i] = (float)(TextureLogRain * Field.Fbm(wetness, x * frequency, y * frequency, 5, gain: 0.5));
+            }
+        });
+
+        return new ClimateTexture(deltaC, logRain, width, height);
     }
 
     /// <summary>
@@ -477,7 +545,14 @@ public static class ClimateModel
                         double oceanRecharge = OceanEvaporation + warmWaterBonus;
 
                         moisture[i] = (float)(remaining + (limit - remaining) * oceanRecharge);
-                        rain[i] = (float)condensed;
+
+                        // Not what falls on the sea (next to nothing) but what would fall were this
+                        // cell flat land. Nobody reads rain over open water; what does read it is the
+                        // shoreline, through the blur and upsample in Assemble, and an islet too small
+                        // to be land on this grid. Writing the sea's own figure here dried every coast.
+                        double onshore = Math.Clamp(perCell
+                            * Math.Max(0.15, 1.0 + convective * uplifts[i] * (0.3 + 0.7 * continentality[i])), 0, 1);
+                        rain[i] = (float)(condensed + remaining * onshore);
                         continue;
                     }
 
@@ -508,10 +583,38 @@ public static class ClimateModel
     private static double Saturation(double celsius)
         => Math.Clamp(Math.Pow(2.0, (celsius - 15.0) / 14.0), 0.05, 6.0);
 
+    /// <summary>
+    /// How much a sea cell counts in the rainfall blur against a land cell's 1. Small enough that a
+    /// coast takes its rain from the land behind it, not zero so that a cell with no land in reach
+    /// still has a value.
+    /// </summary>
+    private const float SeaRainWeight = 0.02f;
+
+    /// <summary>
+    /// Blurs rainfall along the land rather than across the shoreline. A plain blur averages the sea
+    /// into every coast, some 50 province pixels deep at vanilla size; with the sea near zero that
+    /// cut coastal rain by a third and rimmed forests with steppe and desert.
+    /// </summary>
+    private static float[] BlurOverLand(float[] rain, byte[] land, int width, int height, int radius)
+    {
+        var weighted = new float[rain.Length];
+        var weight = new float[rain.Length];
+        for (int i = 0; i < rain.Length; i++)
+        {
+            weight[i] = land[i] != 0 ? 1f : SeaRainWeight;
+            weighted[i] = rain[i] * weight[i];
+        }
+
+        weighted = Field.Blur(weighted, width, height, radius, 3);
+        weight = Field.Blur(weight, width, height, radius, 3);
+        for (int i = 0; i < weighted.Length; i++) weighted[i] /= weight[i];
+        return weighted;
+    }
+
     private static ClimateField Assemble(MapConfig cfg, float[] pixelKm, float[] coarseKm,
-        byte[] landMask, float[] julyRain, float[] januaryRain, float[] annualC,
+        byte[] landMask, byte[] coarseWater, float[] julyRain, float[] januaryRain, float[] annualC,
         float[] seasonalRange, int cw, int ch, int pw, int ph, bool imported,
-        AzgaarClimate.Framing? framing, ClimatePaintTargets? paint = null,
+        AzgaarClimate.Framing? framing, ClimateTexture? texture, ClimatePaintTargets? paint = null,
         double metresPerUnit = 0, float seaLevel = 0)
     {
         // The blur is there to take the grain off our own advection sweeps, which resolve rainfall
@@ -525,8 +628,8 @@ public static class ClimateModel
 
         var meanUp = Field.Upsample(Field.Blur(annualC, cw, ch, tempBlur, 3), cw, ch, pw, ph);
         var rangeUp = Field.Upsample(Field.Blur(seasonalRange, cw, ch, 3, 3), cw, ch, pw, ph);
-        var julyUp = Field.Upsample(Field.Blur(julyRain, cw, ch, rainBlur, 3), cw, ch, pw, ph);
-        var januaryUp = Field.Upsample(Field.Blur(januaryRain, cw, ch, rainBlur, 3), cw, ch, pw, ph);
+        var julyUp = Field.Upsample(BlurOverLand(julyRain, coarseWater, cw, ch, rainBlur), cw, ch, pw, ph);
+        var januaryUp = Field.Upsample(BlurOverLand(januaryRain, coarseWater, cw, ch, rainBlur), cw, ch, pw, ph);
 
         var coarseKmUp = Field.Upsample(coarseKm, cw, ch, pw, ph);
         var latitude = Latitudes(cfg, ph, framing);
@@ -629,6 +732,7 @@ public static class ClimateModel
         return new ClimateField
         {
             Painted = paint is null ? null : new ClimatePaintInfluence(paint.Width, paint.Height, paint.Weight),
+            Texture = texture,
             Width = pw,
             Height = ph,
             MeanC = mean,

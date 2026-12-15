@@ -16,8 +16,9 @@ namespace Ck3MapGen.Emit;
 /// region, not a patch that repeats every hundred pixels.
 ///
 /// So this runs an order of magnitude coarser than <c>nA</c> and is consulted only for that
-/// choice. Two octaves rather than three: the point is the broad shape of a region, and fine
-/// detail on top of it would only reintroduce the patchiness this exists to remove.
+/// choice. Four octaves, down to patches about 125 pixels across: with two, a whole steppe fitted
+/// inside one tone and read as a carpet, where vanilla's paint turns from green to ochre to rust
+/// every few counties (rendered side by side 2026-12-14).
 /// </summary>
 public static class ZoneField
 {
@@ -47,6 +48,6 @@ public static class ZoneField
     private static double Sample(SimplexNoise field, double x, double y, double ox, double oy)
     {
         const double f = Cycles / MapConfig.ReferenceProvinceWidth;
-        return Math.Clamp(Field.Fbm(field, x * f + ox, y * f + oy, 2) * 0.5 + 0.5, 0, 1);
+        return Math.Clamp(Field.Fbm(field, x * f + ox, y * f + oy, 4, gain: 0.75) * 0.5 + 0.5, 0, 1);
     }
 }

@@ -144,6 +144,11 @@ public static partial class ContentWriter
                 baronyCount, report: true);
         });
 
+        // The green banks of rivers through dry country. Before anything social, unlike the
+        // cultivation below: a flooding river is why the valley was settled.
+        Core.Stage.Time("floodplains", () => MapGen.FloodPlains.Apply(cfg, provinces, order,
+            baronyCount, landCount, riverCount, terra.MajorRiversList, terrain, provinceTerrain));
+
         var vocabulary = Core.Stage.Time("vanilla vocabulary", () => MapGen.VanillaVocabulary.Read(gameDir));
 
         if (!vocabulary.IsUsable)

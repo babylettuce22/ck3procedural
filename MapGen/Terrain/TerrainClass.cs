@@ -199,7 +199,10 @@ public static class TerrainClassifier
         // arms, inlets and a range of sizes, which is what a real biome boundary looks like.
         var warpField = new SimplexNoise(rng);
         double warpFrequency = 11.0 / reference;
-        double warpAmplitude = reference * 0.014;
+        // Amplitude times frequency is how hard the warp stretches space, and the noise's slope peaks
+        // near 7 per cycle. At 0.014 the product was 0.15, so the warp folded over itself and drew the
+        // forests as marbled-paper swirls. 0.004 keeps the worst stretch near a third.
+        double warpAmplitude = reference * 0.004;
 
         double Patch(SimplexNoise noise, double px, double py, double frequency)
         {
@@ -226,8 +229,7 @@ public static class TerrainClassifier
                     continue;
                 }
 
-                var zone = Koppen.Classify(climate.WarmC[i], climate.ColdC[i], climate.MeanC[i],
-                    climate.AnnualMm[i], climate.SummerMm[i], climate.WinterMm[i]);
+                var zone = climate.Zone(i);
 
                 var biome = AzgaarBiome.Kind.Unknown;
                 if (biomeTable is not null)
@@ -291,9 +293,8 @@ public static class TerrainClassifier
                 // to be stamped on every pixel within FloodplainReach of a course, which at map
                 // scale reads as a coloured seam tracing each river rather than as a valley floor.
                 // The heightmap already carves the valley and rivers.png already draws the water,
-                // so the paint added nothing but a stripe. TerrainClass.Floodplains stays in the
-                // vocabulary — CK3 accepts it and it is a valid hand-authored choice — but nothing
-                // assigns it now.
+                // so the paint added nothing but a stripe. FloodPlains places it
+                // later, on some banks of the rivers through dry country only.
 
                 // Beaches hug the coast, with a noisy inland edge so the shore is not a uniform
                 // ribbon. Only below the hill line — a cliff coast is not a beach.

@@ -131,13 +131,7 @@ public static class PreviewRenderer
         var koppen = new KoppenClass[n];
         Parallel.For(0, n, i =>
         {
-            koppen[i] = Koppen.Classify(
-                climate.WarmC[i],
-                climate.ColdC[i],
-                climate.MeanC[i],
-                climate.AnnualMm[i],
-                climate.SummerMm[i],
-                climate.WinterMm[i]);
+            koppen[i] = climate.Zone(i);
         });
 
         return Downsample(cfg.ProvinceWidth, cfg.ProvinceHeight, i => Koppen.Colour(koppen[i]));
@@ -766,6 +760,11 @@ public static class PreviewRenderer
         var provinceTerrain = Emit.ContentWriter.ProvinceTerrain(
             cfg, result.Provinces, result.ProvinceOrder, result.Terrain.Terrain,
             result.ProvinceElevation, result.LandCount, result.BaronyCount);
+
+        // The vote only: the raster here is the generation's own, and painting it is the write's job.
+        MapGen.FloodPlains.Apply(cfg, result.Provinces, result.ProvinceOrder, result.BaronyCount,
+            result.LandCount, result.RiverCount, result.Terra.MajorRiversList,
+            result.Terrain.Terrain, provinceTerrain, paint: false);
 
         var development = MapGen.Development.ForCounties(
             counties, provinceTerrain, cfg, new Rng(cfg.Seed ^ 0x0DE7), null, result.Azgaar);

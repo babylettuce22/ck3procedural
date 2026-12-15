@@ -213,34 +213,24 @@ public static class TerrainPalette
     }
 
     /// <summary>
-    /// Where along <paramref name="set"/> a selector sits, as the two neighbouring entries and how
-    /// far toward the second it is (0..1, smoothstepped). Weighting them 1 - t and t makes a
-    /// partition of unity: crossing from one entry to the next is a cross-fade with both present,
-    /// never a pick that fades to nothing at the seam and lets a third material show through.
-    ///
-    /// The selector is spread through its own distribution first — the palette selectors are
-    /// fBm and cluster around 0.5 with sigma ~0.15 (mosaic-noise measure), so laid on the raw
-    /// value the middle entry would take most of the ground and the ends almost none.
-    /// </summary>
-    private static (byte A, byte B, double T) CrossFade(ReadOnlySpan<byte> set, double n)
-    {
-        double p = Math.Clamp(Spread(n) * set.Length - 0.5, 0, set.Length - 1);
-        int i = Math.Min((int)p, set.Length - 2);
-        double t = p - i;
-        return (set[i], set[i + 1], t * t * (3.0 - 2.0 * t));
-    }
-
-    /// <summary>
     /// A palette selector spread through its own distribution to roughly uniform 0..1 (a logistic
     /// stand-in for the normal CDF). Weights laid on the raw value barely move: the selectors are
     /// fBm and cluster around 0.5.
     /// </summary>
     private static double Spread(double n) => 1.0 / (1.0 + Math.Exp(-1.702 * (n - 0.5) / SelectorSpread));
 
+    /// <summary><see cref="Spread"/> for the regional axes, which cluster tighter about 0.5.</summary>
+    private static double ZoneSpread(double n) => 1.0 / (1.0 + Math.Exp(-1.702 * (n - 0.5) / ZoneSigma));
+
+    /// <summary>Spread of a <see cref="ZoneField"/> axis about 0.5.</summary>
+    private const double ZoneSigma = 0.12;
+
+    /// <summary>How far the local selectors push a regional axis about, so a patch of steppe or
+    /// drylands has a ragged edge instead of an airbrushed one.</summary>
+    private const double ZoneFrayA = 0.55, ZoneFrayB = 0.3;
+
     /// <summary>Spread of the jittered nA/nB selectors about 0.5 (mosaic-noise measure, plus jitter).</summary>
     private const double SelectorSpread = 0.15;
-
-    private static readonly byte[] DrylandGround = [DrylandsGrassy, Drylands01, DrylandsCracked];
 
     /// <summary>
     /// A family's lowland ground: three fixed materials and the share of the lowland weight each
@@ -890,49 +880,23 @@ public static class TerrainPalette
                     byte low2 = steppe.Lowlands[2];
                     byte low3 = steppe.Lowlands[3];
 
-                    // Steppe read as uniform because it was drawn the same way everywhere: one
-                    // rotating lowland pair under steppe_grass. Vanilla varies it by *region* —
-                    // mostly a shifting mix of the base and its three lowland variants with the
-                    // base generally leading, but with occasional large patches where one variant
-                    // takes half the ground, and rarer stretches where steppe_bushes takes about
-                    // three quarters of it. All four gen_ variants are named here rather than
-                    // rotated through LowlandPair, so the mix varies in *proportion* everywhere
-                    // instead of swapping which two materials are on show.
-                    //
-                    // The regimes ride the coarsest selector, so they arrive as patches a hundred
-                    // pixels across, and they are bumps rather than thresholds: a regime that
-                    // switched on at a cut would put its whole palette in along one contour.
-                    // Clustering all 378 steppe provinces by their material mix returns four
-                    // well-balanced groups (120 / 87 / 99 / 72), and no one of them looks like the
-                    // biome average — which is why an average is the wrong thing to paint. They
-                    // separate along two axes, and both are reproduced here directly:
-                    //
-                    //   bushiness   steppe_bushes runs 0% in the eastern/Gobi provinces, ~8% in
-                    //               the open west, and 28-32% north of the Caucasus.
-                    //   lowland lead  gen_steppe_lowlands_02 carries the western steppe (23.3% of
-                    //               the biome overall, its heaviest single material) while
-                    //               gen_steppe_lowlands leads in the east (28.4% of that cluster).
-                    //
-                    // Two continuous axes rather than four discrete regimes because a regime that
-                    // switches puts its whole palette in along one contour; crossing these two
-                    // reaches all four measured looks and everything between them.
-                    // Both axes ride the shared zone field with a fifth of the local selector mixed
-                    // back in: the field is what makes the regimes arrive as regions the same size
-                    // on every map, and the local term keeps them from being flat inside.
-                    double bush = Ramp(0.8 * zoneA + 0.2 * nA, 0.45, 0.20);
-                    double west = Ramp(0.8 * zoneB + 0.2 * nB, 0.50, 0.18);
+                    // Vanilla's steppe is one terrain but not one ground: its paint turns from green
+                    // to straw to ochre to rust every few counties. Two regional axes lay those four
+                    // looks out. All are weights that slide, never picks, so no look arrives along
+                    // one contour; the local selectors mixed into the axes fray the patch edges.
+                    // Vanilla's shares of its steppe: lowlands_02 23%, bushes 16%, base 14%,
+                    // lowlands 11%, lowlands_03 10%, drylands grass and lowlands 11% together.
+                    double u = ZoneSpread(zoneA + ZoneFrayA * (nA - 0.5) + ZoneFrayB * (nB - 0.5));
+                    double v = ZoneSpread(zoneB + ZoneFrayA * (nB - 0.5) + ZoneFrayB * (nC - 0.5));
+                    double rust = Ramp(0.5 * Spread(nA) + 0.2 * Spread(nB) + 0.3 * (1 - u), 0.60, 0.20);
 
                     return Mix(
-                        low2, (byte)Math.Clamp(30 + 120 * west + 55 * nB, 0, 255),
-                        low1, (byte)Math.Clamp(12 + 60 * (1.0 - west) + 45 * nC, 0, 255),
-                        SteppeBushes, (byte)Math.Clamp(4 + 110 * bush + 30 * nA, 0, 255),
-                        steppeBase, (byte)Math.Clamp(38 + 25 * (1.0 - bush) + 45 * (1.0 - nC), 0, 255),
-                        low3, (byte)Math.Clamp(18 + 45 * (1.0 - west) + 40 * (1.0 - nB), 0, 255),
-                        // drylands_01_grassy is 12.6% of the bushy cluster and steppe_rocks 4.6%
-                        // of the dense one; steppe_grass, which used to hold this slot, is 0.06%
-                        // of vanilla's steppe and was the wrong texture to lean on.
-                        nC < 0.55 ? DrylandsGrassy : SteppeRocks,
-                            (byte)Math.Clamp((26 + nC * 30) * CutConfidence(nC, 0.55), 0, 255)
+                        low2, (byte)Math.Clamp(16 + 130 * v * (1 - 0.5 * u) + 30 * nB, 0, 255),
+                        SteppeBushes, (byte)Math.Clamp(6 + 115 * u * (1 - 0.5 * v) + 20 * nA, 0, 255),
+                        low1, (byte)Math.Clamp(8 + 112 * (1 - u) * (1 - v) + 20 * nC, 0, 255),
+                        steppeBase, (byte)Math.Clamp(34 + 35 * (1.0 - nC) + 25 * v, 0, 255),
+                        low3, (byte)Math.Clamp(14 + 125 * rust + 20 * (1 - nB), 0, 255),
+                        DrylandsGrassy, (byte)Math.Clamp(85 * Ramp(u, 0.6, 0.25) * Ramp(Spread(nB), 0.5, 0.3), 0, 255)
                     );
                 }
 
@@ -947,34 +911,33 @@ public static class TerrainPalette
                     // Rendered against vanilla (ck3devtools/TerrainRender), vanilla's hand-painted
                     // masks have neither — its variants overlap and fade through each other.
                     //
-                    // Each lowland rides a selector at its own scale: tan on nA (~100 px), olive
-                    // on nB (~40 px), dark olive on nC (~18 px). Tying two of them to one selector
-                    // in opposition doubled the broad light/dark swing. Patch-scale brightness
-                    // (band-passed, drylands interior, seed 4242) went from 2.09/2.88/3.79 at
-                    // 2-4/4-8/8-16 u to 1.34/1.99/2.98 against vanilla's 1.40/1.70/1.96.
+                    // Which of them leads is regional: olive grass, tan, dark brown or orange soil,
+                    // turning over every few counties as vanilla's Sahel does. Fixed shares
+                    // everywhere made it one brown carpet however the fine selectors mottled it.
+                    // Those still mottle inside each patch and fray its edges. Vanilla's shares of
+                    // its drylands: grassy 25%, lowlands 14%, _02 13%, _03 11%, drylands_01 9%.
                     //
                     // gen_drylands_base is left out: the darkest of the family and 1% of vanilla's
-                    // drylands lowland weight (85/86/87 are 38/34/27%).
+                    // drylands lowland weight.
+                    double u = ZoneSpread(zoneA + ZoneFrayA * (nA - 0.5) + ZoneFrayB * (nB - 0.5));
+                    double v = ZoneSpread(zoneB + ZoneFrayA * (nB - 0.5) + ZoneFrayB * (nC - 0.5));
                     double uA = Spread(nA), uB = Spread(nB);
-                    var (dirtA, dirtB, dirtT) = CrossFade(DrylandGround, nB);
-                    double dirt = 50 + nB * 30;
 
-                    // medi_dry_mud and plains_01_dry_mud are the sun-baked flats between the scrub,
-                    // and together are 0.70% of vanilla's painted weight — more than the entire
-                    // farmland family. Both were previously unreachable: medi_dry_mud sat in the
-                    // drylands accent list, which this case never consults, and plains_01_dry_mud
-                    // only appeared under Floodplains, which nothing assigns.
+                    // drylands_01_grassy carries a bright tuft that repeats every tile, so a patch of
+                    // it alone shows as a dot grid from the air. It thins into tan
+                    // lowland through its own patch, which breaks the rows up. Tan because the two
+                    // are equally bright: swapped with the darker olive lowland it read as camo.
+                    double olive = u * (1 - 0.35 * v), tuft = Ramp(0.5 * uB + 0.5 * Spread(nC), 0.42, 0.45);
+
                     return Mix(
-                        DrylandsLowlands, (byte)(50 + 90 * uA),
-                        DrylandsLowlands02, (byte)(30 + 100 * uB),
-                        DrylandsLowlands03, (byte)(20 + 90 * Spread(nC)),
-                        dirtA, (byte)(dirt * (1.0 - dirtT)),
-                        dirtB, (byte)(dirt * dirtT),
-                        nC < 0.3 ? DesertCracked : nC < 0.5 ? MediDryMud
-                            : nC < 0.68 ? PlainsDryMud : dry.Hills,
-                        (byte)((25 + nC * 25) * Math.Min(CutConfidence(nC, 0.3),
-                            Math.Min(CutConfidence(nC, 0.5), CutConfidence(nC, 0.68)))
-                            * (nC < 0.68 ? 1.0 : hillTex))
+                        DrylandsGrassy, (byte)(14 + 125 * olive * (0.35 + 0.65 * tuft) + 28 * uB),
+                        DrylandsLowlands, (byte)(30 + 40 * v + 50 * olive * (1 - tuft) + 36 * uA),
+                        DrylandsLowlands02, (byte)(18 + 55 * (1 - v) * (1 - 0.3 * u) + 34 * uB),
+                        DrylandsLowlands03, (byte)(14 + 65 * (1 - u) * (1 - 0.4 * v) + 36 * Spread(nC)),
+                        Drylands01, (byte)(150 * Ramp(v * (1 - u), 0.32, 0.28) * (0.4 + 0.6 * uA)),
+                        // The sun-baked flats between the scrub, and stone where the ground breaks.
+                        nC < 0.5 ? MediDryMud : dry.Hills,
+                        (byte)((20 + nC * 25) * CutConfidence(nC, 0.5) * (nC < 0.5 ? 1.0 : hillTex))
                     );
                 }
 
@@ -1087,6 +1050,20 @@ public static class TerrainPalette
                 }
         }
     }
+
+    /// <summary>
+    /// The green along a stream through dry country. In vanilla's drylands and desert the few pixels
+    /// beside a rivers.png line take meadow, plains and dark lowland grass, about a quarter of the
+    /// paint there on average and next to none of it 8 px away (measured 2026-12-14).
+    /// </summary>
+    public static Blend StreamBank(double nB, double nC) => Mix(
+        PlainsNoisy, (byte)(70 + 40 * nC),
+        MediGrass, (byte)(55 + 50 * nB),
+        Families[(int)Climate.Tropical].Lowlands[2], (byte)(50 + 30 * (1 - nC)),
+        DrylandsGrassy, 25);
+
+    /// <summary>The olive grass that fades a <see cref="StreamBank"/> into the ground behind it.</summary>
+    public static Blend StreamFringe() => Single(DrylandsGrassy);
 
     /// <summary>
     /// A sea cliff: bare rock, the climate's own hill stone under it, and the family's mountain

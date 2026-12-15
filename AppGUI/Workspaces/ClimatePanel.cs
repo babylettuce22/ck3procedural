@@ -1013,7 +1013,7 @@ public sealed class ClimatePanel : UserControl
                         int j = sy * pw + sx, i = y * w + x;
                         var cls = terrain.LandMask[j] == 0
                             ? KoppenClass.Ocean
-                            : Koppen.Classify(f.WarmC[j], f.ColdC[j], f.MeanC[j], f.AnnualMm[j], f.SummerMm[j], f.WinterMm[j]);
+                            : f.Zone(j);
                         classes[i] = cls;
                         var c = Koppen.Colour(cls);
                         rgb[i * 3] = c.R; rgb[i * 3 + 1] = c.G; rgb[i * 3 + 2] = c.B;

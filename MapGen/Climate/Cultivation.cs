@@ -275,18 +275,21 @@ public static class Cultivation
     }
 
     /// <summary>Ground a plough can be put through.</summary>
-    private static bool IsArable(TerrainClass t) => t is TerrainClass.Plains
-        or TerrainClass.Floodplains or TerrainClass.Drylands or TerrainClass.Forest
+    /// <remarks>
+    /// Not floodplains, though nothing is more arable: they are already the rich ground, they are
+    /// rare, and being the best watered they would fill the farmland quota first. A farmland
+    /// barony is also repainted whole, which would bury the strip along the river.
+    /// </remarks>
+    private static bool IsArable(TerrainClass t) => t is TerrainClass.Plains or TerrainClass.Drylands or TerrainClass.Forest
         or TerrainClass.Steppe or TerrainClass.Wetlands or TerrainClass.Hills;
 
     /// <summary>
-    /// How much the existing ground wants to be a field. River bottom land first, then open plain;
+    /// How much the existing ground wants to be a field. Open plain first;
     /// hills and marsh are farmable but last in line, which keeps terraces and drained fen as the
     /// exceptions they should be.
     /// </summary>
     private static double Bonus(TerrainClass t) => t switch
     {
-        TerrainClass.Floodplains => 1.2,
         TerrainClass.Plains => 1.0,
         TerrainClass.Drylands => 0.4,
         TerrainClass.Forest => 0.3,
