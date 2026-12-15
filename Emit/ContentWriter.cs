@@ -425,6 +425,10 @@ public static partial class ContentWriter
                 () => InteractionWriter.PatchSchemeInteractions(modDir, gameDir));
 
         if (cfg.EnableWilderness)
+            Core.Stage.Time("dummy deaths",
+                () => DummyDeathWriter.WriteAll(modDir, gameDir));
+
+        if (cfg.EnableWilderness)
             Core.Stage.Time("culture divergence",
                 () => CultureEmergenceWriter.PatchDivergence(modDir, gameDir));
 
