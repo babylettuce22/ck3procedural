@@ -143,7 +143,9 @@ Redo (Ctrl+Y), Discard included; Escape cancels a drag in progress, and otherwis
 
 The Plates view tints each plate and draws an arrow from its middle for where it is heading, on
 the finished world and on every frame while a run is watched. Frames are dressed with the same
-preview stages as the finished world, so the picture keeps its look when the run ends; while a
+preview stages as the finished world, so the picture keeps its look when the run ends. The grid
+wraps but the map does not, so the finished world is cut where its edges cross the most sea; when
+that is not where the run began, the last frame slides across to the new edges as the finished world fades in over it. While a
 run goes, the log and the CK3 chips belong to the last finished world and are greyed. Keys: F5
 runs the plates, Space pauses a run or plays the replay, and a double-click on a dial's name puts
 it back to its default.

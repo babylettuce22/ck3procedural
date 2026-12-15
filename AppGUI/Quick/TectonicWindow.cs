@@ -42,6 +42,7 @@ internal sealed partial class TectonicWindow : ChromeForm
     private readonly List<PlateFrame> _frames = [];
     private PlateFrame? _liveFrame;
     private (int X, int Y) _liveRoll;
+    private (int X, int Y)? _shownLiveRoll;   // the seams of the live frame on the map; null when it shows anything else
     private bool _running;
     private int _runningSteps;
     private int _replayAt = -1;
@@ -620,6 +621,7 @@ internal sealed partial class TectonicWindow : ChromeForm
         _runNote = note;
         _runningSteps = toStep;
         _liveFrame = null;
+        _shownLiveRoll = null;
         // Going on from a run keeps its map seams, so the picture does not jump as it starts.
         // A hand-made start keeps the map's own seams from the first frame.
         _liveRoll = keepSeams ? _roll : settings.Start is not null ? (0, 0) : (-1, -1);
@@ -687,6 +689,13 @@ internal sealed partial class TectonicWindow : ChromeForm
         ShowLog();
     }
 
+    /// <summary>How far the world moves, in map widths and heights, between two choices of seams. The grid wraps, so the short way round.</summary>
+    private static PointF SeamShift((int X, int Y) from, (int X, int Y) to, int w, int h)
+    {
+        static float Short(int cells, int n) => (((cells % n) + n + n / 2) % n - n / 2) / (float)n;
+        return new PointF(Short(from.X - to.X, w), Short(from.Y - to.Y, h));
+    }
+
     /// <summary>The land changed: redraw from the cached run, and tell the page.</summary>
     private void LandChanged()
     {
@@ -732,7 +741,18 @@ internal sealed partial class TectonicWindow : ChromeForm
                 if (_drawCts == cts) _finalDrawing = false;
                 if (cts.IsCancellationRequested) { task.Result.image.Dispose(); return; }
                 if (_arranging) { task.Result.image.Dispose(); return; }   // the start being arranged keeps the map
-                _map.SetImage(task.Result.image);
+                // The watched frames keep the seams the run began with, but the finished world is cut
+                // where its own land leaves the most sea, usually somewhere else by then. Swapped
+                // straight in, the same world jumps sideways and reads as a different one, so the
+                // last frame slides across to the new seams as the finished world fades in over it.
+                if (_shownLiveRoll is { } from && _sim is not null && _map.Image is { } last)
+                {
+                    var by = SeamShift(from, _roll, _sim.W, _sim.H);
+                    HandedOver?.Invoke(last, task.Result.image, by);
+                    _map.SlideTo(task.Result.image, by);
+                }
+                else _map.SetImage(task.Result.image);
+                _shownLiveRoll = null;
                 _map.Overlay = null;
                 _shownStep = -1;
                 _shownView = view;
@@ -832,6 +852,7 @@ internal sealed partial class TectonicWindow : ChromeForm
                     return;
                 }
                 _map.SetImage(task.Result.Item1);
+                _shownLiveRoll = live ? roll : null;
                 _shownStep = frame.Step;
                 _shownView = view;
                 if (view == View.Plates) DrawPlatesOver(task.Result.fields);
@@ -1063,8 +1084,10 @@ internal sealed partial class TectonicWindow : ChromeForm
     // ================================================================ for tools/TectonicWindowChecks
 
     /// <summary>Whether a run, a redraw or the replay is still going.</summary>
-    internal bool Busy => _running || _finalDrawing || _frameDrawing || _replaying
+    internal bool Busy => _running || _map.Sliding || _finalDrawing || _frameDrawing || _replaying
                           || (_arranging && (_forecastDirty || _forecastBusy));
+    /// <summary>The last live frame, the finished world replacing it, and how far the frame was slid (in map widths and heights).</summary>
+    internal event Action<Bitmap, Bitmap, PointF>? HandedOver;
     internal int FrameCount => _frames.Count;
     internal bool HasPreview => _map.Image is not null;
     internal bool PendingRun => Pending;
@@ -1267,6 +1290,7 @@ internal sealed partial class TectonicWindow : ChromeForm
             BackColor = Theme.Dark ? Color.FromArgb(16, 21, 28) : Color.FromArgb(220, 227, 234);
             _run.LinkClicked += (_, _) => Pending?.Invoke();
             _run.Font = Small;
+            _slide.Tick += (_, _) => SlideTick();
             Controls.Add(_run);
         }
 
@@ -1275,7 +1299,75 @@ internal sealed partial class TectonicWindow : ChromeForm
             var old = _image;
             _image = image;
             old?.Dispose();
+            EndSlide();
             Invalidate();
+        }
+
+        private const int SlideMs = 1100;
+        private readonly System.Windows.Forms.Timer _slide = new() { Interval = 15 };
+        private readonly System.Diagnostics.Stopwatch _slideClock = new();
+        private Bitmap? _slideFrom;   // the picture being left, while a slide goes
+        private PointF _slideBy;
+
+        public bool Sliding => _slideFrom is not null;
+
+        /// <summary>
+        /// Replaces the picture with one of the same world moved by <paramref name="by"/> (in map
+        /// widths and heights, wrapping round the edges): the two move together, the new one fading
+        /// in over the old, so every place can be followed to where it ends up.
+        /// </summary>
+        public void SlideTo(Bitmap image, PointF by)
+        {
+            EndSlide();
+            if (_image is null || by.IsEmpty) { SetImage(image); return; }
+            _slideFrom = _image;
+            _image = image;
+            _slideBy = by;
+            _slideClock.Restart();
+            _slide.Start();
+            Invalidate();
+        }
+
+        private void EndSlide()
+        {
+            _slide.Stop();
+            _slideFrom?.Dispose();
+            _slideFrom = null;
+        }
+
+        private void SlideTick()
+        {
+            if (_slideClock.ElapsedMilliseconds >= SlideMs) EndSlide();
+            Invalidate();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { EndSlide(); _slide.Dispose(); }
+            base.Dispose(disposing);
+        }
+
+        private void DrawMap(Graphics g, Bitmap image)
+        {
+            if (_slideFrom is null) { g.DrawImage(image, ClientRectangle); return; }
+            float t = Math.Min(1f, _slideClock.ElapsedMilliseconds / (float)SlideMs);
+            float eased = t * t * (3 - 2 * t);
+            DrawWrapped(g, _slideFrom, _slideBy.X * eased, _slideBy.Y * eased, 1f);
+            DrawWrapped(g, image, _slideBy.X * (eased - 1), _slideBy.Y * (eased - 1), eased);
+        }
+
+        private void DrawWrapped(Graphics g, Bitmap image, float offsetX, float offsetY, float alpha)
+        {
+            int w = ClientSize.Width, h = ClientSize.Height;
+            if (w < 1 || h < 1) return;
+            int dx = (int)MathF.Round(offsetX * w), dy = (int)MathF.Round(offsetY * h);
+            // Tiled sampling, so the copies meet without a pale line between them.
+            using var wrap = new System.Drawing.Imaging.ImageAttributes();
+            wrap.SetWrapMode(WrapMode.Tile);
+            wrap.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix { Matrix33 = alpha });
+            for (int y = dy > 0 ? dy - h : dy; y < h; y += h)
+                for (int x = dx > 0 ? dx - w : dx; x < w; x += w)
+                    g.DrawImage(image, new Rectangle(x, y, w, h), 0, 0, image.Width, image.Height, GraphicsUnit.Pixel, wrap);
         }
 
         protected override void OnLayout(LayoutEventArgs levent)
@@ -1295,11 +1387,12 @@ internal sealed partial class TectonicWindow : ChromeForm
             {
                 g.InterpolationMode = InterpolationMode.HighQualityBilinear;
                 g.PixelOffsetMode = PixelOffsetMode.Half;
-                g.DrawImage(_image, ClientRectangle);
+                DrawMap(g, _image);
             }
             using var border = new Pen(Theme.Border);
             g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
-            if (_overlay is not null) Note(g, _overlay, left: true, Theme.Border);
+            if (Sliding) Note(g, "Moving the map so its edges fall in open sea", left: true, Theme.Border);
+            else if (_overlay is not null) Note(g, _overlay, left: true, Theme.Border);
             // Room at the right of the note for the link, which is a control laid over it.
             if (_pending is not null) Note(g, _pending, left: false, Theme.NoticeBorder, room: _run.PreferredWidth + Dpi.S(8));
             Decorate?.Invoke(g, ClientRectangle);
