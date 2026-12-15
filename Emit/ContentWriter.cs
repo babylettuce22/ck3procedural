@@ -855,6 +855,13 @@ public static partial class ContentWriter
 
         static string F(double v) => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
 
+        // A renamed vanilla title drops its cultural names: they would show in place of the new one.
+        void WriteInherited(Title title)
+        {
+            foreach (string field in title.InheritedFields)
+                if (!title.Renamed || !field.StartsWith("cultural_names", StringComparison.Ordinal)) jb.Token(field);
+        }
+
         // The depth argument is gone: the builder tracks it, so the de jure tree is walked without
         // the recursion also having to carry its own indentation.
         void Write(Title title)
@@ -868,7 +875,7 @@ public static partial class ContentWriter
                     // `province` is the only barony key here. Wonders are placed by province history
                     // (see WriteProvinceHistory) — landed_titles has no special_building key.
                     jb.Field("province", title.ProvinceId);
-                    foreach (string field in title.InheritedFields) jb.Token(field);
+                    WriteInherited(title);
                 }
                 else
                 {
@@ -906,7 +913,7 @@ public static partial class ContentWriter
                     // A vanilla title's own declaration — cultural names, succession flags, its
                     // creation trigger — ahead of the children this map gives it. Empty for a
                     // generated title. See VanillaTitles.
-                    foreach (string field in title.InheritedFields) jb.Token(field);
+                    WriteInherited(title);
 
                     // The capital first: for a county that is the whole declaration of its seat,
                     // since baronies carry no capital field. Write-time order only.
@@ -2097,10 +2104,13 @@ public static partial class ContentWriter
                 continue;
             }
 
-            if (!title.Inherited && SilkRoad.ReservedCountyKeys.Contains(title.Key))
+            // A vanilla title renamed in the editor is the same case: vanilla's key, our name.
+            if (title.Renamed || !title.Inherited && SilkRoad.ReservedCountyKeys.Contains(title.Key))
             {
                 reservedLoc.AddBuilt(title.Key, name);
                 reservedLoc.AddBuilt($"{title.Key}_adj", name);
+                if (title.Tier == "b" && title.ProvinceId > 0)
+                    loc.AddBuilt($"prov_{title.ProvinceId}", name);
                 continue;
             }
 
@@ -2134,15 +2144,16 @@ public static partial class ContentWriter
         if (Titles.HegemonyOf(empires) is not null)
             crownLoc.Write(Path.Combine(modDir, "localization", "replace", "english", "gen_hegemony_l_english.yml"));
 
-        if (named.Any(t => !t.Inherited && t.Tier != "h" && SilkRoad.ReservedCountyKeys.Contains(t.Key)))
-        {
-            Directory.CreateDirectory(Path.Combine(modDir, "localization", "replace", "english"));
-            reservedLoc.Write(Path.Combine(modDir, "localization", "replace", "english", ReservedTitleLocFile));
-        }
+        string reservedPath = Path.Combine(modDir, "localization", "replace", "english", ReservedTitleLocFile);
+        if (named.Any(t => t.Tier != "h" && (t.Renamed || !t.Inherited && SilkRoad.ReservedCountyKeys.Contains(t.Key))))
+            reservedLoc.Write(reservedPath);
+        // Left behind once the only renames in it were reverted, it would go on renaming.
+        else if (File.Exists(reservedPath)) File.Delete(reservedPath);
     }
 
-    /// <summary>Names and adjectives of generated counties that carry a vanilla key (the Silk Road's
-    /// bazaar counties), in localization/replace/english.</summary>
+    /// <summary>Names and adjectives this mod gives to vanilla keys, in localization/replace/english:
+    /// the Silk Road's bazaar counties, and vanilla titles renamed in the editor (which
+    /// <see cref="Core.LoadedWorld"/> writes here too).</summary>
     internal const string ReservedTitleLocFile = "gen_reserved_titles_l_english.yml";
 
     /// <summary>

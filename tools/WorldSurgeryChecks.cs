@@ -116,7 +116,10 @@ internal static class WorldSurgeryChecks
             Reject(() => new WorldSurgery(world).SetCharacterLine(lady, "father", child), "A parent born after their child is refused");
 
             // --- Titles ---------------------------------------------------------------------------
-            string empire = world.Titles.Keys.First(k => k[0] == 'e' && k.StartsWith("e_gen"));
+            // One from the map's own titles file. By file and not by an e_gen_ key: a world of
+            // vanilla titles has none of those.
+            string empire = world.Titles.Values.First(t => t.Key[0] == 'e' && !world.IsLandless(t.Key)
+                && t.File.Replace('\\', '/').EndsWith("00_landed_titles.txt", StringComparison.OrdinalIgnoreCase)).Key;
             s = new WorldSurgery(world);
             string kingdom = s.AddTitle('k', "Ünder Test", empire, county, (10, 200, 30));
             s.SetHolder(spare[1], child);

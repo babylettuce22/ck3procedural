@@ -79,6 +79,16 @@ public sealed class Title
     /// <summary>Vanilla's fields for an <see cref="Inherited"/> title, one per line; see
     /// <see cref="VanillaCatalog.TitleDef.Fields"/>.</summary>
     public IReadOnlyList<string> InheritedFields = [];
+
+    /// <summary>What the base game calls an <see cref="Inherited"/> title.</summary>
+    public string? VanillaName;
+
+    /// <summary>
+    /// A vanilla title the user has renamed. Its name is then written over the game's, and its
+    /// <c>cultural_names</c> are left out, since those outrank the name for holders of the
+    /// cultures they list.
+    /// </summary>
+    public bool Renamed => Inherited && !string.Equals(Name, VanillaName, StringComparison.Ordinal);
 }
 
 public static class Titles

@@ -1176,6 +1176,9 @@ public static class Program
             if (File.Exists(Path.Combine(modDir, "gui", "gen_debug_panel.gui")))
                 DebugPanel.WriteEventsTab(modDir, options.GameDir);
 
+            if (Core.RunLog.WroteFolder(modDir))
+                Core.RunLog.Append(modDir, Core.RunLog.GuiRewriteHeading, Core.RunLog.GameVersionLine(options.GameDir));
+
             return 0;
         }
 

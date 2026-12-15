@@ -68,7 +68,8 @@ public sealed partial class MainForm
             _start.SetDarkMode(_state.DarkMode);
         };
         _start.OpenWorldPicked += () => OpenGeneratedWorldAsync().Forget("open generated world");
-        _start.UpdateWorldPicked += () => UpdateOldWorldAsync().Forget("update old world");
+        // With worlds flagged, the list that marks them rather than a bare folder dialog.
+        _start.UpdateWorldPicked += () => (_start.WorldsFlagged ? OpenGeneratedWorldAsync() : UpdateOldWorldAsync()).Forget("update old world");
         _start.RegenLastPicked += () => RegenLastWorldAsync().Forget("regen last world");
         _start.GuidePicked += ShowWelcomeGuide;
         _start.GameFolderPicked += PickGameFolder;
@@ -88,6 +89,34 @@ public sealed partial class MainForm
               + $"written over the same folder.\n{last.ModDir}"
             : null);
         _start.Focus();
+        FlagWorldsFromAnotherGameAsync().Forget("check worlds against the game version");
+    }
+
+    /// <summary>
+    /// Tells the start page which worlds in the mod folder carry windows patched from another
+    /// version of CK3 than the one installed. Such a world still loads, with raw text and empty
+    /// panels in those windows, so nothing else would point at the cause. Off the UI thread: it
+    /// reads every world's record.
+    /// </summary>
+    private async Task FlagWorldsFromAnotherGameAsync()
+    {
+        string gameDir = _options.GameDir, modRoot = _modRoot;
+        var (now, worlds) = await Task.Run(() =>
+        {
+            var found = new List<string>();
+            if (Core.GameLocator.GameVersion(gameDir) is not { } installed || !Directory.Exists(modRoot)) return ("", found);
+            foreach (string dir in Directory.GetDirectories(modRoot))
+            {
+                try
+                {
+                    if (RunLog.WroteFolder(dir) && RunLog.GameMismatch(dir, gameDir) is { } game)
+                        found.Add($"{Path.GetFileName(dir)} (CK3 {game.Was})");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            return (installed, found);
+        });
+        if (!IsDisposed) _start.SetWorldsToUpdate(now, worlds);
     }
 
     /// <summary>
@@ -363,17 +392,24 @@ public sealed partial class MainForm
         try { Core.Regeneration.Read(modDir); }
         catch (Exception ex) { cannotRegenerate = ex.Message; }
 
+        // Windows patched from another version of the game are a fault to mend now, not just news missed.
+        var otherGame = RunLog.GameMismatch(modDir, _options.GameDir);
+        string gameNote = otherGame is not { } game ? ""
+            : $"This world's interface was made from CK3 {game.Was}, and CK3 {game.Now} is installed. Until it is updated, some "
+              + "windows in the game may show raw text or empty panels. Update its files fixes that.\n\n";
+
         var files = new TaskDialogButton("Update its files");
         var regenerate = new TaskDialogButton("Regenerate it") { Enabled = cannotRegenerate is null };
         var fresh = new TaskDialogButton("Regenerate fresh") { Enabled = cannotRegenerate is null };
         var asIs = new TaskDialogButton("Open as it is");
         var page = new TaskDialogPage
         {
-            Caption = opening ? "This world is from an older version" : "Update an old world",
+            Caption = !opening ? "Update an old world"
+                : otherGame is not null ? "This world is from another version of CK3" : "This world is from an older version",
             Heading = opening
                 ? $"\"{Path.GetFileName(modDir)}\" was written by {from}. Update it to this version ({to}) before editing?"
                 : $"Update \"{Path.GetFileName(modDir)}\" (written by {from}) to this version ({to})?",
-            Text = (opening ? "It opens and edits fine as it is, and your edits survive an update made later; this is asked once.\n\n" : "")
+            Text = gameNote + (opening ? "It opens and edits fine as it is, and your edits survive an update made later; this is asked once.\n\n" : "")
                  + "Update its files copies in this version's fixes and hand-written content: events, decisions, mechanics "
                  + "and interface. The map, realms, people, cultures, faiths and history stay exactly as they are, so "
                  + "features that are generated per world won't appear. Every file it replaces is backed up first.\n\n"
@@ -386,7 +422,7 @@ public sealed partial class MainForm
                  + (cannotRegenerate is null
                      ? "Either is best done before starting a new campaign; a save in progress keeps most of its own state."
                      : "This world can't be regenerated from here: " + cannotRegenerate),
-            Icon = TaskDialogIcon.Information,
+            Icon = otherGame is not null ? TaskDialogIcon.Warning : TaskDialogIcon.Information,
             DefaultButton = files,
         };
         page.Buttons.Add(files);
@@ -395,7 +431,12 @@ public sealed partial class MainForm
         if (opening) page.Buttons.Add(asIs);
         page.Buttons.Add(TaskDialogButton.Cancel);
         var answer = TaskDialog.ShowDialog(this, page);
-        if (answer == regenerate) return await RegenerateOldWorldAsync(modDir) ? UpdateOutcome.Updated : UpdateOutcome.Failed;
+        if (answer == regenerate)
+        {
+            bool done = await RegenerateOldWorldAsync(modDir);
+            await FlagWorldsFromAnotherGameAsync();
+            return done ? UpdateOutcome.Updated : UpdateOutcome.Failed;
+        }
         if (answer == fresh)
         {
             // Said in numbers before anything is dropped; a world with nothing to lose is not asked.
@@ -412,7 +453,9 @@ public sealed partial class MainForm
                     + "The world as it is now is backed up first.\n\nRegenerate fresh?",
                     "Regenerate fresh", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK)
                 return UpdateOutcome.Cancelled;
-            return await RegenerateOldWorldAsync(modDir, fresh: true) ? UpdateOutcome.Updated : UpdateOutcome.Failed;
+            bool remade = await RegenerateOldWorldAsync(modDir, fresh: true);
+            await FlagWorldsFromAnotherGameAsync();
+            return remade ? UpdateOutcome.Updated : UpdateOutcome.Failed;
         }
         if (answer == asIs) return UpdateOutcome.OpenAsIs;
         if (answer != files) return UpdateOutcome.Cancelled;
@@ -451,6 +494,7 @@ public sealed partial class MainForm
             if (result.BackupDir is { } backup) summary += $"\n\nReplaced files were backed up to:\n{backup}";
             MessageBox.Show(this, $"\"{Path.GetFileName(modDir)}\" is updated. {summary}", "World updated",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
+            await FlagWorldsFromAnotherGameAsync();
             return UpdateOutcome.Updated;
         }
         catch (Exception ex)

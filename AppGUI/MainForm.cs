@@ -2844,7 +2844,7 @@ public sealed partial class MainForm : ChromeForm
         var worlds = WorldPickerDialog.Scan(Directory.Exists(_modRoot) ? _modRoot : null);
         // Shown even with no worlds listed: it is also where the base game is opened from.
         {
-            using var picker = new WorldPickerDialog(worlds, _lastModDir);
+            using var picker = new WorldPickerDialog(worlds, _lastModDir, _options.GameDir);
             if (picker.ShowDialog(this) != DialogResult.OK) return;
             if (picker.Chosen == WorldPickerDialog.Choice.Update) { await UpdateOldWorldAsync(picker.Picked); return; }
             if (picker.Chosen == WorldPickerDialog.Choice.Open) path = picker.Picked;
@@ -2869,12 +2869,15 @@ public sealed partial class MainForm : ChromeForm
         }
 
         // A world an older version wrote is offered its update on the way in, once per world per
-        // version: Open alone would otherwise never mention that there is one.
+        // version: Open alone would otherwise never mention that there is one. So is a world whose
+        // windows came from another version of the game, once per version of the game.
         string worldKey = Path.GetFullPath(path).TrimEnd('\\').ToLowerInvariant();
         string current = RunLog.ToolVersion().Split('+')[0];
+        var otherGame = RunLog.GameMismatch(path, _options.GameDir);
+        if (otherGame is { } game) current += " on CK3 " + game.Now;
         bool alreadyOpen = _loadedWorld is not null
             && Path.GetFullPath(_loadedWorld.World.DirectoryPath).TrimEnd('\\').ToLowerInvariant() == worldKey;
-        if (!alreadyOpen && RunLog.WroteFolder(path) && RunLog.IsOlder(RunLog.FilesVersion(path))
+        if (!alreadyOpen && RunLog.WroteFolder(path) && (otherGame is not null || RunLog.IsOlder(RunLog.FilesVersion(path)))
             && _state.SkippedWorldUpdates.GetValueOrDefault(worldKey) != current)
         {
             var outcome = await UpdateOldWorldAsync(path, opening: true);

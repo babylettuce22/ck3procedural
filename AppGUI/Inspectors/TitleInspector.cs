@@ -312,16 +312,7 @@ public sealed class TitleInspector : InspectorForm
         public string Name
         {
             get => title.Name;
-            set
-            {
-                // A vanilla title's name is the base game's localisation, which this mod does not
-                // write; a rename here would look accepted and ship nothing. Said, not swallowed.
-                if (title.Inherited)
-                    throw new InvalidOperationException(
-                        $"{title.Key} is a vanilla title: its name comes from the base game's localisation " +
-                        "(and its culture-specific names), so it cannot be renamed here.");
-                edits.Rename(title, value);
-            }
+            set => edits.Rename(title, value);
         }
 
         [Category("Identity")]
@@ -575,7 +566,16 @@ public sealed class TitleInspector : InspectorForm
         public string Name
         {
             get => entry.Name;
-            set => entry.Field("Name")?.Write?.Invoke(value);
+            set => Write("Name", value);
+        }
+
+        // Said rather than swallowed: a row that takes a value and then shows the old one again
+        // looks like a bug.
+        private void Write(string field, string value)
+        {
+            if (entry.Field(field)?.Write is not { } write)
+                throw new ArgumentException($"{entry.Key} has no {field.ToLowerInvariant()} this editor can change.");
+            write(value);
         }
 
         [Category("Identity")]
@@ -583,7 +583,7 @@ public sealed class TitleInspector : InspectorForm
         public string Adjective
         {
             get => entry.Value("Adjective");
-            set => entry.Field("Adjective")?.Write?.Invoke(value);
+            set => Write("Adjective", value);
         }
 
         [Category("Identity")]

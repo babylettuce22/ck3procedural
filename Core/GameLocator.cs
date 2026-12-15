@@ -100,6 +100,33 @@ public static class GameLocator
            && Directory.Exists(Path.Combine(dir, "map_data"));
 
     /// <summary>
+    /// The installed game's version, such as <c>1.21.2</c>, from the launcher settings beside the
+    /// <c>game</c> folder; null when that file is missing or does not say. Not cached: Steam can
+    /// patch the game while this program is open.
+    /// </summary>
+    public static string? GameVersion(string? gameDir)
+    {
+        if (string.IsNullOrWhiteSpace(gameDir)) return null;
+        try
+        {
+            string? install = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(gameDir)));
+            if (install is null) return null;
+            string file = Path.Combine(install, "launcher", "launcher-settings.json");
+            if (!File.Exists(file)) return null;
+
+            using var settings = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+            return settings.RootElement.TryGetProperty("rawVersion", out var raw)
+                   && raw.ValueKind == System.Text.Json.JsonValueKind.String
+                   && raw.GetString()?.Trim() is { Length: > 0 } version ? version : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                                       or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Takes whatever the user picked in a folder dialog and returns the <c>game</c> directory it
     /// implies, or null if it implies none.
     ///

@@ -149,10 +149,7 @@ internal sealed class StartPage : Panel
         _openWorld.Click += (_, _) => OpenWorldPicked?.Invoke();
         _guide.Click += (_, _) => GuidePicked?.Invoke();
         _updateWorld.Click += (_, _) => UpdateWorldPicked?.Invoke();
-        _tips.SetToolTip(_updateWorld,
-            "Bring a world written by an older version up to date with this version's fixes and hand-written content\n"
-            + "(events, decisions, interface). The map, realms, people and history are left as they are;\n"
-            + "features generated per world need a fresh generation.");
+        _tips.SetToolTip(_updateWorld, UpdateTip);
         _gameChange.Click += (_, _) => GameFolderPicked?.Invoke();
         _remember.Click += (_, _) =>
         {
@@ -171,6 +168,32 @@ internal sealed class StartPage : Panel
         WheelFollowsMouse.Install();
         Controls.AddRange([_banner, _title, _subtitle, _azgaar, _quick, _complex, _openWorld, _updateWorld, _guide, _remember,
                            _rule, _gameGlyph, _gameText, _gameChange, _theme, _regenLast]);
+    }
+
+    private const string UpdateTip =
+        "Bring a world written by an older version up to date with this version's fixes and hand-written content\n"
+        + "(events, decisions, interface). The map, realms, people and history are left as they are;\n"
+        + "features generated per world need a fresh generation.";
+
+    /// <summary>Whether the update link is naming worlds made from another version of the game.</summary>
+    [System.ComponentModel.Browsable(false)]
+    public bool WorldsFlagged { get; private set; }
+
+    /// <summary>
+    /// Turns the update link into a count of the worlds whose windows came from another version of
+    /// CK3 than <paramref name="gameVersion"/>, the installed one, or back into itself with none.
+    /// </summary>
+    public void SetWorldsToUpdate(string gameVersion, IReadOnlyList<string> worlds)
+    {
+        WorldsFlagged = worlds.Count > 0;
+        _updateWorld.Alert = WorldsFlagged;
+        _updateWorld.Text = !WorldsFlagged ? "Update an old world…"
+            : $"{worlds.Count} world{(worlds.Count == 1 ? " needs" : "s need")} updating for CK3 {gameVersion}…";
+        _tips.SetToolTip(_updateWorld, !WorldsFlagged ? UpdateTip
+            : $"Made from another version of CK3 than the {gameVersion} installed, so some windows in the game may show\n"
+              + "raw text or empty panels. Choose one in the list and press Update….\n\n"
+              + string.Join("\n", worlds.Take(10)) + (worlds.Count > 10 ? $"\nand {worlds.Count - 10} more" : ""));
+        PerformLayout();
     }
 
     /// <summary>
@@ -910,6 +933,10 @@ internal sealed class StartPage : Panel
         [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         public string? Glyph { get; init; }
 
+        /// <summary>Drawn in the warning colour: the link is about something wrong, not just somewhere to go.</summary>
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool Alert { get; set { field = value; Invalidate(); } }
+
         private int S(int logical) => logical * DeviceDpi / 96;
 
         protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); AccessibleName = Text; Measure(); Invalidate(); }
@@ -934,7 +961,8 @@ internal sealed class StartPage : Panel
             var g = e.Graphics;
             g.Clear(Parent?.BackColor ?? Theme.Background);
             const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
-            var color = _hover ? ControlPaint.Dark(Theme.Accent, 0.1f) : Theme.Accent;
+            var rest = Alert ? Theme.Danger : Theme.Accent;
+            var color = _hover ? ControlPaint.Dark(rest, 0.1f) : rest;
 
             if (Glyph is not null)
                 TextRenderer.DrawText(g, Glyph, LinkGlyph, new Rectangle(0, 0, GlyphWidth, Height), color, flags);

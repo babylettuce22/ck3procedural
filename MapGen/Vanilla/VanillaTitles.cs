@@ -363,7 +363,7 @@ public static class VanillaTitles
         foreach (var (title, def) in plan.Borrowed)
         {
             title.Key = def.Key;
-            title.Name = def.Name;
+            title.Name = title.VanillaName = def.Name;
             if (def.Color is { } colour) title.Color = colour;
             title.Inherited = true;
             title.InheritedFields = def.Fields;

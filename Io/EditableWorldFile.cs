@@ -173,7 +173,48 @@ public sealed class EditableWorldFile
         _moves.Add((cut, point));
     }
 
+    // --- Added localisation lines ------------------------------------------------------------
+    //
+    // Text for a key the file does not have, kept by key since there is no range for it, and
+    // written after everything else. Only for localisation files.
+
+    private readonly SortedDictionary<string, string> _lines = new(StringComparer.Ordinal);
+    private Dictionary<string, string> _savedLines = [];
+
+    /// <summary>The text of a line added with <see cref="SetLine"/>, or null.</summary>
+    public string? Line(string key) => _lines.GetValueOrDefault(key);
+
+    /// <summary>Adds a localisation line for a key the file does not have, or takes it out again when <paramref name="value"/> is null.</summary>
+    public void SetLine(string key, string? value)
+    {
+        if (ReadOnly) throw new ArgumentException($"{System.IO.Path.GetFileName(SourcePath)} comes from a lower layer and is not changed.");
+        if (value is null) _lines.Remove(key);
+        else _lines[key] = value;
+    }
+
+    /// <summary>Puts an added line back to what the last save had.</summary>
+    public void RevertLine(string key) => SetLine(key, _savedLines.GetValueOrDefault(key));
+
+    private static bool SameLines(IReadOnlyDictionary<string, string> a, IReadOnlyDictionary<string, string> b)
+        => a.Count == b.Count && a.All(l => b.TryGetValue(l.Key, out string? value) && value == l.Value);
+
+    private void SetLines(Dictionary<string, string> lines)
+    {
+        _lines.Clear();
+        foreach (var (key, value) in lines) _lines.Add(key, value);
+    }
+
     public string Render()
+    {
+        string body = RenderBody();
+        if (_lines.Count == 0 && _savedLines.Count == 0) return body;
+        var text = new StringBuilder(body.Length == 0 ? "﻿l_english:\n" : body);
+        if (text[^1] != '\n') text.Append('\n');
+        foreach (var (key, value) in _lines) text.Append($" {key}:0 \"{value}\"\n");
+        return text.ToString();
+    }
+
+    private string RenderBody()
     {
         var text = new StringBuilder(Original.Length + 64);
         if (_moves.Count == 0)
@@ -226,9 +267,10 @@ public sealed class EditableWorldFile
     // property change for every loaded file, and the character history alone is megabytes.
     public bool Changed => Restructured || _edits.Count != _savedEdits.Count
         || _edits.Any(e => !_savedEdits.TryGetValue(e.Key, out string? saved) || saved != e.Value)
-        || !_moves.SequenceEqual(_savedMoves);
+        || !_moves.SequenceEqual(_savedMoves) || !SameLines(_lines, _savedLines);
     public void Revert()
     {
+        SetLines(_savedLines);
         _edits.Clear();
         foreach (var edit in _savedEdits) _edits.Add(edit.Key, edit.Value);
         _moves.Clear();
@@ -240,17 +282,19 @@ public sealed class EditableWorldFile
         else _edits.Remove(range);
     }
     /// <summary>Everything done to the file and not what it was done to: cheap to keep many of.</summary>
-    public sealed record State(Dictionary<(int Start, int Length), string> Edits, List<((int Start, int Length) Cut, int To)> Moves)
+    public sealed record State(Dictionary<(int Start, int Length), string> Edits, List<((int Start, int Length) Cut, int To)> Moves,
+        Dictionary<string, string> Lines)
     {
-        public static readonly State None = new([], []);
+        public static readonly State None = new([], [], []);
     }
 
     /// <summary>The edits as they stand, for an undo step. A file nothing has been done to shares <see cref="State.None"/>.</summary>
-    public State Capture() => _edits.Count == 0 && _moves.Count == 0 ? State.None : new(new(_edits), [.. _moves]);
+    public State Capture() => _edits.Count == 0 && _moves.Count == 0 && _lines.Count == 0
+        ? State.None : new(new(_edits), [.. _moves], new(_lines));
 
     public bool Is(State state) => _edits.Count == state.Edits.Count
         && _edits.All(e => state.Edits.TryGetValue(e.Key, out string? value) && value == e.Value)
-        && _moves.SequenceEqual(state.Moves);
+        && _moves.SequenceEqual(state.Moves) && SameLines(_lines, state.Lines);
 
     public void Restore(State state)
     {
@@ -258,6 +302,7 @@ public sealed class EditableWorldFile
         foreach (var edit in state.Edits) _edits.Add(edit.Key, edit.Value);
         _moves.Clear();
         _moves.AddRange(state.Moves);
+        SetLines(state.Lines);
     }
 
     public void Accept(byte[] bytes)
@@ -267,5 +312,6 @@ public sealed class EditableWorldFile
         IsNew = false;
         _savedEdits = new(_edits);
         _savedMoves = [.. _moves];
+        _savedLines = new(_lines);
     }
 }

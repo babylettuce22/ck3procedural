@@ -109,6 +109,8 @@ public static class StaticRefresh
             + $"Sets:           {string.Join(", ", sets)}\n"
             + $"Files:          {result.Updated} updated, {result.Added} added, {result.Unchanged} already current\n"
             + $"GUI patches:    {(game ? "rewritten" : "skipped, game folder not found")}\n"
+            // Only with the patches rewritten: skipped, they are still from the version they were.
+            + (game ? Core.RunLog.GameVersionLine(gameDir) + "\n" : "")
             + $"Backup:         {result.BackupDir ?? "(nothing replaced)"}\n"
             + string.Join("\n", saves.Lines()));
         return result with { Saves = saves };

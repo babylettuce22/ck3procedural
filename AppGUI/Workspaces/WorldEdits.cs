@@ -629,7 +629,9 @@ public sealed class WorldEdits
     {
         string checkedName = Checked(name);
         Apply(title, () => Snapshot(title),
-            () => title.Name = checkedName, WorldAspect.TitleNames);
+            () => title.Name = checkedName,
+            // A vanilla title's cultural names are in landed_titles, and go when it is renamed.
+            title.Inherited ? WorldAspect.TitleNames | WorldAspect.TitleColors : WorldAspect.TitleNames);
     }
 
     public void Recolor(Title title, (byte R, byte G, byte B) color)

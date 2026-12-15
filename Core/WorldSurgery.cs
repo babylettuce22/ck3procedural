@@ -135,7 +135,7 @@ public sealed class WorldSurgery(LoadedWorld world)
 
     private void AddLoc(string siblingKey, string key, string value)
     {
-        string file = world.LocFile(siblingKey) ?? world.LocFiles.FirstOrDefault()
+        string file = world.OwnLocFile(siblingKey) ?? world.OwnLocFiles.FirstOrDefault()
             ?? throw new ArgumentException("This world has no English localisation file to add a name to.");
         AppendLine(file, $" {key}: \"{Clean(value)}\"");
     }
@@ -143,7 +143,7 @@ public sealed class WorldSurgery(LoadedWorld world)
     private void RemoveLoc(Func<string, bool> which)
     {
         Flush();
-        foreach (var group in world.LocKeys.Where(which).GroupBy(k => world.LocFile(k)!))
+        foreach (var group in world.LocKeys.Where(k => which(k) && world.OwnLocFile(k) is not null).GroupBy(k => world.OwnLocFile(k)!))
         {
             var keys = group.ToHashSet(StringComparer.Ordinal);
             var lines = Read(group.Key).Split('\n').Where(line =>
@@ -569,7 +569,7 @@ public sealed class WorldSurgery(LoadedWorld world)
                        + (landless ? $"{inner}landless = yes\n" : "") + $"{pad}}}";
         if (under is null) titles.AppendRoot(block);
         else titles.Append(under, "\n" + block);
-        AddLoc(world.Titles.Keys.FirstOrDefault(k => world.LocFile(k) is not null) ?? "", key, name);
+        AddLoc(world.Titles.Keys.FirstOrDefault(k => world.OwnLocFile(k) is not null) ?? "", key, name);
         _made.Add(key);
         return key;
     }

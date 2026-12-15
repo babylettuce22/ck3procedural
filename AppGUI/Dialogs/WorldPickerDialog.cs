@@ -97,7 +97,8 @@ internal sealed class WorldPickerDialog : ChromeForm
         return [.. worlds.OrderByDescending(w => w.Written)];
     }
 
-    public WorldPickerDialog(IReadOnlyList<World> worlds, string? last)
+    /// <param name="gameDir">The installed game, to mark worlds whose windows came from another version of it.</param>
+    public WorldPickerDialog(IReadOnlyList<World> worlds, string? last, string? gameDir = null)
     {
         Text = "Choose a world to edit";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -109,12 +110,13 @@ internal sealed class WorldPickerDialog : ChromeForm
         BackColor = Theme.Background;
         ForeColor = Theme.Text;
         Font = Theme.Ui;
-        ClientSize = Dpi.S(640, 400);
+        ClientSize = Dpi.S(790, 400);
         AcceptButton = _open;
         CancelButton = _cancel;
 
         _list.Columns.Add("World", Dpi.S(250));
         _list.Columns.Add("Written by", Dpi.S(90));
+        _list.Columns.Add("CK3 version", Dpi.S(150));
         _list.Columns.Add("Last written", Dpi.S(150));
         _list.Columns.Add("Saved edits", Dpi.S(100));
 
@@ -127,6 +129,8 @@ internal sealed class WorldPickerDialog : ChromeForm
             item.SubItems.Add(world.Version == current ? world.Version
                 : files is not null && files != world.Version ? $"{world.Version}, files {files}"
                 : RunLog.IsOlder(world.Version) ? world.Version + "  (older)" : world.Version);
+            item.SubItems.Add(RunLog.GameMismatch(world.Dir, gameDir) is { } game ? $"{game.Was}  (needs update)"
+                : RunLog.RecordedGameVersion(world.Dir) ?? "");
             item.SubItems.Add(world.Written.ToString("d MMM yyyy, HH:mm"));
             item.SubItems.Add(world.Edits == 0 ? "" : world.Edits.ToString());
             _list.Items.Add(item);

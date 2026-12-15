@@ -209,6 +209,48 @@ public static class RunLog
         return !Version.TryParse(version, out var was) || !Version.TryParse(current, out var now) || was < now;
     }
 
+    /// <summary>The heading a <c>--gui-only</c> run appends to the record; <see cref="RecordedGameVersion"/> looks for it.</summary>
+    public const string GuiRewriteHeading = "Interface patches rewritten";
+
+    private const string GameVersionLabel = "Game version:";
+
+    /// <summary>The record's line for the installed game's version, "(unknown)" when it cannot be read.</summary>
+    public static string GameVersionLine(string? gameDir)
+        => $"{GameVersionLabel}  {GameLocator.GameVersion(gameDir) ?? "(unknown)"}";
+
+    /// <summary>
+    /// The CK3 version a mod's patched windows were made from: the last rewrite's, or failing that
+    /// the one the mod was generated with. The mod ships whole copies of the game's .gui files, so a
+    /// game on another version runs windows that call functions and text it may not have. Null when
+    /// the record does not say, as in every mod written before it was recorded.
+    /// </summary>
+    public static string? RecordedGameVersion(string modDir)
+    {
+        string path = Path.Combine(modDir, FileName);
+        if (!File.Exists(path)) return null;
+
+        // Only the header and the sections of a rewrite are looked at; the log between them is free text.
+        string? version = null;
+        bool reading = true;
+        foreach (string line in File.ReadLines(path))
+        {
+            if (line.StartsWith("====", StringComparison.Ordinal))
+                reading = line.StartsWith("==== " + StaticRefreshHeading, StringComparison.Ordinal)
+                          || line.StartsWith("==== " + GuiRewriteHeading, StringComparison.Ordinal);
+            else if (reading && line.StartsWith(GameVersionLabel, StringComparison.Ordinal))
+                version = line[GameVersionLabel.Length..].Trim() is { Length: > 0 } said && said != "(unknown)" ? said : null;
+        }
+        return version;
+    }
+
+    /// <summary>
+    /// The CK3 version a mod's windows were made from and the one installed now, when both are known
+    /// and differ; null when they agree or either cannot be told.
+    /// </summary>
+    public static (string Was, string Now)? GameMismatch(string modDir, string? gameDir)
+        => GameLocator.GameVersion(gameDir) is { } now && RecordedGameVersion(modDir) is { } was && was != now
+            ? (was, now) : null;
+
     /// <summary>
     /// Adds a dated section to the end of a mod's record, after its generation log, for work done
     /// to the mod since it was written. The header, and so <see cref="WroteFolder"/>, are untouched.
@@ -233,6 +275,7 @@ public static class RunLog
         text.AppendLine($"Mod name:      {options.ModName}");
         text.AppendLine($"Mod folder:    {modDir}");
         text.AppendLine($"Game folder:   {options.GameDir}");
+        text.AppendLine(GameVersionLine(options.GameDir));
         text.AppendLine($"Seed:          {cfg.Seed}");
         text.AppendLine($"Heightmap:     {DescribeHeightmap(options)}");
         text.AppendLine($"Quick:         {options.QuickSummary?.Split('\n')[0].Replace("Quick world: ", "") ?? "(not a Quick world)"}");

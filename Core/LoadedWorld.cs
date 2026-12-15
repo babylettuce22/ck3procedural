@@ -44,6 +44,8 @@ public sealed class LoadedWorld
 {
     private readonly Dictionary<string, EditableWorldFile> _files = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (EditableWorldFile File, (int Start, int Length) Range)> _loc = [];
+    /// <summary>Keys left out of <see cref="_loc"/> because two files of the same precedence define them.</summary>
+    private readonly HashSet<string> _ambiguousLoc = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<string>> _bookmarkNames = [];
     private readonly Dictionary<string, List<(EditableWorldFile File, GuiNode Node)>> _bookmarkCharacters = [];
     public string DirectoryPath { get; }
@@ -384,7 +386,28 @@ public sealed class LoadedWorld
     public IReadOnlyList<string> LocFiles => [.. _loc.Values.Select(l => Relative(l.File)).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>The file a loc key is in, relative to the mod, or null when the mod has no such key.</summary>
-    public string? LocFile(string key) => _loc.TryGetValue(key, out var loc) ? Relative(loc.File) : null;
+    public string? LocFile(string key) => _overrides?.Line(key) is not null ? Relative(_overrides)
+        : _loc.TryGetValue(key, out var loc) ? Relative(loc.File) : null;
+
+    /// <summary>
+    /// <see cref="LocFile"/>, but null when the text is in a file this world only inherits: a
+    /// vanilla title's name is in the game's own files, which are not for the mod to copy.
+    /// </summary>
+    public string? OwnLocFile(string key)
+        => _overrides?.Line(key) is null && _loc.TryGetValue(key, out var loc) && loc.File.ReadOnly ? null : LocFile(key);
+
+    /// <summary>The localisation files this world may write to, by path relative to the mod.</summary>
+    public IReadOnlyList<string> OwnLocFiles => [.. _loc.Values.Where(l => !l.File.ReadOnly).Select(l => Relative(l.File)).Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    // New text for keys this world inherits. The game's file is not the mod's to change, so the
+    // text goes under the same key in localization/replace, which outranks it, in the file the
+    // generator keeps its own names for vanilla keys in. Opened when first needed.
+    private EditableWorldFile? _overrides;
+    private EditableWorldFile Overrides => _overrides ??= Read("localization/replace/english/" + Emit.ContentWriter.ReservedTitleLocFile, false);
+
+    /// <summary>A key's text as the pending edits leave it, or null when there is none.</summary>
+    private string? LocText(string key) => _overrides?.Line(key)
+        ?? (_loc.TryGetValue(key, out var loc) ? loc.File.Read(loc.Range) : null);
 
     private string Relative(EditableWorldFile file) => Path.GetRelativePath(DirectoryPath, file.Path).Replace('\\', '/');
 
@@ -402,7 +425,15 @@ public sealed class LoadedWorld
         var sources = Layers.Folder("localization/english", "*_l_english.yml")
             .Concat(Layers.Folder("localization/replace/english", "*_l_english.yml"))
             .OrderBy(f => f.Relative.Contains("/replace/", StringComparison.OrdinalIgnoreCase) || f.Relative.StartsWith("localization/replace/", StringComparison.OrdinalIgnoreCase))
-            .DistinctBy(f => f.Relative, StringComparer.OrdinalIgnoreCase);
+            .DistinctBy(f => f.Relative, StringComparer.OrdinalIgnoreCase).ToList();
+        // One the mod does not have yet, made by an edit not saved before a restructure.
+        foreach (string path in _pending?.Keys ?? [])
+        {
+            string relative = WorldLayers.Normal(Path.GetRelativePath(DirectoryPath, path));
+            if (relative.StartsWith("localization/replace/english/", StringComparison.OrdinalIgnoreCase)
+                && !sources.Any(s => s.Relative.Equals(relative, StringComparison.OrdinalIgnoreCase)))
+                sources.Add(new LayeredFile(relative, path, Layers.Target));
+        }
         foreach (var source in sources)
         {
             bool replacement = source.Relative.Contains("/replace/", StringComparison.OrdinalIgnoreCase)
@@ -415,10 +446,12 @@ public sealed class LoadedWorld
                 if (seen.TryGetValue(key, out bool wasReplacement) && wasReplacement == replacement)
                 {
                     _loc.Remove(key);
+                    _ambiguousLoc.Add(key);
                     duplicates.Add(key);
                     continue;
                 }
                 seen[key] = replacement;
+                _ambiguousLoc.Remove(key);
                 _loc[key] = (file, (m.Groups[2].Index, m.Groups[2].Length));
             }
         }
@@ -472,7 +505,7 @@ public sealed class LoadedWorld
         if (province > 0 && !Baronies.TryAdd(province, entry)) _shadowed.Add($"province {province}");
         Entries.Add(entry);
         if (node.Field("landless") == "yes") Landless.Add(entry.Key);
-        AddName(entry, node.Key);
+        AddTitleName(entry, file, node);
         AddLocalisation(entry, node.Key + "_adj", "Adjective");
         AddFields(entry, file, node, "color");
         if (node.Key[0] is 'e' or 'k' or 'd' or 'h') AddFields(entry, file, node, "capital");
@@ -940,23 +973,83 @@ public sealed class LoadedWorld
     }
 
     private void AddName(WorldEntry entry, string key) => AddLocalisation(entry, key, "Name");
+
+    /// <summary>
+    /// A title's name. On a world of vanilla titles it is the game's text, and two more things
+    /// would go on showing the old name after a rename: the title's <c>cultural_names</c>, which
+    /// outrank its name for holders of the cultures they list, and its adjective. The first is
+    /// taken out, and the second follows the name until it is given text of its own, the same as
+    /// <see cref="Emit.ContentWriter"/> does for a title renamed before the mod was opened.
+    /// </summary>
+    private void AddTitleName(WorldEntry entry, EditableWorldFile file, GuiNode node)
+    {
+        string key = node.Key, adjective = key + "_adj";
+        if (_ambiguousLoc.Contains(key)) return;
+        if (_loc.TryGetValue(key, out var own) && !own.File.ReadOnly)
+        {
+            AddLocalisation(entry, key, "Name", wrote: (was, now) =>
+            {
+                // A name written over the game's earlier, with the adjective that went with it.
+                if (Path.GetFileName(own.File.Path) == Emit.ContentWriter.ReservedTitleLocFile
+                    && _loc.TryGetValue(adjective, out var adj) && ReferenceEquals(adj.File, own.File) && adj.File.Read(adj.Range) == was)
+                    adj.File.Set(adj.Range, now);
+            });
+            return;
+        }
+
+        // The key itself when there is no text at all: the mod was opened without the game under it.
+        string Shown() => LocText(key) is { } text ? Substitute(text) : key;
+        string original = Shown();
+        var cultural = node.ChildrenNamed("cultural_names").Select(file.NodeRange).ToList();
+        entry.Fields.Add(new WorldField
+        {
+            Name = "Name", Category = "Identity", Read = Shown,
+            Write = value =>
+            {
+                string was = Shown();
+                if (value == was) return;
+                ValidateName(value);
+                string? name = value == original ? null : value;
+                if (Overrides.Line(adjective) is not { } adj || adj == was) Overrides.SetLine(adjective, name);
+                Overrides.SetLine(key, name);
+                foreach (var range in cultural) file.Set(range, name is null ? file.Original.Substring(range.Start, range.Length) : "");
+            },
+            Reset = () =>
+            {
+                _overrides?.RevertLine(key);
+                _overrides?.RevertLine(adjective);
+                foreach (var range in cultural) file.RevertRange(range);
+            },
+            Description = "English localization. The new name is written over the game's in this mod, and shown whatever the holder's culture.",
+        });
+    }
+
     private void AddLocalisation(WorldEntry entry, string key, string label, string category = "Identity",
-        string description = "English localization. Other text is preserved, including names embedded in historical prose.")
+        string description = "English localization. Other text is preserved, including names embedded in historical prose.",
+        Action<string, string>? wrote = null)
     {
         if (!_loc.TryGetValue(key, out var loc)) return;
         // Text that refers to other text ($k_brunei$, "$dynn_Ampelas$ $c_nf_default_suffix$") shows
         // as the game shows it; writing the shown text back unchanged leaves the reference alone.
-        string Shown() => Substitute(loc.File.Read(loc.Range));
+        string Shown() => Substitute(LocText(key)!);
+        string original = Shown();
         entry.Fields.Add(new WorldField
         {
             Name = label, Category = category, Read = Shown,
             Write = value =>
             {
-                if (value == Shown()) return;
+                string was = Shown();
+                if (value == was) return;
                 ValidateName(value);
-                loc.File.Set(loc.Range, value);
+                if (loc.File.ReadOnly) Overrides.SetLine(key, value == original ? null : value);
+                else loc.File.Set(loc.Range, value);
+                wrote?.Invoke(was, value);
             },
-            Reset = () => loc.File.RevertRange(loc.Range),
+            Reset = () =>
+            {
+                if (loc.File.ReadOnly) _overrides?.RevertLine(key);
+                else loc.File.RevertRange(loc.Range);
+            },
             Description = description,
         });
     }
@@ -1232,7 +1325,7 @@ public sealed class LoadedWorld
         }
     }
 
-    public string Localized(string key) => _loc.TryGetValue(key, out var loc) ? loc.File.Read(loc.Range) : key;
+    public string Localized(string key) => LocText(key) ?? key;
 
     /// <summary>
     /// <paramref name="text"/> with each <c>$key$</c> replaced by that key's English text, a few
@@ -1243,7 +1336,7 @@ public sealed class LoadedWorld
     {
         if (depth == 0 || !text.Contains('$')) return text;
         return Regex.Replace(text, @"\$([A-Za-z0-9_]+)\$", m =>
-            _loc.TryGetValue(m.Groups[1].Value, out var loc) ? Substitute(loc.File.Read(loc.Range), depth - 1) : m.Value);
+            LocText(m.Groups[1].Value) is { } inner ? Substitute(inner, depth - 1) : m.Value);
     }
     public void Revert()
     {

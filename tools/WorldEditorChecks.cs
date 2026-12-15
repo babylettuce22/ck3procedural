@@ -47,6 +47,7 @@ internal static class WorldEditorChecks
             Write("unrelated.bin", "Never change this file", false);
 
             DeJureMoves(mod, Path.Combine(root, "moves"));
+            VanillaTitleNames(mod, Path.Combine(root, "vanilla-titles"));
 
             var original = Snapshot(mod);
             var world = LoadedWorld.Open(mod);
@@ -371,6 +372,71 @@ internal static class WorldEditorChecks
     }
 
     private static void Set(WorldEntry entry, string key, string value) => entry.Fields.Single(f => f.Name == key).Write!(value);
+
+    /// <summary>
+    /// Renaming a title of a world made with vanilla titles, whose name is in the game's files and
+    /// not the mod's: on a copy of the fixture with a k_france, read over the installed game.
+    /// </summary>
+    private static void VanillaTitleNames(string fixture, string mod)
+    {
+        if (GameLocator.FindGameDir() is null) { Console.WriteLine("SKIP vanilla title names: no game install"); return; }
+        foreach (string file in Directory.GetFiles(fixture, "*", SearchOption.AllDirectories))
+        {
+            string copy = Path.Combine(mod, Path.GetRelativePath(fixture, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.Copy(file, copy);
+        }
+        File.WriteAllText(Path.Combine(mod, "descriptor.mod"), "name=\"Fixture\"\r\nreplace_path=\"common/landed_titles\"\r\n");
+        string titles = Path.Combine(mod, "common", "landed_titles", "00_landed_titles.txt");
+        const string cultural = "cultural_names = { name_list_german = cn_frankreich }";
+        File.AppendAllText(titles, "k_france = {\r\n\tcolor = { 20 50 210 }\r\n\tcapital = c_test\r\n\t" + cultural + "\r\n}\r\n");
+        string names = Path.Combine(mod, "localization", "replace", "english", Emit.ContentWriter.ReservedTitleLocFile);
+        string backups = mod + "-backups";
+
+        LoadedWorld Reopen() => LoadedWorld.Open(mod, withGame: true);
+        var world = Reopen();
+        WorldEntry France() => world.Titles["k_france"];
+        string vanilla = France().Name, vanillaAdjective = France().Value("Adjective");
+        Check(vanilla == "France" && vanillaAdjective == "French", $"A vanilla title shows the game's name (\"{vanilla}\", \"{vanillaAdjective}\")");
+        Check(world.Save(backups) == 0 && !File.Exists(names), "Opening it writes nothing");
+
+        Set(France(), "Name", "Élysia");
+        Check(France().Name == "Élysia" && France().Value("Adjective") == "Élysia" && world.Localized("k_france") == "Élysia", "A vanilla title takes a new name, and its adjective follows");
+        world.Checkpoint();
+        world.Undo();
+        Check(France().Name == vanilla && France().Value("Adjective") == vanillaAdjective && !world.ChangedFiles.Any(), "Undo gives the game's name back");
+        world.Redo();
+        Set(France(), "Name", vanilla);
+        Check(!world.ChangedFiles.Any(), "Typing the game's name back leaves nothing to save");
+        Set(France(), "Name", "Élysia");
+
+        // A restructure opens the world again over text not saved yet, the new file included.
+        world = world.Restructure("Test", new Dictionary<string, string>());
+        Check(France().Name == "Élysia" && France().Value("Adjective") == "Élysia", "The new name comes through a restructure");
+        Check(world.Save(backups) == 2, "Saving writes the names file and landed_titles");
+        byte[] written = File.ReadAllBytes(names);
+        Check(written.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]) && Encoding.UTF8.GetString(written).TrimStart('﻿') == "l_english:\n k_france:0 \"Élysia\"\n k_france_adj:0 \"Élysia\"\n", "The names file is localisation the game reads");
+        Check(!File.ReadAllText(titles).Contains("cultural_names") && File.ReadAllText(titles).Contains("k_france"), "A renamed title drops its cultural names");
+
+        world = Reopen();
+        Check(France().Name == "Élysia", "The new name is there on reopening");
+        Set(France(), "Name", "Arcadia");
+        Check(France().Value("Adjective") == "Arcadia", "A second rename takes the adjective along");
+        Set(France(), "Adjective", "Arcadian");
+        Set(France(), "Name", "Arcady");
+        Check(France().Value("Adjective") == "Arcadian", "An adjective of its own is kept");
+        Check(world.Save(backups) == 1 && Reopen().Titles["k_france"].Name == "Arcady", "The second rename saves");
+
+        // Saving twice in one sitting, the file being new the first time.
+        File.Delete(names);
+        world = Reopen();
+        Set(France(), "Name", "First");
+        world.Save(backups);
+        Set(France(), "Name", "Second");
+        world.Save(backups);
+        Check(Reopen().Titles["k_france"].Name == "Second", "A rename after a save is saved too");
+    }
+
     /// <summary>
     /// De jure moves, on a copy of the fixture given a deeper title tree: a county to another
     /// duchy, a duchy (with a county moved into it) to another kingdom, values edited inside a
@@ -468,6 +534,24 @@ internal static class WorldEditorChecks
         Check(RunLog.RecordedVersion(aged) == "0.0.1" && RunLog.FilesVersion(aged) == current && !RunLog.IsOlder(RunLog.FilesVersion(aged)),
             "Once its files are refreshed it is current, though still written by the old version");
         Check(!RunLog.IsOlder(current) && !RunLog.IsOlder(null) && !RunLog.IsOlder("999.0.0"), "This version, no version and a newer one are not older");
+
+        // Which version of CK3 a world's patched windows came from, for the warning when the game has moved on.
+        string install = Path.Combine(Path.GetDirectoryName(mod)!, "install"), game = Path.Combine(install, "game");
+        Directory.CreateDirectory(Path.Combine(install, "launcher"));
+        Directory.CreateDirectory(game);
+        void Installed(string json) => File.WriteAllText(Path.Combine(install, "launcher", "launcher-settings.json"), json);
+        Check(GameLocator.GameVersion(game) is null, "A game with no launcher settings has no known version");
+        Installed("not json");
+        Check(GameLocator.GameVersion(game) is null, "Nor does one whose settings cannot be read");
+        Installed("{ \"version\": \"1.21.2 (Florin)\", \"rawVersion\": \"1.21.2\" }");
+        Check(GameLocator.GameVersion(game) == "1.21.2" && GameLocator.GameVersion(game + "\\") == "1.21.2", "The installed version is read");
+        Check(RunLog.RecordedGameVersion(aged) is null && RunLog.GameMismatch(aged, game) is null, "A record that does not name the game's version raises nothing");
+        File.WriteAllText(record, "Tool version:  0.0.1+abc\r\nGame version:  1.21.1.1\r\n\r\n==== Generation log ====\r\nGame version:  9.9\r\n");
+        Check(RunLog.GameMismatch(aged, game) == ("1.21.1.1", "1.21.2"), "A world made from another version of the game is flagged");
+        RunLog.Append(aged, RunLog.StaticRefreshHeading, "GUI patches: skipped");
+        Check(RunLog.GameMismatch(aged, game) is not null, "A refresh that skipped the windows leaves it flagged");
+        RunLog.Append(aged, RunLog.GuiRewriteHeading, RunLog.GameVersionLine(game));
+        Check(RunLog.RecordedGameVersion(aged) == "1.21.2" && RunLog.GameMismatch(aged, game) is null, "Rewriting the windows clears it");
 
         // Undo and redo: steps end where the caller says, and cover values and moves alike.
         var undo = LoadedWorld.Open(mod);
