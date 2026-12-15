@@ -102,6 +102,8 @@ gen_see_electors_title_gain = {
 		# A see changed hands: its seat follows, if the new holder may vote in the seat's faith.
 		if = {
 			limit = {
+				# A new archbishop is handed his seat by the effect that made him.
+				NOT = { has_character_flag = gen_synod_being_seated }
 				scope:title = { has_variable = gen_synod_seat }
 				scope:title.var:gen_synod_seat = { NOT = { holder ?= root } }
 			}
@@ -144,6 +146,8 @@ gen_see_electors_title_gain = {
 			}
 			else_if = {
 				limit = {
+					# Not a new archbishop: his government is put right after the handover.
+					NOT = { has_character_flag = gen_synod_being_seated }
 					scope:title = { has_variable = gen_synod_faith }
 					NOT = { gen_synod_can_receive_seat_trigger = { FAITH = scope:title.var:gen_synod_faith SEAT = scope:title } }
 				}

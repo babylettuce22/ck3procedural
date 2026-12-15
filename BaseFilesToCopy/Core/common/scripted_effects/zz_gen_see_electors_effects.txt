@@ -116,6 +116,15 @@ gen_synod_create_archbishop_effect = {
 		learning = { 10 18 }
 		save_scope_as = gen_new_hierarch
 	}
+	# The engine does not always honour the base: he can stand as a lay ruler until the caller's
+	# change_government, after the handover (seed 1101, 2026-12-15, base valid). on_title_gain runs inside
+	# the handover, refused him, and made another archbishop, 50 deep. The flag holds it off this one.
+	scope:gen_new_hierarch = {
+		add_character_flag = {
+			flag = gen_synod_being_seated
+			days = 1
+		}
+	}
 }
 
 # Root: anything. Hands $TITLE$ to scope:gen_new_hierarch (from gen_synod_create_archbishop_effect)
@@ -175,7 +184,11 @@ gen_synod_seat_fresh_holder_effect = {
 	resolve_title_and_vassal_change = scope:gen_orphan_seat_change
 	scope:gen_new_hierarch = {
 		if = {
-			limit = { NOT = { government_has_flag = government_is_ecclesiastical } }
+			# No ruler if the seat went straight back to its see's holder.
+			limit = {
+				is_ruler = yes
+				NOT = { government_has_flag = government_is_ecclesiastical }
+			}
 			change_government = ecclesiastical_government
 		}
 	}
@@ -219,7 +232,11 @@ gen_see_electors_release_see_effect = {
 	resolve_title_and_vassal_change = scope:gen_see_change
 	scope:gen_new_hierarch = {
 		if = {
-			limit = { NOT = { government_has_flag = government_is_ecclesiastical } }
+			# No ruler if the seat went straight back to its see's holder.
+			limit = {
+				is_ruler = yes
+				NOT = { government_has_flag = government_is_ecclesiastical }
+			}
 			change_government = ecclesiastical_government
 		}
 	}
