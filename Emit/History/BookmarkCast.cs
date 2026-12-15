@@ -149,7 +149,9 @@ public sealed class BookmarkCast
         // hands the slot to the fallback below, which is honest about who it picked.
         var pools = new Dictionary<string, List<Title>>
         {
-            ["bm_char_hegemon"] = playable,
+            // A hegemony worn from the start is handed out after Greatest is ordered (Realms.CrownHegemon),
+            // so its wearer is brought to the front here. Stable, so a world without one is unchanged.
+            ["bm_char_hegemon"] = playable.OrderByDescending(c => HistoryWriter.Primary(c, realms).Tier == "h").ToList(),
             ["bm_char_frontier"] = playable.Where(frontier.Contains).ToList(),
             ["bm_char_vassal"] = playable.Where(c => realms.Liege.ContainsKey(HistoryWriter.Primary(c, realms))).ToList(),
             ["bm_char_magnate"] = playable.OrderByDescending(c => development.GetValueOrDefault(c, 0)).ToList(),
@@ -456,7 +458,7 @@ public sealed class BookmarkCast
                  "Everything here is already yours. Holding it is the easy half."]),
             "BOOKMARK_CHARACTER_DIFFICULTY_MEDIUM" => rng.Pick<string>(
                 ["Enough to work with, and enough to lose.",
-                 "Everything he holds is within reach of somebody else.",
+                 $"Everything {p.Subject} holds is within reach of somebody else.",
                  "A middling hand, played against neighbours who know it."]),
             _ => rng.Pick<string>(
                 ["Very little of this is in your favour.",
