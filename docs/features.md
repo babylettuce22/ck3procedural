@@ -210,6 +210,12 @@ Opening a world written by an older version asks first whether to update it: **U
 files**, **Regenerate it**, or **Open as it is**. It is asked once per world per version, and a
 world whose files have already been refreshed is not asked about again.
 
+A world ships whole copies of the game's interface files, so one made on another version of CK3 can
+show raw text or empty panels in some windows. From v0.97 each world records the CK3 version its
+interface was made from. The start page, the world list and opening a world flag one that doesn't
+match the installed game, and **Update its files** brings it up to date. Worlds written before v0.97
+carry no such record and are not flagged.
+
 The start page's **Edit a world** card (and **Edit a world…** in the File menu) lists the worlds in the mod folder (name, the version that wrote
 each, when, and how many saved edits it carries) with **Open**, **Update…** and **Browse…** for a
 world kept elsewhere.
@@ -219,6 +225,10 @@ above moves the title, with everything under it, to the end of that title in `la
 Only the de jure map changes; who holds what and who answers to whom is left as it is. The move
 is recorded with the other edits and made again when the world is regenerated. Baronies cannot be
 moved between counties, and a title cannot be moved to the top level.
+
+On a world of vanilla titles, a title can be renamed like any other. The new name is written over the
+game's in this mod only, its adjective follows until it is given one of its own, and the title's
+culture-specific names are dropped, since they would be shown instead of the new name.
 
 The **Cultures** and **Faiths** views can be painted on. The bar above the map has a **Paint**
 switch and a list of the world's cultures or faiths; with it on, dragging the left button across

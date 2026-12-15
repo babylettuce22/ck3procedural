@@ -115,6 +115,7 @@ public sealed class ProvinceSizeField
         {
             // Inverted: the more habitable a place is, the *smaller* its provinces want to be.
             var density = Spread(settled, landCells, cw * ch);
+            EmptyOpenSea(density, landCells, cw, ch);
             for (int i = 0; i < raw.Length; i++)
                 raw[i] = (float)((1 - weight) * raw[i] + weight * (1 - density[i]));
         }
@@ -161,6 +162,28 @@ public sealed class ProvinceSizeField
                           $"{cfg.Scaled(cfg.ProvinceSizeRegionPixels):F0} px across");
 
         return new ProvinceSizeField(factor, cw, ch) { Smallest = smallest, Largest = largest };
+    }
+
+    /// <summary>
+    /// Nobody lives on open water, so sea zones take the large end of the scale, which keeps them near
+    /// vanilla's size (42,000 px each at 9216 wide, 1.21.2). The climate cannot be asked: it carries
+    /// the rain that would fall were the sea land, for the coast's sake, and sea zones sized on that
+    /// came out twice as many. Cells touching land keep their value, because a seed on the shore
+    /// samples across them.
+    /// </summary>
+    private static void EmptyOpenSea(float[] density, List<int> landCells, int width, int height)
+    {
+        var nearLand = new bool[density.Length];
+        foreach (int cell in landCells)
+        {
+            int cx = cell % width, cy = cell / width;
+            for (int y = Math.Max(0, cy - 1); y <= Math.Min(height - 1, cy + 1); y++)
+                for (int x = Math.Max(0, cx - 1); x <= Math.Min(width - 1, cx + 1); x++)
+                    nearLand[y * width + x] = true;
+        }
+
+        for (int i = 0; i < density.Length; i++)
+            if (!nearLand[i]) density[i] = 0;
     }
 
     /// <summary>

@@ -39,7 +39,7 @@ See [docs/features.md](docs/features.md) for details on each system.
 ## Requirements
 
 - Windows
-- Crusader Kings III, version 1.20. Exporting a mod reads the installed game's data.
+- Crusader Kings III, version 1.21.2. Exporting a mod reads the installed game's data.
 
 The 3D previews use a Direct3D 11 compute renderer when compatible hardware is available,
 and automatically fall back to the CPU renderer if initialization or rendering fails. Both
@@ -47,8 +47,8 @@ paths keep the same camera controls, terrain shading and presentation.
 
 ## Getting started
 
-Download a release, extract the whole folder, and run `Ck3MapGen.exe`. Keep the bundled
-`assets` and `BaseFilesToCopy` folders beside the executable. Releases can lag behind the
+Download a release, extract the whole zip, and run `CK3 Procedural Generator.exe`. Keep the `app`
+folder beside it: the program itself is in there. Releases can lag behind the
 source tree.
 
 The start page offers three ways in:
