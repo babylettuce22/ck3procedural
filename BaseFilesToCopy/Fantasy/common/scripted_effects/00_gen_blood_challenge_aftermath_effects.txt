@@ -112,6 +112,34 @@ gen_bc_ab_kill_effect = {
 	}
 }
 
+# Tell the standing fighter (scope:gen_bc_ab_foe) what the downed one's roll did to them, with a window
+# (0202) rather than a toast. $SAW$ names the outcome for 0202's text: rage_win, dirty_win, blade_win,
+# rage_death, dirty_death, howl_death, blade_death, insult_death, beaten_death, howl_respect,
+# insult_laugh.
+#
+# Only for the arms where the foe gets no other window: a turnaround (the verdict goes to the other
+# fighter), a death, and the two "walk out" arms (the chain ends). The arms that beat the downed
+# fighter again send the foe 0301, whose own desc already says how the fight ended, so they call this
+# only when that wound killed (beaten_death: upward fights only) and there is no verdict to give.
+#
+# Effects on the foe are NOT applied here or in 0202: they stay inline in the 0201 arm, because
+# gen_bc_ab_wound_turned_effect sets scope:gen_bc_ab_death, which gen_bc_ab_close_effect reads in the
+# same effect run. 0202 only reports. AI foes get nothing, as they got nothing from the toast.
+gen_bc_ab_tell_foe_effect = {
+	hidden_effect = {
+		save_scope_value_as = {
+			name = gen_bc_ab_foe_saw
+			value = flag:$SAW$
+		}
+		scope:gen_bc_ab_foe ?= {
+			if = {
+				limit = { is_ai = no }
+				trigger_event = gen_blood_challenge.0202
+			}
+		}
+	}
+}
+
 # The downed fighter turned the fight around: MAIN swaps scope:gen_bc_victor / scope:gen_bc_loser and
 # sets scope:gen_bc_reversed. Called once, only from a 0201 option, so it can never run twice.
 gen_bc_ab_turn_it_around_effect = {

@@ -11,6 +11,7 @@
 #   0200  hidden router: checks the loser can act, draws two risk options, sends 0201
 #   0201  "On the Ground" - the loser: Yield, or two of five risks (Blood Rage, Fight Dirty,
 #         Defiant Howl, Reach for the Blade, Last Insult)
+#   0202  the standing fighter, when 0201's roll turned the fight, killed, or let the loser walk
 #   0300  hidden router: checks both are still alive and the victor can act, sends 0301
 #   0301  "The Verdict" - the victor: Spare, Finish It, Take a Tusk (or Make Them Crawl)
 #
@@ -18,7 +19,8 @@
 # twice: after a turnaround the NEW victor gets the verdict, never a second "On the Ground".
 # Helpers (wounds, kills, the verdict hand-off) are in 00_gen_blood_challenge_aftermath_effects.txt.
 #
-# House rules: every roll ends in a toast to the roller and one to the other fighter, including the
+# House rules: every roll ends in a toast to the roller and a report to the other fighter (a toast
+# folded into the next window they get, or 0202 when there is none), including the
 # "nothing worse happened" branches; the odds are shown (random_list / duel chances).
 
 
@@ -368,15 +370,9 @@ gen_blood_challenge.0201 = {
 					custom_tooltip = gen_blood_challenge.0201.turned_tt
 				}
 				scope:gen_bc_ab_foe = {
-					send_interface_toast = {
-						type = event_toast_effect_bad
-						title = gen_blood_challenge.0201.rage.win.foe
-						desc = gen_blood_challenge.0201.rage.win.foe.desc
-						left_icon = scope:gen_bc_ab_downed
-						right_icon = scope:gen_bc_ab_foe
-						gen_bc_ab_wound_turned_effect = yes
-					}
+					gen_bc_ab_wound_turned_effect = yes
 				}
+				gen_bc_ab_tell_foe_effect = { SAW = rage_win }
 				gen_bc_ab_turn_it_around_effect = yes
 				gen_bc_ab_close_effect = yes
 			}
@@ -390,17 +386,13 @@ gen_blood_challenge.0201 = {
 					right_icon = scope:gen_bc_ab_foe
 					gen_bc_ab_wound_downed_effect = yes
 				}
-				scope:gen_bc_ab_foe = {
-					send_interface_toast = {
-						type = event_toast_effect_neutral
-						title = gen_blood_challenge.0201.rage.wound.foe
-						desc = gen_blood_challenge.0201.rage.wound.foe.desc
-						left_icon = scope:gen_bc_ab_downed
-						right_icon = scope:gen_bc_ab_foe
-					}
-				}
 				hidden_effect = {
 					save_scope_value_as = { name = gen_bc_ab_route value = flag:defiant }
+					# An upward fight can kill on this wound, and then there is no verdict to tell the foe.
+					if = {
+						limit = { exists = scope:gen_bc_ab_death }
+						gen_bc_ab_tell_foe_effect = { SAW = beaten_death }
+					}
 				}
 				gen_bc_ab_close_effect = yes
 			}
@@ -432,15 +424,7 @@ gen_blood_challenge.0201 = {
 						REASON = gen_bc_death_blood_challenge
 					}
 				}
-				scope:gen_bc_ab_foe = {
-					send_interface_toast = {
-						type = event_toast_effect_neutral
-						title = gen_blood_challenge.0201.rage.death.foe
-						desc = gen_blood_challenge.0201.rage.death.foe.desc
-						left_icon = scope:gen_bc_ab_downed
-						right_icon = scope:gen_bc_ab_foe
-					}
-				}
+				gen_bc_ab_tell_foe_effect = { SAW = rage_death }
 				gen_bc_ab_close_effect = yes
 			}
 		}
@@ -537,19 +521,13 @@ gen_blood_challenge.0201 = {
 					custom_tooltip = gen_blood_challenge.0201.turned_tt
 				}
 				scope:gen_bc_ab_foe = {
-					send_interface_toast = {
-						type = event_toast_effect_bad
-						title = gen_blood_challenge.0201.dirty.win.foe
-						desc = gen_blood_challenge.0201.dirty.win.foe.desc
-						left_icon = scope:gen_bc_ab_downed
-						right_icon = scope:gen_bc_ab_foe
-						gen_bc_ab_wound_turned_effect = yes
-						add_opinion = {
-							target = scope:gen_bc_ab_downed
-							modifier = gen_bc_fought_dirty_opinion
-						}
+					gen_bc_ab_wound_turned_effect = yes
+					add_opinion = {
+						target = scope:gen_bc_ab_downed
+						modifier = gen_bc_fought_dirty_opinion
 					}
 				}
+				gen_bc_ab_tell_foe_effect = { SAW = dirty_win }
 				gen_bc_ab_turn_it_around_effect = yes
 				gen_bc_ab_close_effect = yes
 			}
@@ -563,21 +541,20 @@ gen_blood_challenge.0201 = {
 					right_icon = scope:gen_bc_ab_foe
 					gen_bc_ab_wound_downed_effect = yes
 				}
+				# No window for the foe here: they get 0301 next, whose desc.dirty says this (unless the wound
+				# killed, which the hidden_effect below reports).
 				scope:gen_bc_ab_foe = {
-					send_interface_toast = {
-						type = event_toast_effect_neutral
-						title = gen_blood_challenge.0201.dirty.caught.foe
-						desc = gen_blood_challenge.0201.dirty.caught.foe.desc
-						left_icon = scope:gen_bc_ab_downed
-						right_icon = scope:gen_bc_ab_foe
-						add_opinion = {
-							target = scope:gen_bc_ab_downed
-							modifier = gen_bc_fought_dirty_opinion
-						}
+					add_opinion = {
+						target = scope:gen_bc_ab_downed
+						modifier = gen_bc_fought_dirty_opinion
 					}
 				}
 				hidden_effect = {
 					save_scope_value_as = { name = gen_bc_ab_route value = flag:dirty }
+					if = {
+						limit = { exists = scope:gen_bc_ab_death }
+						gen_bc_ab_tell_foe_effect = { SAW = beaten_death }
+					}
 				}
 				gen_bc_ab_close_effect = yes
 			}
@@ -614,15 +591,7 @@ gen_blood_challenge.0201 = {
 						REASON = gen_bc_death_blood_challenge
 					}
 				}
-				scope:gen_bc_ab_foe = {
-					send_interface_toast = {
-						type = event_toast_effect_neutral
-						title = gen_blood_challenge.0201.dirty.death.foe
-						desc = gen_blood_challenge.0201.dirty.death.foe.desc
-						left_icon = scope:gen_bc_ab_downed
-						right_icon = scope:gen_bc_ab_foe
-					}
-				}
+				gen_bc_ab_tell_foe_effect = { SAW = dirty_death }
 				gen_bc_ab_close_effect = yes
 			}
 		}
@@ -721,18 +690,12 @@ gen_blood_challenge.0201 = {
 					custom_tooltip = gen_blood_challenge.0201.no_verdict_tt
 				}
 				scope:gen_bc_ab_foe = {
-					send_interface_toast = {
-						type = event_toast_effect_good
-						title = gen_blood_challenge.0201.howl.respect.foe
-						desc = gen_blood_challenge.0201.howl.respect.foe.desc
-						left_icon = scope:gen_bc_ab_downed
-						right_icon = scope:gen_bc_ab_foe
-						add_opinion = {
-							target = scope:gen_bc_ab_downed
-							modifier = duel_mutual_respect_opinion
-						}
+					add_opinion = {
+						target = scope:gen_bc_ab_downed
+						modifier = duel_mutual_respect_opinion
 					}
 				}
+				gen_bc_ab_tell_foe_effect = { SAW = howl_respect }
 				gen_bc_finish_chain_effect = yes
 			}
 			# The victor beats you back down.
@@ -745,17 +708,13 @@ gen_blood_challenge.0201 = {
 					right_icon = scope:gen_bc_ab_foe
 					gen_bc_ab_wound_downed_effect = yes
 				}
-				scope:gen_bc_ab_foe = {
-					send_interface_toast = {
-						type = event_toast_effect_neutral
-						title = gen_blood_challenge.0201.howl.beaten.foe
-						desc = gen_blood_challenge.0201.howl.beaten.foe.desc
-						left_icon = scope:gen_bc_ab_downed
-						right_icon = scope:gen_bc_ab_foe
-					}
-				}
 				hidden_effect = {
 					save_scope_value_as = { name = gen_bc_ab_route value = flag:defiant }
+					# An upward fight can kill on this wound, and then there is no verdict to tell the foe.
+					if = {
+						limit = { exists = scope:gen_bc_ab_death }
+						gen_bc_ab_tell_foe_effect = { SAW = beaten_death }
+					}
 				}
 				gen_bc_ab_close_effect = yes
 			}
@@ -792,15 +751,7 @@ gen_blood_challenge.0201 = {
 						REASON = gen_bc_death_blood_challenge
 					}
 				}
-				scope:gen_bc_ab_foe = {
-					send_interface_toast = {
-						type = event_toast_effect_neutral
-						title = gen_blood_challenge.0201.howl.death.foe
-						desc = gen_blood_challenge.0201.howl.death.foe.desc
-						left_icon = scope:gen_bc_ab_downed
-						right_icon = scope:gen_bc_ab_foe
-					}
-				}
+				gen_bc_ab_tell_foe_effect = { SAW = howl_death }
 				gen_bc_ab_close_effect = yes
 			}
 		}
@@ -873,15 +824,9 @@ gen_blood_challenge.0201 = {
 					custom_tooltip = gen_blood_challenge.0201.turned_tt
 				}
 				scope:gen_bc_ab_foe = {
-					send_interface_toast = {
-						type = event_toast_effect_bad
-						title = gen_blood_challenge.0201.blade.win.foe
-						desc = gen_blood_challenge.0201.blade.win.foe.desc
-						left_icon = scope:gen_bc_ab_downed
-						right_icon = scope:gen_bc_ab_foe
-						gen_bc_ab_wound_turned_effect = yes
-					}
+					gen_bc_ab_wound_turned_effect = yes
 				}
+				gen_bc_ab_tell_foe_effect = { SAW = blade_win }
 				gen_bc_ab_turn_it_around_effect = yes
 				gen_bc_ab_close_effect = yes
 			}
@@ -895,17 +840,13 @@ gen_blood_challenge.0201 = {
 					right_icon = scope:gen_bc_ab_foe
 					gen_bc_ab_wound_downed_effect = yes
 				}
-				scope:gen_bc_ab_foe = {
-					send_interface_toast = {
-						type = event_toast_effect_neutral
-						title = gen_blood_challenge.0201.blade.wound.foe
-						desc = gen_blood_challenge.0201.blade.wound.foe.desc
-						left_icon = scope:gen_bc_ab_downed
-						right_icon = scope:gen_bc_ab_foe
-					}
-				}
 				hidden_effect = {
 					save_scope_value_as = { name = gen_bc_ab_route value = flag:defiant }
+					# An upward fight can kill on this wound, and then there is no verdict to tell the foe.
+					if = {
+						limit = { exists = scope:gen_bc_ab_death }
+						gen_bc_ab_tell_foe_effect = { SAW = beaten_death }
+					}
 				}
 				gen_bc_ab_close_effect = yes
 			}
@@ -933,15 +874,7 @@ gen_blood_challenge.0201 = {
 						REASON = gen_bc_death_blood_challenge
 					}
 				}
-				scope:gen_bc_ab_foe = {
-					send_interface_toast = {
-						type = event_toast_effect_neutral
-						title = gen_blood_challenge.0201.blade.death.foe
-						desc = gen_blood_challenge.0201.blade.death.foe.desc
-						left_icon = scope:gen_bc_ab_downed
-						right_icon = scope:gen_bc_ab_foe
-					}
-				}
+				gen_bc_ab_tell_foe_effect = { SAW = blade_death }
 				gen_bc_ab_close_effect = yes
 			}
 		}
@@ -1018,18 +951,12 @@ gen_blood_challenge.0201 = {
 					custom_tooltip = gen_blood_challenge.0201.no_verdict_tt
 				}
 				scope:gen_bc_ab_foe = {
-					send_interface_toast = {
-						type = event_toast_effect_good
-						title = gen_blood_challenge.0201.insult.laugh.foe
-						desc = gen_blood_challenge.0201.insult.laugh.foe.desc
-						left_icon = scope:gen_bc_ab_downed
-						right_icon = scope:gen_bc_ab_foe
-						add_opinion = {
-							target = scope:gen_bc_ab_downed
-							modifier = gen_bc_made_me_laugh_opinion
-						}
+					add_opinion = {
+						target = scope:gen_bc_ab_downed
+						modifier = gen_bc_made_me_laugh_opinion
 					}
 				}
+				gen_bc_ab_tell_foe_effect = { SAW = insult_laugh }
 				gen_bc_finish_chain_effect = yes
 			}
 			# The victor beats you for it.
@@ -1042,17 +969,13 @@ gen_blood_challenge.0201 = {
 					right_icon = scope:gen_bc_ab_foe
 					gen_bc_ab_wound_downed_effect = yes
 				}
-				scope:gen_bc_ab_foe = {
-					send_interface_toast = {
-						type = event_toast_effect_neutral
-						title = gen_blood_challenge.0201.insult.struck.foe
-						desc = gen_blood_challenge.0201.insult.struck.foe.desc
-						left_icon = scope:gen_bc_ab_downed
-						right_icon = scope:gen_bc_ab_foe
-					}
-				}
 				hidden_effect = {
 					save_scope_value_as = { name = gen_bc_ab_route value = flag:defiant }
+					# An upward fight can kill on this wound, and then there is no verdict to tell the foe.
+					if = {
+						limit = { exists = scope:gen_bc_ab_death }
+						gen_bc_ab_tell_foe_effect = { SAW = beaten_death }
+					}
 				}
 				gen_bc_ab_close_effect = yes
 			}
@@ -1101,15 +1024,7 @@ gen_blood_challenge.0201 = {
 						REASON = gen_bc_death_blood_challenge
 					}
 				}
-				scope:gen_bc_ab_foe = {
-					send_interface_toast = {
-						type = event_toast_effect_neutral
-						title = gen_blood_challenge.0201.insult.death.foe
-						desc = gen_blood_challenge.0201.insult.death.foe.desc
-						left_icon = scope:gen_bc_ab_downed
-						right_icon = scope:gen_bc_ab_foe
-					}
-				}
+				gen_bc_ab_tell_foe_effect = { SAW = insult_death }
 				gen_bc_ab_close_effect = yes
 			}
 		}
@@ -1141,6 +1056,248 @@ gen_blood_challenge.0201 = {
 				}
 			}
 		}
+	}
+}
+
+
+# =====================================================================================
+#  0202: what the downed fighter's roll did to you
+# =====================================================================================
+
+# root = the fighter who was standing (scope:gen_bc_ab_foe), scope:gen_bc_ab_downed = the one who was on
+# the ground. Sent by gen_bc_ab_tell_foe_effect, players only, for the outcomes that leave the foe with
+# no other window: the fight turned on you, you killed them, or you let them walk out. These used to be
+# toasts, and the turnaround and the kill are too big to learn from one.
+#
+# A report, not a choice. Everything that happened to root was applied in the 0201 arm already (see
+# gen_bc_ab_tell_foe_effect for why), so the options carry no effects, only how root takes it, and a
+# custom tooltip saying what was done.
+gen_blood_challenge.0202 = {
+	type = character_event
+	title = {
+		first_valid = {
+			triggered_desc = {
+				trigger = { scope:gen_bc_ab_foe_saw = flag:rage_win }
+				desc = gen_blood_challenge.0201.rage.win.foe
+			}
+			triggered_desc = {
+				trigger = { scope:gen_bc_ab_foe_saw = flag:dirty_win }
+				desc = gen_blood_challenge.0201.dirty.win.foe
+			}
+			triggered_desc = {
+				trigger = { scope:gen_bc_ab_foe_saw = flag:blade_win }
+				desc = gen_blood_challenge.0201.blade.win.foe
+			}
+			triggered_desc = {
+				trigger = { scope:gen_bc_ab_foe_saw = flag:howl_respect }
+				desc = gen_blood_challenge.0201.howl.respect.foe
+			}
+			triggered_desc = {
+				trigger = { scope:gen_bc_ab_foe_saw = flag:insult_laugh }
+				desc = gen_blood_challenge.0201.insult.laugh.foe
+			}
+			desc = gen_blood_challenge.0202.t.death
+		}
+	}
+	desc = {
+		# What they did.
+		first_valid = {
+			triggered_desc = {
+				trigger = { scope:gen_bc_ab_foe_saw = flag:rage_win }
+				desc = gen_blood_challenge.0201.rage.win.foe.desc
+			}
+			triggered_desc = {
+				trigger = { scope:gen_bc_ab_foe_saw = flag:dirty_win }
+				desc = gen_blood_challenge.0201.dirty.win.foe.desc
+			}
+			triggered_desc = {
+				trigger = { scope:gen_bc_ab_foe_saw = flag:blade_win }
+				desc = gen_blood_challenge.0201.blade.win.foe.desc
+			}
+			triggered_desc = {
+				trigger = { scope:gen_bc_ab_foe_saw = flag:rage_death }
+				desc = gen_blood_challenge.0201.rage.death.foe.desc
+			}
+			triggered_desc = {
+				trigger = { scope:gen_bc_ab_foe_saw = flag:dirty_death }
+				desc = gen_blood_challenge.0201.dirty.death.foe.desc
+			}
+			triggered_desc = {
+				trigger = { scope:gen_bc_ab_foe_saw = flag:howl_death }
+				desc = gen_blood_challenge.0201.howl.death.foe.desc
+			}
+			triggered_desc = {
+				trigger = { scope:gen_bc_ab_foe_saw = flag:blade_death }
+				desc = gen_blood_challenge.0201.blade.death.foe.desc
+			}
+			triggered_desc = {
+				trigger = { scope:gen_bc_ab_foe_saw = flag:insult_death }
+				desc = gen_blood_challenge.0201.insult.death.foe.desc
+			}
+			triggered_desc = {
+				trigger = { scope:gen_bc_ab_foe_saw = flag:howl_respect }
+				desc = gen_blood_challenge.0201.howl.respect.foe.desc
+			}
+			triggered_desc = {
+				trigger = { scope:gen_bc_ab_foe_saw = flag:insult_laugh }
+				desc = gen_blood_challenge.0201.insult.laugh.foe.desc
+			}
+			desc = gen_blood_challenge.0202.desc.beaten_death
+		}
+		# Where that leaves you.
+		first_valid = {
+			triggered_desc = {
+				trigger = {
+					OR = {
+						scope:gen_bc_ab_foe_saw = flag:rage_win
+						scope:gen_bc_ab_foe_saw = flag:dirty_win
+						scope:gen_bc_ab_foe_saw = flag:blade_win
+					}
+				}
+				desc = gen_blood_challenge.0202.desc.turned
+			}
+			triggered_desc = {
+				trigger = {
+					OR = {
+						scope:gen_bc_ab_foe_saw = flag:howl_respect
+						scope:gen_bc_ab_foe_saw = flag:insult_laugh
+					}
+				}
+				desc = gen_blood_challenge.0202.desc.walked
+			}
+			desc = gen_blood_challenge.0202.desc.death
+		}
+	}
+	theme = skull
+
+	left_portrait = {
+		character = root
+		triggered_animation = {
+			trigger = {
+				OR = {
+					scope:gen_bc_ab_foe_saw = flag:rage_win
+					scope:gen_bc_ab_foe_saw = flag:dirty_win
+					scope:gen_bc_ab_foe_saw = flag:blade_win
+				}
+			}
+			animation = pain
+		}
+		triggered_animation = {
+			trigger = {
+				OR = {
+					scope:gen_bc_ab_foe_saw = flag:howl_respect
+					scope:gen_bc_ab_foe_saw = flag:insult_laugh
+				}
+			}
+			animation = happiness
+		}
+		animation = shock
+	}
+	right_portrait = {
+		character = scope:gen_bc_ab_downed
+		triggered_animation = {
+			trigger = {
+				OR = {
+					scope:gen_bc_ab_foe_saw = flag:rage_win
+					scope:gen_bc_ab_foe_saw = flag:dirty_win
+					scope:gen_bc_ab_foe_saw = flag:blade_win
+				}
+			}
+			scripted_animation = duel_celebrate
+		}
+		animation = pain
+	}
+
+	override_background = {
+		trigger = {
+			scope:locale ?= flag:terrain_scope
+			exists = scope:background_terrain_scope
+		}
+		reference = terrain_scope
+	}
+	override_background = {
+		trigger = { scope:locale ?= flag:battlefield }
+		reference = battlefield
+	}
+	override_background = {
+		trigger = { scope:locale ?= flag:courtyard }
+		reference = courtyard
+	}
+	override_background = {
+		trigger = { scope:locale ?= flag:throne_room }
+		reference = throne_room
+	}
+	override_background = {
+		trigger = { scope:locale ?= flag:feast }
+		reference = feast
+	}
+	override_background = {
+		trigger = { scope:locale ?= flag:temple }
+		reference = temple
+	}
+	override_background = {
+		trigger = { scope:locale ?= flag:market }
+		reference = market
+	}
+	override_background = {
+		trigger = { scope:locale ?= flag:tavern }
+		reference = tavern
+	}
+	override_background = {
+		trigger = {
+			OR = {
+				NOT = { exists = scope:locale }
+				scope:locale ?= flag:army_camp
+			}
+		}
+		reference = army_camp
+	}
+
+	trigger = {
+		is_alive = yes
+		exists = scope:gen_bc_ab_foe_saw
+		exists = scope:gen_bc_ab_downed
+	}
+
+	# --- The fight was turned on you ---
+	option = {
+		name = gen_blood_challenge.0202.turned
+		trigger = {
+			OR = {
+				scope:gen_bc_ab_foe_saw = flag:rage_win
+				scope:gen_bc_ab_foe_saw = flag:dirty_win
+				scope:gen_bc_ab_foe_saw = flag:blade_win
+			}
+		}
+		custom_tooltip = gen_blood_challenge.0202.turned_tt
+	}
+
+	# --- You killed them ---
+	option = {
+		name = gen_blood_challenge.0202.death
+		trigger = {
+			OR = {
+				scope:gen_bc_ab_foe_saw = flag:rage_death
+				scope:gen_bc_ab_foe_saw = flag:dirty_death
+				scope:gen_bc_ab_foe_saw = flag:howl_death
+				scope:gen_bc_ab_foe_saw = flag:blade_death
+				scope:gen_bc_ab_foe_saw = flag:insult_death
+				scope:gen_bc_ab_foe_saw = flag:beaten_death
+			}
+		}
+		custom_tooltip = gen_blood_challenge.0202.death_tt
+	}
+
+	# --- You let them walk out ---
+	option = {
+		name = gen_blood_challenge.0202.walked
+		trigger = {
+			OR = {
+				scope:gen_bc_ab_foe_saw = flag:howl_respect
+				scope:gen_bc_ab_foe_saw = flag:insult_laugh
+			}
+		}
+		custom_tooltip = gen_blood_challenge.0202.walked_tt
 	}
 }
 

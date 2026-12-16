@@ -33,8 +33,8 @@
 #
 # House rule: an option that resolves with odds must end in something the player reads, because an
 # invisible outcome is indistinguishable from an option that did nothing, and in generated content
-# there is no authored memory to fall back on. Three of the four branches open a window; the fourth
-# is the one that would otherwise be silent, so it sends a toast that says so out loud.
+# there is no authored memory to fall back on. All four branches open a window, the empty one
+# included (wilderness_ruins.0006).
 #
 # ---- Weights, and why DIG is a modifier and not a macro ----
 #
@@ -98,24 +98,15 @@ gen_ruins_find_effect = {
 			# to be said, or a player who cleared a ruin and saw no window cannot tell a bad roll
 			# from a broken mod.
 			#
-			# The control gain is inside the toast rather than beside it, and it is not decoration:
-			# `event_generic_neutral` renders its desc from the toast's own effect list, so a toast
-			# carrying no effect is a title over a blank line. It is also the honest consolation —
-			# the gang found nothing, but the site is finally clear and the county can be worked.
+			# A window like its three siblings rather than a toast. It used to be a toast, with two
+			# sentences of prose as the title, which the banner cut off mid-word; and a toast for the
+			# one arm out of four that did not open a window read as the chain having broken.
 			25 = {
 				modifier = {
 					factor = 0.5
 					scope:gen_ruins_dig = flag:deep
 				}
-				send_interface_toast = {
-					type = event_generic_neutral
-					title = wilderness_ruins.0001.nothing
-					left_icon = root
-
-					scope:gen_ruins_county ?= {
-						change_county_control = minor_county_control_gain
-					}
-				}
+				trigger_event = wilderness_ruins.0006
 			}
 		}
 	}

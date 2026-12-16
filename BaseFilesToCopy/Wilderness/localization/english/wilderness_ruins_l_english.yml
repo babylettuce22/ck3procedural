@@ -34,12 +34,6 @@
  wilderness_ruins.0001.a:0 "Good stone. Use it — and lift the foundations while you are at it."
  wilderness_ruins.0001.b:0 "Set the foundations back as they were, and build elsewhere."
 
- # The fourth outcome of gen_ruins_find_effect's roll, and the only one that is a toast rather than
- # a window. It exists because a roll nobody can see is indistinguishable from a mod that is broken:
- # a player who cleared a ruin and got no window at all would have no way to tell a bad roll from a
- # chain that never fired. The control gain in the toast is the honest consolation and is also what
- # gives the message a body — event_generic_neutral renders its desc from the effect list.
- wilderness_ruins.0001.nothing:0 "The diggers turn over every stone in [gen_ruins_county.GetName] and find nothing under any of them but more stone. The site is clean, at least, and the ground can be worked."
 
 
  # =====================================================================================
@@ -86,8 +80,27 @@
  wilderness_ruins.0004.b:0 "Nobody goes down until it is shored. Send for timber."
  wilderness_ruins.0004.c:0 "Fill it in. There is nothing down there worth a man."
 
- # The failure branch of 0004's first option. Toasted rather than swallowed, because a wound applied
- # with no window and no message reads exactly like an option that did nothing at all — the player
- # would have no reason to go and look at their own health screen. event_generic_bad renders the
- # effects underneath this line, so the wound and the stress say themselves.
- wilderness_ruins.0004.hurt:0 "You are nine rungs down the ladder when the beam above the shaft mouth lets go. It is only a glancing blow, and only because you had already begun to turn — they get you out in an hour, and the men are very careful not to say anything at all on the way back up."
+
+
+ # =====================================================================================
+ #  0005 — Nine rungs down (0004's gamble, lost)
+ # =====================================================================================
+
+ wilderness_ruins.0005.t:0 "Nine Rungs Down"
+
+ wilderness_ruins.0005.desc:0 "You are nine rungs down the ladder when the beam above the shaft mouth lets go.\n\nIt is only a glancing blow, and only because you had already begun to turn. The lantern goes on without you, bouncing off the steps all the way to the bottom, and lies there still burning beside whatever it was that caught the light.\n\nThey get you out in an hour. The men are very careful not to say anything at all on the way back up, and nobody looks at the hole, and nobody looks at you."
+
+ wilderness_ruins.0005.a:0 "Fill it in. It has had its one chance at me."
+ wilderness_ruins.0005.b:0 "Shore it properly and send the men down. I have paid for whatever is down there."
+
+
+ # =====================================================================================
+ #  0006 — Only stone (the roll found nothing)
+ # =====================================================================================
+
+ wilderness_ruins.0006.t:0 "Only Stone"
+
+ wilderness_ruins.0006.desc:0 "The diggers turn over every stone in [gen_ruins_county.GetName] and find nothing under any of them but more stone.\n\nNo jar under the hearth, no hollow in the floor, no cellar. Whoever lived here took everything with them when they went, or had nothing worth leaving. The foreman reports it without much hope in his voice, as if you might send them back to look again.\n\nThe site is clean, at least. For the first time in living memory the ground can be worked."
+
+ wilderness_ruins.0006.a:0 "The ground is clear. That was the point."
+ wilderness_ruins.0006.b:0 "Keep the gang on a few weeks longer and start the building now."

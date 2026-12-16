@@ -46,10 +46,11 @@
 #   0002  Coin under the floor.
 #   0003  Something somebody kept.
 #   0004  The floor gives way.
+#   0005  Nine rungs down — 0004's gamble, lost.
+#   0006  Only stone — the roll found nothing.
 #
-# 0001 always fires; the other three are rolled for by gen_ruins_find_effect in
-# common/scripted_effects/00_ruins_discovery_effects.txt, and the fourth outcome — nothing but
-# rubble — is a toast rather than a window. Every branch of that roll reports, which is the house
+# 0001 always fires; 0002, 0003, 0004 and 0006 are the four arms of gen_ruins_find_effect's roll in
+# common/scripted_effects/00_ruins_discovery_effects.txt. Every branch of that roll reports, which is the house
 # rule for any generated option that resolves with odds: an invisible outcome cannot be told apart
 # from an option that did nothing.
 #
@@ -462,9 +463,9 @@ wilderness_ruins.0003 = {
 #
 # ---- Both branches of the gamble report ----
 #
-# The good branch opens 0003 and the bad branch sends a toast, so neither resolves in silence. The
-# bad branch is the one that matters for the rule: a wound applied with no window and no toast reads
-# as the option having done nothing at all, and the player would not know to look at their health.
+# The good branch opens 0003 and the bad branch opens 0005, so neither resolves in silence. The bad
+# branch used to be a toast; it is a window now because the player chose to climb down that ladder
+# themselves, and a one-line toast is too small an answer to the biggest decision in the chain.
 #
 # ---- increase_wounds_no_death_effect, not increase_wounds_effect ----
 #
@@ -522,14 +523,7 @@ wilderness_ruins.0004 = {
 						prowess >= high_skill_rating
 					}
 
-					increase_wounds_no_death_effect = { REASON = accident }
-					add_stress = medium_stress_impact_gain
-
-					send_interface_toast = {
-						type = event_generic_bad
-						title = wilderness_ruins.0004.hurt
-						left_icon = root
-					}
+					trigger_event = wilderness_ruins.0005
 				}
 			}
 		}
@@ -587,6 +581,158 @@ wilderness_ruins.0004 = {
 			modifier = {
 				add = 40
 				has_trait = craven
+			}
+		}
+	}
+}
+
+
+# =====================================================================================
+#  0005 — Nine rungs down
+# =====================================================================================
+#
+# The losing side of 0004's first option. The player picked up the lantern themselves, so the answer
+# gets a window of its own rather than a toast: the wound is the cost of that choice and deserves to
+# be read, not glimpsed in a corner.
+#
+# ---- The wound sits in the options, not the immediate ----
+#
+# Both options carry it, so the tooltip under each one shows the wound and the stress before the
+# player clicks. Applied in the immediate it would happen out of sight, which is the exact fault the
+# toast was there to prevent.
+#
+# ---- The shape of the choice ----
+#
+#   a  fill it in          — the full stress of the fall, and 0004.c's small consolation
+#   b  shore it, send men  — 0004.b's bill, less stress, and the coin 0004.b would have bought
+#
+# So the fall never closes the undercroft by itself: the player who lost the gamble can still buy
+# the safe prize, at the same price they could have paid before going down.
+
+wilderness_ruins.0005 = {
+	type = character_event
+	title = wilderness_ruins.0005.t
+	desc = wilderness_ruins.0005.desc
+	theme = stewardship_domain_focus
+	override_background = { reference = wilderness }
+
+	left_portrait = {
+		character = root
+		animation = pain
+	}
+
+	# Fired only by 0004, which has the county in hand. Same guard as 0002–0004 for the debug panel's
+	# Events tab.
+	trigger = {
+		exists = scope:gen_ruins_county
+	}
+
+	# ---- Fill it in ----
+	option = {
+		name = wilderness_ruins.0005.a
+
+		increase_wounds_no_death_effect = { REASON = accident }
+		add_stress = medium_stress_impact_gain
+
+		scope:gen_ruins_county ?= {
+			change_county_control = minor_county_control_gain
+		}
+
+		ai_chance = {
+			base = 50
+			modifier = {
+				add = 40
+				has_trait = craven
+			}
+		}
+	}
+
+	# ---- Shore it and send the men ----
+	#
+	# Less stress than (a) because something came of it. Costs exactly what 0004.b cost, so losing the
+	# gamble never makes the safe route cheaper than it was.
+	option = {
+		name = wilderness_ruins.0005.b
+
+		increase_wounds_no_death_effect = { REASON = accident }
+		add_stress = minor_stress_impact_gain
+		remove_short_term_gold = minor_gold_value
+
+		trigger_event = wilderness_ruins.0002
+
+		ai_chance = {
+			base = 50
+			modifier = {
+				add = 30
+				OR = {
+					has_trait = stubborn
+					has_trait = greedy
+				}
+			}
+			modifier = {
+				factor = 0
+				gold < minor_gold_value
+			}
+		}
+	}
+}
+
+
+# =====================================================================================
+#  0006 — Only stone
+# =====================================================================================
+#
+# The empty arm of gen_ruins_find_effect's roll. Was a toast; see that arm for why it is a window.
+#
+# Small on purpose: nothing was found, and the window should not pretend otherwise. The choice is
+# only what to do with a gang that has just finished a long job for nothing — let them go with the
+# site clear, or pay them a little extra to start building on it straight away.
+
+wilderness_ruins.0006 = {
+	type = character_event
+	title = wilderness_ruins.0006.t
+	desc = wilderness_ruins.0006.desc
+	theme = stewardship_domain_focus
+	override_background = { reference = wilderness }
+
+	left_portrait = {
+		character = root
+		animation = thinking
+	}
+
+	trigger = {
+		exists = scope:gen_ruins_county
+	}
+
+	# ---- The site is clear, and that is enough ----
+	option = {
+		name = wilderness_ruins.0006.a
+
+		scope:gen_ruins_county ?= {
+			change_county_control = minor_county_control_gain
+		}
+
+		ai_chance = { base = 60 }
+	}
+
+	# ---- Keep the gang on ----
+	#
+	# A small bill for a larger share of the same consolation. Priced at tiny_gold_value (about five
+	# weeks' income) so the trade is easy to read and never the difference between solvent and not.
+	option = {
+		name = wilderness_ruins.0006.b
+
+		remove_short_term_gold = tiny_gold_value
+
+		scope:gen_ruins_county ?= {
+			change_county_control = medium_county_control_gain
+		}
+
+		ai_chance = {
+			base = 40
+			modifier = {
+				factor = 0
+				gold < tiny_gold_value
 			}
 		}
 	}
