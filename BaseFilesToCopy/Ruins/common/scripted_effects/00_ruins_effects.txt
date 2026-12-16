@@ -345,6 +345,28 @@ gen_ruin_tick_county_effect = {
 		}
 	}
 
+	# ---- A county that may never fall stops counting at the warning line ----
+	#
+	# The structural veto (holder's capital or last county, a de jure capital, a wonder, a holy site)
+	# says "never", but it is not permanent: the holder gains a second county, moves their capital,
+	# or dies and leaves it to an heir with more land. Uncapped, the count kept climbing all the while
+	# (test2, 993: 21 counties past the threshold behind the veto, one at 112 years since 896), and
+	# the first tick after the veto lapsed went straight to the last-chance offer below — the warning
+	# is the else_if under it, so it never went out — for decades of neglect the new holder never saw.
+	#
+	# Parked AT the warning line, the next bad year after the veto lapses crosses it and sends the
+	# warning, and the holder gets the same nine years to answer as anyone else. The warned flag is
+	# dropped for the same reason: a letter from fifty years ago, to someone else, is not a warning.
+	# Both branches below need gen_ruin_can_fall_trigger, so neither can fire while it is parked.
+	if = {
+		limit = {
+			var:ruin_decay > gen_ruin_decay_warning
+			gen_ruin_can_fall_trigger = no
+		}
+		set_variable = { name = ruin_decay value = gen_ruin_decay_warning }
+		remove_variable = ruin_warned
+	}
+
 	# ---- Has it run out of years? ----
 	#
 	# This fires gen_ruins.0005, the LAST CHANCE, and not the collapse. The county is at the
@@ -930,7 +952,7 @@ gen_ruin_debug_init_effect = {
 # own data-type dump (logs/data_types/), and vanilla uses the shape in
 # `[THIS.Var('oath_reconquest_title').Title.GetName]`. Hence variables rather than scope values.
 #
-# The county's name needs no mirror: `[THIS.Title.GetNameNoTooltip]` reads it off THIS directly, as
+# The county's name needs no mirror: `[THIS.Title.GetNameNoTierNoTooltip]` reads it off THIS directly, as
 # does the year off the global `[GetCurrentDate.GetYear]`.
 #
 # ---- Why the mirrors exist at all, when most of these are already variables ----
@@ -1142,7 +1164,7 @@ gen_ruin_debug_wipe_effect = {
 # start: the ruins realm's titular kingdom is written by the generator whether or not anything is
 # ruined, which is the whole reason the setup effect can reach the dummy through it. Stamping a
 # variable there and printing it back exercises both halves the real lines depend on —
-# `THIS.Var(...).GetValue` and `THIS.Title.GetNameNoTooltip` — on the same kind of scope.
+# `THIS.Var(...).GetValue` and `THIS.Title.GetNameNoTierNoTooltip` — on the same kind of scope.
 #
 # The variable is removed immediately. A stray telemetry number on a titular title would outlive
 # every path that maintains it, which is the thing gen_ruin_debug_wipe_effect exists to prevent.
