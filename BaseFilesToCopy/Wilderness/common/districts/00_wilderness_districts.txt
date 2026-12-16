@@ -33,16 +33,11 @@ wilderness_holding_district = {
 		scree_slopes
 		killing_cold
 
-		# The two spawn rungs of the ruins ladder — see the note in 00_wilderness_buildings.txt.
-		# Listed here so a ruin can stand on a county nobody has claimed yet, which is the normal
-		# state of one: a county that falls is unclaimed by definition.
-		#
-		# `ruins_cleared` is deliberately absent. The wilderness dummy cannot build (its government
-		# has `buildings = no`), so the bottom rung would be unreachable here anyway, and a ruin is
-		# only ever cleared by somebody who has claimed the ground — at which point the holding is a
-		# settlement_holding and the list below applies.
+		# The ruins ladder — see the note in 00_wilderness_buildings.txt. Listed here so a ruin can
+		# stand on a county nobody has claimed yet, which is the normal state of one: a county that
+		# falls is unclaimed by definition. Only the head is named (1.21 reads this list as first
+		# rungs); ruins_small, the other spawn rung, belongs to the district through the chain.
 		ruins_large
-		ruins_small
 	}
 }
 
@@ -55,42 +50,34 @@ settlement_holding_district = {
 
 	type = holding
 
+	# FIRST RUNGS ONLY. Since 1.21 (_districts.info: "First levels of all buildings buildable in the
+	# district") the build menu offers every key here as a NEW building, so listing a later rung made
+	# each upgrade and every `_cleared` step show up as its own construction. The later rungs still
+	# belong to the district through their chain's next_building (vanilla history places `_2` rungs in
+	# districts that list only `_1`), and are reached by upgrading the building that stands.
+	#
+	# The obstacles are listed so a claimed county keeps them; their own can_construct_potential
+	# (gen_script_placement_trigger) keeps them out of the menu, and clearing one is its upgrade.
 	buildings = {
 		beast_dens
-		beast_dens_cleared
 		bandit_camps
-		bandit_camps_cleared
 		dense_growth
-		dense_growth_cleared
 		flooded_lands
-		flooded_lands_cleared
 		scree_slopes
-		scree_slopes_cleared
 		killing_cold
-		killing_cold_cleared
 
-		# All three rungs. A colony inherits whatever rung the ground was on when it was claimed and
-		# has to work down the rest of it.
+		# Head of the ruins ladder; ruins_small and ruins_cleared come with it.
 		ruins_large
-		ruins_small
-		ruins_cleared
+
 		colony_timber_works_01
-		colony_timber_works_02
 		colony_pallisade_01
-		colony_pallisade_02
 		colony_office_01
-		colony_office_02
-		colony_office_03
 
 		# The tribal chains. Which set a colony sees is decided in the buildings' own
 		# can_construct_potential (colony_is_tribal_trigger), not here — a district's list cannot
 		# ask who holds it.
 		colony_hall_01
-		colony_hall_02
-		colony_hall_03
 		colony_hunting_camps_01
-		colony_hunting_camps_02
 		colony_kin_muster_01
-		colony_kin_muster_02
 	}
 }
