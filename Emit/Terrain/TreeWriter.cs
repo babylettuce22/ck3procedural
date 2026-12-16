@@ -73,6 +73,8 @@ public static class TreeWriter
     /// instances against vanilla's heightmap, they are the 95th percentile of relief at the
     /// same footprint — ~1.1 for the common trees, 1.6 for cypress, 0.6 for steppe scrub, 0.7
     /// for reeds, 2.0 for the impassable pine over its five-pixel radius.</param>
+    /// <param name="Outcrops">Placed by <see cref="RockOutcrops"/> instead of the per-pixel scatter,
+    /// which takes only the habitat from this row; its meshes are indexed there.</param>
     private sealed record Generator(
         string File,
         string Prefix,
@@ -83,7 +85,8 @@ public static class TreeWriter
         double MaxScale,
         Flora Plant = Flora.Insensitive,
         int Footprint = 0,
-        float MaxRelief = 0f);
+        float MaxRelief = 0f,
+        bool Outcrops = false);
 
     /// <summary>
     /// What kind of plant a generator draws, which is the only thing needed to decide how the
@@ -309,15 +312,17 @@ public static class TreeWriter
         // is a curved face with 3.6 of its 5.4 units below the origin, so it barely shows at all.
         //
         // The rock texture is the grey mountain_01_vertical, not sandstone, and it reads fine on
-        // dry ground. Sparse on purpose: these are a scale-0.7–1.4 prop the size of a single pine,
-        // and at the first density tried the ground looked quarried. Tight relief, because a
-        // boulder hung off a bank throws a long wrong-looking shadow onto the ground beneath it.
+        // dry ground. Placed as outcrops rather than one by one, which is RockOutcrops's job: it
+        // takes the habitat and its densities from here and picks the sites, sizes and shapes.
+        // BaseFilesToCopy/Core/gfx/models/mapitems/cliffs overrides the three .asset files to swap the
+        // shader: vanilla's "standard" has no depth bias in its map-object shadow pass, so the rocks
+        // threw hard black shadows. "snap_to_terrain", which buildings use, has the bias.
         // Insensitive: rock follows terrain, not climate, and is not canopy. tree_high_layer
         // rather than vanilla's temp_layer so it is gated and faded exactly as the trees are.
         new("rock_boulder_generator.txt", "rock_boulder_generator", "tree_high_layer",
             ["cliff_rock_01_mesh", "cliff_rock_02_mesh", "cliff_rock_03_mesh"],
             [(TerrainClass.Drylands, 0.9), (TerrainClass.Desert, 0.45)],
-            0.70, 1.40, Flora.Insensitive, Footprint: 1, MaxRelief: 0.8f),
+            0.30, 1.90, Flora.Insensitive, Outcrops: true),
 
         // Sakura is region flavour with no generated equivalent, but the files still have to exist
         // so vanilla's copies — which are placed over Japan — are displaced rather than loaded.
@@ -344,8 +349,11 @@ public static class TreeWriter
     /// <param name="riverWater">
     /// 1 on major-river water at province resolution, or null — see <see cref="RiverTreeSetback"/>.
     /// </param>
+    /// <param name="anchors">Where holdings stand, for the rock outcrops to keep off.</param>
+    /// <param name="roadLines">The drawn roads, likewise.</param>
     public static void WriteAll(string modDir, MapConfig cfg, TerrainClass[] terrain,
-        KoppenClass[] climate, float[] elevation, Rng rng, byte[]? riverWater = null)
+        KoppenClass[] climate, float[] elevation, Rng rng, byte[]? riverWater,
+        ProvinceAnchor.Anchors anchors, IReadOnlyList<List<(double X, double Y)>> roadLines)
     {
         string dir = Path.Combine(modDir, "gfx", "map", "map_object_data", "generated");
         Directory.CreateDirectory(dir);
@@ -393,13 +401,27 @@ public static class TreeWriter
                 foreach (var (t, density) in generator.Habitat)
                     chance[(int)t] = density * cfg.TreeDensity / 1000.0;
 
+                if (generator.Outcrops)
+                {
+                    // Its own stream: tuning the rocks must not move every animal after them.
+                    var (rocks, outcrops) = RockOutcrops.Place(cfg, terrain, elevation, chance, riverDistance,
+                        RiverTreeSetback, anchors, roadLines, Rng.For(cfg.Seed, 0x40CC, 0));
+                    for (int b = 0; b < buckets.Length; b++)
+                        foreach (var (x, y, angle, scale) in rocks[b])
+                        {
+                            var (wx, wz) = WorldSpace.FromImage(x, y, height);
+                            buckets[b].Add(((float)wx, (float)wz, angle, scale));
+                        }
+                    Console.WriteLine($"  rocks: {buckets.Sum(b => b.Count):N0} in {outcrops:N0} outcrops and as lone boulders");
+                }
+
                 // And the climate multiplier, resolved once per class rather than per pixel: this
                 // is the innermost loop on the map and runs the full raster once per generator.
                 var factor = new double[Enum.GetValues<KoppenClass>().Length];
                 for (int k = 0; k < factor.Length; k++)
                     factor[k] = ClimateFactor(generator.Plant, (KoppenClass)k);
 
-                for (int y = 0; y < height; y++)
+                for (int y = 0; y < height && !generator.Outcrops; y++)
                 {
                     for (int x = 0; x < width; x++)
                     {

@@ -1,0 +1,22 @@
+# Vanilla's file with one change: shader "standard" -> "snap_to_terrain". The map-object shadow
+# pass of "standard" has no depth bias, so these rocks threw hard black shadows that trees and
+# buildings do not. Snapping also seats the rock on sloping ground. Placed by TreeWriter.cs.
+pdxmesh = {
+	name = "cliff_rock_03_mesh"
+	file = "cliff_rock_03.mesh"
+
+	meshsettings = {
+		name = "cliff_rock_0Shape3"
+		index = 0
+		texture_diffuse = "mountain_01_vertical_diffuse.dds"
+		texture_normal = "mountain_01_vertical_normal.dds"
+		texture_specular = "mountain_01_vertical_properties.dds"
+		shader = "snap_to_terrain"
+		shader_file = "gfx/FX/pdxmesh.shader"
+	}
+}
+
+entity = {
+	name = "cliff_rock_03_entity"
+	pdxmesh = "cliff_rock_03_mesh"
+}

@@ -89,13 +89,14 @@ public static partial class ContentWriter
         // was when this ran after the flatmap.
         //
         // Its second half needs two things the main thread has not made yet: the heightmap as
-        // map_data shipped it and the drawn roads. It waits for them on rasterInputs, which is set
+        // map_data shipped it, and the drawn roads and holding anchors. It waits for them on rasterInputs, which is set
         // at the fork below. Its console output is collected and replayed at the join in the
         // place it always printed; see ConsoleFork for why the log order is worth the trouble.
         //
         // Background rather than Time for the first two: they overlap the phases below, and Stage
         // sums the un-nested spans against the wall clock.
-        var rasterInputs = new TaskCompletionSource<(ushort[] Shipped, IReadOnlyList<List<(double X, double Y)>> RoadLines)>(
+        var rasterInputs = new TaskCompletionSource<(ushort[] Shipped, IReadOnlyList<List<(double X, double Y)>> RoadLines,
+            MapGen.ProvinceAnchor.Anchors Anchors)>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         long forkReachedAt = 0, rasterDoneAt = 0;
 
@@ -140,7 +141,7 @@ public static partial class ContentWriter
         // province-resolution terrain and then jitters to a sub-pixel position, and has to ask the
         // heightmap the engine renders whether that spot is dry. See ScatterGround.
         Core.Stage.Time("trees", () => TreeWriter.WriteAll(modDir, cfg, terrain, classified.Climate, renderedElevation, rng,
-            classified.RiverWater));
+            classified.RiverWater, inputs.Anchors, inputs.RoadLines));
         Core.Stage.Time("animals", () => AnimalWriter.WriteAll(modDir, cfg, terrain, renderedElevation, rng));
         Core.Stage.Time("env effects", () => EnvEffectWriter.WriteAll(modDir, cfg, terrain, renderedElevation, rng));
         // A bridge wherever a drawn road crosses a river, as vanilla 1.21 does. Its rivers.png is
@@ -496,7 +497,7 @@ public static partial class ContentWriter
         // The fork. The raster branch gets the two things it has been waiting for (or will be,
         // once the masks are done), and from here it holds the wall clock for this stretch.
         Volatile.Write(ref forkReachedAt, System.Diagnostics.Stopwatch.GetTimestamp());
-        rasterInputs.SetResult((shipped, roadLines));
+        rasterInputs.SetResult((shipped, roadLines, anchors));
 
         // Null with --no-history, like Realms: rulers only exist once the history phase decides them,
         // and prehistory is kept beside them because re-emitting a ruler means re-emitting the
