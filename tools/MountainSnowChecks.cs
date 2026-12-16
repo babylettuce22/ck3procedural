@@ -30,7 +30,7 @@ internal static class MountainSnowChecks
             {
                 Width = 2, Height = 2, MeanC = Flat(8), WarmC = Flat(15), ColdC = Flat(0),
                 AnnualMm = Flat(800), SummerMm = Flat(400), WinterMm = Flat(400), LatitudeDeg = Flat(45),
-                ReliefKm = Flat(1.2f), MetresPerUnit = 4000.0 / 100, SeaLevel = 20,
+                ReliefKm = Flat(1.2f), Altitude = new AltitudeScale(20, 120, 4000.0 / 100),
             };
             Check(Math.Abs(summit.SummitWarmC(0.5f, 0.5f, 120) - (15 - 6.5 * (4 - 1.2))) < 1e-4
                   && Math.Abs(summit.SummitWarmC(0.5f, 0.5f, 50) - 15) < 1e-4,

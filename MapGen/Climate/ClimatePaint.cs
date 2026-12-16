@@ -83,7 +83,7 @@ public sealed record ClimateBrush(
         // The expanded palette. Cold desert and cold steppe are the same aridity at continental
         // temperatures; ice cap is tundra that never thaws.
         new(KoppenClass.ColdDesert, "Cold desert", (254, 150, 149),
-            "Dry, with hot summers and cold winters. Bare steppe.",
+            "Dry, with hot summers and cold winters. Stony desert with steppe at its edges.",
             10f, 26f, 120f, 0.50f, false),
         new(KoppenClass.ColdSteppe, "Cold steppe", (255, 219, 99),
             "Dry grassland with a real winter. Steppe.",

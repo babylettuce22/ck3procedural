@@ -12,8 +12,8 @@ namespace Ck3MapGen.MapGen;
 /// <list type="number">
 /// <item>Dryness: rainfall over the Koppen arid line for the place's temperature and rain season,
 /// the line <see cref="Koppen.Classify"/> draws, so the field is continuous and the walls draw no
-/// seam where a class boundary falls. Only hot desert counts, the one class the terrain painter
-/// draws as sand: cold desert is painted steppe, so a wall there sat on grass.</item>
+/// seam where a class boundary falls. Only hot desert counts, the one class that is bare to
+/// its edges: cold desert has a steppe rim, and nomads cross its gravel.</item>
 /// <item>Water: the distance to the sea, a lake, a carved river channel or a river big enough to
 /// carry a valley (<see cref="ValleyFlowMultiple"/> times the drawn-river floor). Dry ground further
 /// than <see cref="MapConfig.DesertWallWaterReach"/> barony widths from water is wall. The reach
@@ -182,7 +182,7 @@ public static class DesertWalls
     private const float ColdEdgeSpan = 0.5f;
 
     /// <summary>
-    /// Land too cold to be painted as sand (mean under Koppen's 18 °C): cold desert, steppe, polar
+    /// Land too cold for hot desert (mean under Koppen's 18 °C): cold desert, steppe, polar
     /// ground. Measured from as if it were water, at <see cref="ColdEdgeSpan"/>, so the walls stop
     /// short of it along a wobbled line. Without it a wall ran right up to the 18 °C isotherm, and
     /// where the climate is set by latitude alone that is a ruler-straight east-west line (seen on
@@ -219,13 +219,11 @@ public static class DesertWalls
     }
 
     /// <summary>
-    /// Rainfall over the Koppen arid line, per land pixel; +∞ on water and on any ground the
-    /// terrain painter does not draw as sand. That is every class but hot desert:
-    /// <see cref="Koppen.Terrain"/> paints cold desert as steppe and hot steppe as drylands, and a
-    /// wall over grass reads as a mistake (seen on a tectonic world 2026-12-11: a cold basin at
-    /// 37°N, dry enough for a wall, painted green). The walls' cold edge therefore follows the same
-    /// isotherm the sand does. Asked of <see cref="ClimateField.Zone"/> itself, not restated, so the
-    /// two cannot drift apart.
+    /// Rainfall over the Koppen arid line, per land pixel; +∞ on water and on everything but hot
+    /// desert. A wall over grass reads as a mistake (seen on a tectonic world 2026-12-11, when cold
+    /// desert was still painted as steppe throughout), and a cold desert still has a steppe rim. The
+    /// walls' cold edge therefore follows the same isotherm the sand does. Asked of
+    /// <see cref="ClimateField.Zone"/> itself, not restated, so the two cannot drift apart.
     /// </summary>
     private static float[] Dryness(ClimateField c, byte[] land, int width, int height)
     {
@@ -239,10 +237,7 @@ public static class DesertWalls
                     d[i] = float.PositiveInfinity;
                     continue;
                 }
-                double annual = c.AnnualMm[i];
-                double share = annual <= 0 ? 0.5 : Math.Clamp(c.SummerMm[i] / annual, 0.0, 1.0);
-                double aridity = 20.0 * Math.Max(0.0, c.MeanC[i]) + 280.0 * (share * share * (3.0 - 2.0 * share));
-                d[i] = aridity <= 0 ? float.PositiveInfinity : (float)(Math.Max(0, annual) / aridity);
+                d[i] = (float)c.Dryness(i, regional: true);
             }
         });
         return d;

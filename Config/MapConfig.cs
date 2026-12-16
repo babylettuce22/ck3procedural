@@ -1397,9 +1397,8 @@ public sealed class MapConfig : CustomTypeDescriptor
     /// running parallel to the coast. Deserts whose walled heart would be smaller than
     /// <see cref="DesertWallMinBaronies"/> stay passable, and wherever the walls would split land
     /// the mountains had left joined, a barony-wide corridor is cut back through the wettest ground
-    /// between the pieces, so no settled pocket is sealed off. Only hot desert is walled, the one
-    /// Koppen class the terrain is painted as sand: cold desert is painted steppe, and polar ground
-    /// snow, so both stay passable.
+    /// between the pieces, so no settled pocket is sealed off. Only hot desert is walled: cold desert is
+    /// gravel with a steppe rim that nomads cross, and polar ground is snow, so both stay passable.
     /// Recommended: on.
     /// </summary>
     [Category("03 Provinces")]
@@ -3101,6 +3100,18 @@ public sealed class MapConfig : CustomTypeDescriptor
     public double PeakElevationMetres { get; set; } = 4000;
 
     /// <summary>
+    /// The highest the map's land may average, in metres, for the climate. Some heightmaps keep most
+    /// of their land high in their range, and scaled from the peak alone they read as one vast cold
+    /// plateau. Above this the altitudes are bent down until the average stands here, with the peak
+    /// unmoved; see <see cref="MapGen.AltitudeScale"/>. Earth's land averages 840 m, and about 690
+    /// without Antarctica. A map that averages less is left alone. 0 switches it off.
+    /// </summary>
+    [AdvancedSetting]
+    [Category("8 Climate")]
+    [Description("The highest the map's land may average in metres, as far as temperature and rain go. Keeps a heightmap drawn mostly in its upper range from being chilled like one huge plateau, while its highest peaks stay cold. Earth averages about 690 without Antarctica. The terrain itself is not changed. Raise it for a genuine highland world; 0 switches it off.")]
+    public double AverageElevationMetres { get; set; } = 700;
+
+    /// <summary>
     /// Yearly rainfall on the middle of the map's land, in millimetres. The model's own output has
     /// no units, so this is what puts it on a scale Koppen's thresholds can be tested against.
     /// Earth's land median is around 650. The median rather than the mean because rainfall is
@@ -3108,7 +3119,7 @@ public sealed class MapConfig : CustomTypeDescriptor
     /// </summary>
     [Category("8 Climate")]
     [Description("Yearly rainfall on the middle of the map's land, in millimetres - Earth's is around 650. The circulation model has no units of its own, so this is what puts it on a scale Koppen can test. It scales without flattening the spread, so a dry world stays dry relative to itself.")]
-    public double MedianRainfallMm { get; set; } = 550;
+    public double MedianRainfallMm { get; set; } = 600;
 
     /// <summary>
     /// Share of its remaining water an air parcel rains out per 100 vanilla province pixels of land
@@ -3132,11 +3143,17 @@ public sealed class MapConfig : CustomTypeDescriptor
     /// How strongly the circulation's rising and sinking branches drive rainfall. This is what puts
     /// the wet belt on the equator and the great deserts at 30 degrees; at 0 the subtropical deserts
     /// largely disappear.
+    ///
+    /// Was 1.5, which left the belts so faint that land at 30 degrees could be as wet as the equator:
+    /// over four maps spanning the globe, hot desert came to 5% of the land and dry grassland to
+    /// twice the desert. At 5, with the median rainfall at 600, hot desert is 12% (Earth's is 14.2%,
+    /// Peel et al. 2007) and the two dry kinds are about even. Past 8 it barely moves anything, since
+    /// the sinking branch is already as dry as the model lets it be. Measured 2026-12-15.
     /// </summary>
     [AdvancedSetting]
     [Category("8 Climate")]
-    [Description("How strongly the rising and sinking branches of the circulation drive rainfall. This is what puts the wet belt on the equator and the great deserts at 30 degrees; at 0 the subtropical deserts largely disappear.")]
-    public double ConvectiveRainStrength { get; set; } = 1.5;
+    [Description("How strongly the rising and sinking branches of the circulation drive rainfall. This is what puts the wet belt on the equator and the great deserts at 30 degrees. Low spreads the rain evenly and gives broad drylands with few true deserts; high gives soaked tropics and parched desert latitudes. 5 is closest to Earth, and past about 10 little more changes.")]
+    public double ConvectiveRainStrength { get; set; } = 5;
 
 
     // =========================================================================

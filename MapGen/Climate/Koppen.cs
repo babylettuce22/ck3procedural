@@ -81,23 +81,29 @@ public static class Koppen
     /// Aridity (B) is evaluated first using smooth Hermite-interpolated seasonal offsets to
     /// prevent artificial step-cliffs and circular desert splotches across procedural noise fields.
     /// </summary>
+    /// <param name="seasonality">1 where the year has a warm and a cold half, falling to 0 at the
+    /// equator, where it has neither; see <see cref="ClimateField.Seasonality"/>.</param>
     public static KoppenClass Classify(double warmestC, double coldestC, double meanC,
-            double annualMm, double summerMm, double winterMm)
+            double annualMm, double summerMm, double winterMm, double seasonality = 1)
     {
+        // The tropical test below wants the driest season whichever half it falls in, so it reads
+        // the two as they are; only the tests that ask which half is the *warm* one are faded.
+        double driestHalfMm = Math.Min(summerMm, winterMm);
+        summerMm = WarmHalf(summerMm, winterMm, seasonality);
+        winterMm = annualMm - summerMm;
+
         // --- 1. E: Polar (Tested FIRST so cold tundra/ice isn't misclassified as sand desert) ---
         // If the warmest month is under 10°C, it's too cold for trees regardless of rain.
         if (warmestC < 10.0)
             return warmestC < 0.0 ? KoppenClass.IceCap : KoppenClass.Tundra;
 
         // --- 2. B: Arid (Only tested if warm enough for non-polar vegetation) ---
-        double summerShare = annualMm <= 0.0 ? 0.5 : Math.Clamp(summerMm / annualMm, 0.0, 1.0);
-        double offset = 280.0 * (summerShare * summerShare * (3.0 - 2.0 * summerShare));
-        double aridity = 20.0 * Math.Max(0.0, meanC) + offset;
+        double aridity = AridLine(meanC, annualMm, summerMm);
 
         if (annualMm < aridity)
         {
             bool hot = meanC >= 18.0;
-            if (annualMm < aridity * 0.5)
+            if (annualMm < aridity * DesertShare)
                 return hot ? KoppenClass.HotDesert : KoppenClass.ColdDesert;
 
             return hot ? KoppenClass.HotSteppe : KoppenClass.ColdSteppe;
@@ -106,7 +112,7 @@ public static class Koppen
         // --- 3. A: Tropical. Every month at or above 18°C.
         if (coldestC >= 18.0)
         {
-            double driestMonth = Math.Min(summerMm, winterMm) / 6.0;
+            double driestMonth = driestHalfMm / 6.0;
             if (driestMonth >= 60.0)
                 return KoppenClass.TropicalRainforest;
 
@@ -135,7 +141,42 @@ public static class Koppen
         return warmestC >= 22.0 ? KoppenClass.HumidSubtropical : KoppenClass.Oceanic;
     }
 
-    public static TerrainClass Terrain(KoppenClass climate, double patch) => climate switch
+    /// <summary>
+    /// The rain that falls in the warm half of the year. Summer swaps hemispheres at the equator, and
+    /// taken as a swap it turned the share over in a single row: the arid line jumped, and desert met
+    /// steppe along a ruler-straight parallel. There is no warm half there, so the two even out.
+    /// </summary>
+    public static double WarmHalf(double summerMm, double winterMm, double seasonality)
+        => seasonality >= 1 ? summerMm : (summerMm + winterMm) * 0.5 + (summerMm - winterMm) * 0.5 * seasonality;
+
+    /// <summary>The yearly rainfall, in mm, under which a place at this temperature is arid. Rain that
+    /// falls in the warm half evaporates faster, so it raises the line.</summary>
+    public static double AridLine(double meanC, double annualMm, double summerMm)
+    {
+        double share = annualMm <= 0.0 ? 0.5 : Math.Clamp(summerMm / annualMm, 0.0, 1.0);
+        return 20.0 * Math.Max(0.0, meanC) + 280.0 * (share * share * (3.0 - 2.0 * share));
+    }
+
+    /// <summary>Rainfall as a share of <see cref="AridLine"/> below which arid ground is desert
+    /// rather than steppe.</summary>
+    private const double DesertShare = 0.5;
+
+    /// <summary>
+    /// The same share below which a *cold* desert is bare ground; between here and
+    /// <see cref="DesertShare"/> it is desert steppe, the thin grass that rings the Gobi.
+    /// </summary>
+    private const double ColdDesertCore = 0.40;
+
+    /// <summary>How far the mosaic noise moves that edge, so it breaks up instead of following a
+    /// rainfall contour.</summary>
+    private const double ColdDesertFray = 0.24;
+
+    /// <summary>
+    /// The CK3 terrain one place carries.
+    /// </summary>
+    /// <param name="patch">The classifier's mosaic noise, 0..1.</param>
+    /// <param name="dryness">Rainfall over <see cref="AridLine"/>, from <see cref="ClimateField.Dryness"/>.</param>
+    public static TerrainClass Terrain(KoppenClass climate, double patch, double dryness) => climate switch
     {
         // --- 1. TROPICAL (Lush jungle & savanna mosaic) ---
         KoppenClass.TropicalRainforest => TerrainClass.Jungle,
@@ -143,9 +184,12 @@ public static class Koppen
         KoppenClass.TropicalSavanna => patch > 0.65 ? TerrainClass.Jungle : TerrainClass.Plains,
 
         // --- 2. ARID & DESERT ---
-        // Hot deserts in the subtropics get sand dunes; cold deserts in the north get windswept steppe
+        // A cold desert is desert too, gravel where the hot one is sand (TerrainPalette paints them
+        // apart). Only its wetter rim is grass, as vanilla rings its Gobi with steppe.
         KoppenClass.HotDesert => TerrainClass.Desert,
-        KoppenClass.ColdDesert => TerrainClass.Steppe,
+        KoppenClass.ColdDesert => dryness < ColdDesertCore + (patch - 0.5) * ColdDesertFray
+                                        ? TerrainClass.Desert
+                                        : TerrainClass.Steppe,
         KoppenClass.HotSteppe => TerrainClass.Drylands,
         KoppenClass.ColdSteppe => TerrainClass.Steppe,
 

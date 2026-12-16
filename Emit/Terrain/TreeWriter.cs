@@ -156,7 +156,8 @@ public static class TreeWriter
             KoppenClass.HotDesert or KoppenClass.HotSteppe => 1.00,
             KoppenClass.Mediterranean or KoppenClass.HumidSubtropical => 1.00,
             KoppenClass.Oceanic => 0.35,
-            KoppenClass.ColdDesert or KoppenClass.ColdSteppe => 0.25,
+            // Not ColdDesert: it is painted as open desert, and its winters kill a palm.
+            KoppenClass.ColdSteppe => 0.25,
             _ => 0.0,
         },
 

@@ -118,6 +118,12 @@ public sealed class QuickChoices
     public QuickGovernments? Governments { get; set; }
 
     /// <summary>
+    /// How the climate leans on top of the latitudes <see cref="Climate"/> spans, or null for the
+    /// generator's own. Set in the world step's climate details dialog.
+    /// </summary>
+    public QuickClimateLean? ClimateLean { get; set; }
+
+    /// <summary>
     /// The shape of the world's faiths, or null for the generator's own. Set in the Cultures &amp;
     /// faiths step's religion dialog; kept while the peoples are real CK3 ones, like the
     /// inspiration, but only applied to invented ones; see <see cref="ReligionInWorld"/>.
@@ -139,6 +145,7 @@ public sealed class QuickChoices
         copy.Mix = Mix?.Clone();
         copy.Inspiration = Inspiration?.Clone();
         copy.Governments = Governments?.Clone();
+        copy.ClimateLean = ClimateLean?.Clone();
         copy.Religion = Religion?.Clone();
         copy.Tectonics = Tectonics?.Clone();
         return copy;
@@ -172,7 +179,9 @@ public sealed class QuickChoices
                    ? $"Quick world: imported heightmap {HeightmapPath}, seed {Seed}, "
                    : $"Quick world: {MapType}, seed {Seed}, relief {Relief} ({(RegionalRelief ? "regional" : "map-wide")}), mountains {Mountains}, "
                      + (IsTectonic ? $"{(Tectonics ?? new QuickTectonics()).Summary()}, " : ""))
-               + $"size {Size} ({w}x{h}{(SizeVerified ? "" : ", unverified")}), era {Era}, climate {Climate}, density {Density}, "
+               + $"size {Size} ({w}x{h}{(SizeVerified ? "" : ", unverified")}), era {Era}, climate {Climate}"
+               + (ClimateLean is { } lean ? $" (details: {lean.Describe()})" : "")
+               + $", density {Density}, "
                + $"people {People}"
                + (InspirationInWorld is { } inspiration
                    ? $" (inspiration: {inspiration.Describe()}; theme {(inspiration.ThemeSet is { Count: > 0 } themes ? string.Join("+", themes) : "VariedGlobal")}, "
@@ -315,6 +324,7 @@ public sealed class QuickChoices
         var (equator, span) = Latitudes;
         cfg.EquatorPosition = equator;
         cfg.MapLatitudeSpan = span;
+        ClimateLean?.ApplyTo(cfg);
 
         cfg.CountyScale = CountyScale;
 

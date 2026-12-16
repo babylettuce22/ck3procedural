@@ -132,6 +132,8 @@ internal sealed class QuickPage : Panel
     private readonly TextLink _inspirationLink = new() { Name = "quickInspiration", LinkFont = Small, Glyph = "", AccessibleName = "Inspiration" };
     // Beside it, also only for invented peoples: opens the shape of their faiths (ReligionDialog).
     private readonly TextLink _religionLink = new() { Name = "quickReligion", LinkFont = Small, Glyph = "", AccessibleName = "Religion" };
+    // Beside the Climate heading: opens how the climate leans (ClimateDialog).
+    private readonly TextLink _climateLink = new() { Name = "quickClimateDetails", LinkFont = Small, Glyph = "", AccessibleName = "Climate details" };
     // Beside the Politics heading: opens the government lean (GovernmentsDialog).
     private readonly TextLink _governmentsLink = new() { Name = "quickGovernments", LinkFont = Small, Glyph = "", AccessibleName = "Governments" };
     private static readonly Dictionary<QuickPolitics, string> PoliticsSubtitles = new()
@@ -255,6 +257,7 @@ internal sealed class QuickPage : Panel
             ShowGovernments();
         };
         _governmentsLink.Click += (_, _) => EditGovernments();
+        _climateLink.Click += (_, _) => EditClimate();
         _rulers.Changed += v => _choices.Rulers = v;
         _wilderness.Toggled += on => _choices.Wilderness = on;
         _wars.Toggled += on => _choices.Wars = on;
@@ -265,7 +268,8 @@ internal sealed class QuickPage : Panel
         BuildChrome();
         BuildMapStep();
         BuildGroupsStep(_worldPanel, "Shape the world", "Size, era and climate. The defaults make a good first world.",
-            [_size, _era, _climate, _density], toggles: null);
+            [_size, _era, _climate, _density], toggles: null,
+            headingLinks: new() { [_climate] = [(_climateLink, () => true)] });
         BuildGroupsStep(_peoplePanel, "People and politics", "Who lives here, who rules, and what else the world holds.",
             [_peopleGroup, _fantasy, _politics, _rulers], toggles: [_wilderness, _wars, _nativeTitles, _nativeRealms, _detailedPaperMap],
             headingLinks: new()
@@ -554,6 +558,8 @@ internal sealed class QuickPage : Panel
         _choices.Mix = kept.Mix;
         // And the government lean: a player who turned clans off wants them off in every world.
         _choices.Governments = kept.Governments;
+        // And how the climate leans, whichever latitudes are drawn under it.
+        _choices.ClimateLean = kept.ClimateLean;
         // And the shape of the faiths, for the same reason.
         _choices.Religion = kept.Religion;
         // And the inspiration. The climate drawn for the surprise is then one its wardrobe covers,
@@ -690,6 +696,23 @@ internal sealed class QuickPage : Panel
         ShowGovernments();
     }
 
+    /// <summary>The climate link, named once a lean is set. The Review row says which.</summary>
+    private void ShowClimate()
+    {
+        _climateLink.Text = _choices.ClimateLean is null ? "Details…" : "Custom details…";
+        _worldPanel.PerformLayout();
+    }
+
+    /// <summary>Opens how the climate leans over the page; one brought back to normal is dropped.</summary>
+    private void EditClimate()
+    {
+        using var dialog = new ClimateDialog(_choices.ClimateLean ?? new QuickClimateLean());
+        if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        _choices.ClimateLean = dialog.Lean.IsDefault ? null : dialog.Lean;
+        ShowClimate();
+    }
+
     /// <summary>The religion link, beside the inspiration: named once a shape is set, and only for invented peoples.</summary>
     private void ShowReligion()
     {
@@ -752,6 +775,7 @@ internal sealed class QuickPage : Panel
         ShowCustomSize();
         _era.Value = _choices.Era;
         _climate.Value = _choices.Climate;
+        ShowClimate();
         _density.Value = _choices.Density;
         _peopleGroup.Value = _choices.People;
         ShowInspiration();
@@ -1288,7 +1312,8 @@ internal sealed class QuickPage : Panel
             } + (_choices.Mountains == QuickMountains.Classic ? "  ·  classic mountains" : ""),
             $"{SizeNames[_choices.Size]}  ·  {w} × {h}" + (_choices.SizeVerified ? "" : "  ·  untested in CK3"),
             $"{EraNames[_choices.Era]}  ·  {_choices.StartYear}",
-            ClimateNames[_choices.Climate],
+            ClimateNames[_choices.Climate]
+                + (_choices.ClimateLean is { } lean ? $"  ·  {lean.Describe()}" : ""),
             DensityNames[_choices.Density],
             (_choices.InspirationInWorld is { } inspiration
                 ? $"Invented  ·  {(inspiration.MatchingPreset is null ? inspiration.Describe() : $"inspired by {inspiration.Describe()}")}"

@@ -349,9 +349,10 @@ public static class TerrainClassifier
                     continue;
                 }
 
+                double dryness = zone is KoppenClass.ColdDesert ? climate.Dryness(i) : double.PositiveInfinity;
                 result[i] = stated
-                    ? AzgaarBiome.Terrain(biome, nForest)
-                    : Koppen.Terrain(zone, nForest);
+                    ? AzgaarBiome.Terrain(biome, nForest, dryness)
+                    : Koppen.Terrain(zone, nForest, dryness);
             }
         });
 

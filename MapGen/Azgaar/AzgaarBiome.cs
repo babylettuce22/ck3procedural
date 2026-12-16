@@ -184,12 +184,17 @@ public static class AzgaarBiome
     /// The mixes are deliberately asymmetric: a rainforest is nearly all canopy, a taiga is forest
     /// with bogs and clearings through it, a grassland is open ground with rough patches in it.
     /// </summary>
-    public static TerrainClass Terrain(Kind kind, double patch) => kind switch
+    /// <param name="dryness">Rainfall over the Koppen arid line; see <see cref="ClimateField.Dryness"/>.</param>
+    public static TerrainClass Terrain(Kind kind, double patch, double dryness) => kind switch
     {
         Kind.HotDesert => TerrainClass.Desert,
 
-        // Cold desert is the Gobi, not the Sahara: stony steppe, with true sand in the worst of it.
-        Kind.ColdDesert => patch > TopFifth ? TerrainClass.Desert : TerrainClass.Steppe,
+        // Cold desert is the Gobi, not the Sahara: bare gravel at its dry heart and grass round the
+        // rim, by the same rule as our own climate's. The export called this desert, so a fifth of it
+        // is bare even where our rainfall would have it all grass.
+        Kind.ColdDesert => patch > TopFifth
+            ? TerrainClass.Desert
+            : Koppen.Terrain(KoppenClass.ColdDesert, patch, dryness),
 
         // Azgaar's savanna sits between grassland and hot desert and is drier than Koppen's Aw, so
         // it leans dryland rather than plains and only breaks into gallery forest at the wet end.

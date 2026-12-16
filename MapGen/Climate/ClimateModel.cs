@@ -29,11 +29,8 @@ public sealed class ClimateField
     /// </summary>
     public float[]? ReliefKm { get; init; }
 
-    /// <summary>Metres per heightmap unit above <see cref="SeaLevel"/>, matching <see cref="ReliefKm"/>.</summary>
-    public double MetresPerUnit { get; init; }
-
-    /// <summary>Heightmap value of the sea surface, in the same units as <see cref="MetresPerUnit"/>.</summary>
-    public float SeaLevel { get; init; }
+    /// <summary>Heightmap value to altitude, the scale <see cref="ReliefKm"/> was measured on.</summary>
+    public AltitudeScale Altitude { get; init; }
 
     /// <summary>Local departures from the smooth field, read only by <see cref="Zone"/>. Null leaves
     /// the zones on the field's own contours.</summary>
@@ -51,20 +48,52 @@ public sealed class ClimateField
     /// </summary>
     public KoppenClass Zone(int index)
     {
-        float warmer = 0f, wetter = 1f;
-        if (Texture is { } texture)
-        {
-            int x = index % Width, y = index / Width;
-            float gx = (x + 0.5f) * texture.Width / Width - 0.5f;
-            float gy = (y + 0.5f) * texture.Height / Height - 0.5f;
-            // Painted ground is the user's statement and keeps the edge the brush gave it.
-            float share = Painted is null ? 1f : 1f - Math.Clamp(Painted.At(x, y, Width, Height), 0f, 1f);
-            warmer = Field.Sample(texture.DeltaC, texture.Width, texture.Height, gx, gy) * share;
-            wetter = MathF.Exp(Field.Sample(texture.LogRain, texture.Width, texture.Height, gx, gy) * share);
-        }
-
+        var (warmer, wetter) = LocalDeparture(index);
         return Koppen.Classify(WarmC[index] + warmer, ColdC[index] + warmer, MeanC[index] + warmer,
-            AnnualMm[index] * wetter, SummerMm[index] * wetter, WinterMm[index] * wetter);
+            AnnualMm[index] * wetter, SummerMm[index] * wetter, WinterMm[index] * wetter, Seasonality(index));
+    }
+
+    /// <summary>
+    /// Rainfall over the Koppen arid line at one pixel: under 0.5 is desert, under 1 steppe. Carries
+    /// the same local departures as <see cref="Zone"/>, so the two never disagree about a place;
+    /// <paramref name="regional"/> leaves them out, for a reader that wants the smooth field.
+    /// </summary>
+    public double Dryness(int index, bool regional = false)
+    {
+        var (warmer, wetter) = regional ? (0f, 1f) : LocalDeparture(index);
+        double annual = AnnualMm[index] * wetter;
+        double line = Koppen.AridLine(MeanC[index] + warmer, annual,
+            Koppen.WarmHalf(SummerMm[index] * wetter, WinterMm[index] * wetter, Seasonality(index)));
+        return line <= 0 ? double.PositiveInfinity : Math.Max(0, annual) / line;
+    }
+
+    /// <summary>Degrees from the equator at which the year has a full warm and cold half.</summary>
+    public const double SeasonalLatitudeDeg = 10.0;
+
+    /// <summary>
+    /// How far one pixel's year splits into a warm and a cold half: 0 at the equator, 1 from
+    /// <see cref="SeasonalLatitudeDeg"/> out. Painted ground keeps the season its brush states.
+    /// </summary>
+    public double Seasonality(int index)
+    {
+        int y = index / Width;
+        double seasonal = Math.Min(1.0, Math.Abs(LatitudeDeg[y]) / SeasonalLatitudeDeg);
+        if (seasonal >= 1 || Painted is null) return seasonal;
+        double painted = Math.Clamp(Painted.At(index % Width, y, Width, Height), 0f, 1f);
+        return seasonal + (1 - seasonal) * painted;
+    }
+
+    private (float Warmer, float Wetter) LocalDeparture(int index)
+    {
+        if (Texture is not { } texture) return (0f, 1f);
+
+        int x = index % Width, y = index / Width;
+        float gx = (x + 0.5f) * texture.Width / Width - 0.5f;
+        float gy = (y + 0.5f) * texture.Height / Height - 0.5f;
+        // Painted ground is the user's statement and keeps the edge the brush gave it.
+        float share = Painted is null ? 1f : 1f - Math.Clamp(Painted.At(x, y, Width, Height), 0f, 1f);
+        return (Field.Sample(texture.DeltaC, texture.Width, texture.Height, gx, gy) * share,
+            MathF.Exp(Field.Sample(texture.LogRain, texture.Width, texture.Height, gx, gy) * share));
     }
 
     /// <summary>
@@ -76,11 +105,87 @@ public sealed class ClimateField
     public double SummitWarmC(float x, float y, float elevation)
     {
         double warm = Field.Sample(WarmC, Width, Height, x, y);
-        if (ReliefKm is null || MetresPerUnit <= 0) return warm;
-        double actualKm = Math.Max(0, elevation - SeaLevel) * MetresPerUnit / 1000.0;
+        if (ReliefKm is null || Altitude.MetresPerUnit <= 0) return warm;
+        double actualKm = Altitude.Km(elevation);
         double reliefKm = Field.Sample(ReliefKm, Width, Height, x, y);
         return warm - ClimateModel.LapseCPerKm * (actualKm - reliefKm);
     }
+}
+
+/// <summary>
+/// How heightmap values read as altitude, for the climate only: the terrain itself is not moved.
+///
+/// The highest land is <see cref="MapConfig.PeakElevationMetres"/>. Scaled straight from there down,
+/// a heightmap that keeps most of its land high in its range comes out as one enormous plateau: an
+/// imported map (2026-12-15) averaged over 1,200 m with a quarter of its land above 2,200, and lost
+/// its hot deserts to the cold. Real land is not laid out like that; it is mostly low, with a little
+/// very high ground. So when the land would average above <see cref="MapConfig.AverageElevationMetres"/>
+/// the scale is bent, by an exponent, until it does not. Sea level and the peak stay where they were.
+/// A map whose land is already low enough keeps the straight scale.
+/// </summary>
+/// <param name="Sea">Heightmap value of the sea surface.</param>
+/// <param name="Peak">Heightmap value of the highest land.</param>
+/// <param name="MetresPerUnit">Metres per unit along the straight scale.</param>
+/// <param name="Exponent">1 for the straight scale; above it, low ground is lowered further.</param>
+public readonly record struct AltitudeScale(float Sea, float Peak, double MetresPerUnit, double Exponent = 1)
+{
+    public static AltitudeScale Fit(MapConfig cfg, float[] elevation, byte[] landMask, float sea, float peak)
+    {
+        double range = Math.Max(1.0, peak - sea);
+        var straight = new AltitudeScale(sea, peak, cfg.PeakElevationMetres / range);
+
+        double target = cfg.AverageElevationMetres;
+        if (target <= 0 || target >= cfg.PeakElevationMetres || peak <= sea) return straight;
+
+        // The average, not the median: it is what sets how much the land is cooled overall, and a map
+        // of flat coast below a huge upland has an ordinary median (the imported map above did).
+        const int bins = 1024;
+        var share = new long[bins + 1];
+        long land = 0;
+        for (int i = 0; i < elevation.Length; i++)
+        {
+            if (landMask[i] == 0) continue;
+            share[(int)Math.Round(Math.Clamp((elevation[i] - sea) / range, 0, 1) * bins)]++;
+            land++;
+        }
+        if (land == 0) return straight;
+
+        double Average(double exponent)
+        {
+            double sum = 0;
+            for (int b = 1; b <= bins; b++) sum += share[b] * Math.Pow(b / (double)bins, exponent);
+            return sum / land * cfg.PeakElevationMetres;
+        }
+
+        double before = Average(1);
+        if (before <= target) return straight;
+
+        double low = 1, high = MaxExponent;
+        for (int step = 0; step < 40; step++)
+        {
+            double mid = (low + high) * 0.5;
+            if (Average(mid) > target) low = mid; else high = mid;
+        }
+
+        Console.WriteLine($"    altitude: land would average {before:F0} m, a plateau; " +
+                          $"read as {Average(high):F0} m for the climate (curve {high:F2})");
+        return straight with { Exponent = high };
+    }
+
+    /// <summary>Past this even high shoulders read as lowland. A map that needs more is a table top.</summary>
+    private const double MaxExponent = 4.0;
+
+    /// <summary>The heightmap value that stands at this one's altitude on the straight scale.</summary>
+    public float Settle(float elevation)
+    {
+        if (elevation <= Sea) return Sea;
+        if (Exponent == 1) return elevation;
+        double range = Math.Max(1.0, Peak - Sea);
+        return (float)(Sea + range * Math.Pow((elevation - Sea) / range, Exponent));
+    }
+
+    /// <summary>Altitude in km at a heightmap value.</summary>
+    public double Km(float elevation) => (Settle(elevation) - Sea) * MetresPerUnit / 1000.0;
 }
 
 /// <summary>Local temperature and log-rainfall departures on the climate's coarse grid.</summary>
@@ -125,8 +230,7 @@ public static class ClimateModel
     {
         public required MapConfig Config { get; init; }
         public required float[] PixelKm { get; init; }
-        public required double MetresPerUnit { get; init; }
-        public required float SeaLevel { get; init; }
+        public required AltitudeScale Altitude { get; init; }
         public required float[] CoarseKm { get; init; }
         public required byte[] LandMask { get; init; }
         public required byte[] CoarseWater { get; init; }
@@ -162,7 +266,7 @@ public static class ClimateModel
 
         var field = Assemble(b.Config, b.PixelKm, b.CoarseKm, b.LandMask, b.CoarseWater, b.July, b.January, b.AnnualC,
             b.SeasonalRange, b.CoarseWidth, b.CoarseHeight, b.Width, b.Height, b.Imported, b.Framing, b.Texture,
-            targets, b.MetresPerUnit, b.SeaLevel);
+            targets, b.Altitude);
 
         if (!report) return field;
 
@@ -200,18 +304,22 @@ public static class ClimateModel
         float peak = sea;
         for (int i = 0; i < provinceElevation.Length; i++)
             if (landMask[i] != 0 && provinceElevation[i] > peak) peak = provinceElevation[i];
-        double metresPerUnit = cfg.PeakElevationMetres / Math.Max(1.0, peak - sea);
+        var altitude = AltitudeScale.Fit(cfg, provinceElevation, landMask, sea, peak);
+        double metresPerUnit = altitude.MetresPerUnit;
 
         int blur = (int)Math.Round(cfg.Scaled(ReliefBlurPixels));
         var relief = provinceElevation;
 
-        if (blur >= 1)
+        if (blur >= 1 || altitude.Exponent != 1)
         {
             var flattened = new float[provinceElevation.Length];
-            for (int i = 0; i < flattened.Length; i++)
-                flattened[i] = Math.Max(provinceElevation[i], sea);
+            Parallel.For(0, ph, y =>
+            {
+                for (int i = y * pw, end = i + pw; i < end; i++) flattened[i] = altitude.Settle(provinceElevation[i]);
+            });
+            relief = flattened;
             // Running sum: at this radius the exact-order Blur was 80% of the whole climate stage.
-            relief = Field.BlurRunning(flattened, pw, ph, blur, 2);
+            if (blur >= 1) relief = Field.BlurRunning(flattened, pw, ph, blur, 2);
         }
 
         var pixelKm = new float[relief.Length];
@@ -264,8 +372,7 @@ public static class ClimateModel
         {
             Config = cfg,
             PixelKm = pixelKm,
-            MetresPerUnit = metresPerUnit,
-            SeaLevel = sea,
+            Altitude = altitude,
             CoarseKm = kilometres,
             LandMask = landMask,
             CoarseWater = water,
@@ -455,7 +562,7 @@ public static class ClimateModel
             double poleward = -Math.Sin(Math.PI * abs / 30.0);
             double uplift = Math.Clamp(Math.Cos(Math.PI * abs / 30.0) - RisingBranchBias, -1, 1);
 
-            double seasonSign = Math.Clamp(latitude[y] / 10.0, -1, 1) * Math.Sign(itczShift);
+            double seasonSign = Math.Clamp(latitude[y] / ClimateField.SeasonalLatitudeDeg, -1, 1) * Math.Sign(itczShift);
 
             for (int x = 0; x < width; x++)
             {
@@ -615,7 +722,7 @@ public static class ClimateModel
         byte[] landMask, byte[] coarseWater, float[] julyRain, float[] januaryRain, float[] annualC,
         float[] seasonalRange, int cw, int ch, int pw, int ph, bool imported,
         AzgaarClimate.Framing? framing, ClimateTexture? texture, ClimatePaintTargets? paint = null,
-        double metresPerUnit = 0, float seaLevel = 0)
+        AltitudeScale altitude = default)
     {
         // The blur is there to take the grain off our own advection sweeps, which resolve rainfall
         // cell by cell and come out noisy. An imported field has no such grain — it arrives off a
@@ -743,8 +850,7 @@ public static class ClimateModel
             WinterMm = winter,
             LatitudeDeg = latitude,
             ReliefKm = pixelKm,
-            MetresPerUnit = metresPerUnit,
-            SeaLevel = seaLevel,
+            Altitude = altitude,
         };
     }
 

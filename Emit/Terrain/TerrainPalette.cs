@@ -116,12 +116,16 @@ public static class TerrainPalette
     private const byte Oasis = 40;
 
     /// <summary>
-    /// Which of the seven <c>gen_*</c> climate families a pixel's ground belongs to. This is the
+    /// Which climate family a pixel's ground belongs to: the seven <c>gen_*</c> sets, and cold desert. This is the
     /// axis that used to be collapsed onto Central for everything that was not sand.
     /// </summary>
     public enum Climate : byte
     {
         Tropical, Central, Steppe, Desert, Drylands, Northern, Mediterranean,
+
+        /// <summary>The desert set laid out as gravel plain rather than sand. The last value the
+        /// three climate bits of a <see cref="Label"/> can hold.</summary>
+        ColdDesert,
     }
 
     /// <summary>
@@ -140,6 +144,7 @@ public static class TerrainPalette
         new([84, 85, 86, 87], 88, 89, 90),        // Drylands
         new([91, 92, 93, 94], 95, 96, 97),        // Northern
         new([98, 99, 100, 101], 102, 103, 104),   // Mediterranean
+        new([76, 77, 78, 79, 80], 81, 82, 83),    // ColdDesert: the desert's own textures
     ];
 
     /// <summary>
@@ -158,6 +163,7 @@ public static class TerrainPalette
         [Drylands01, DrylandsGrassy, DrylandsCracked, MediDryMud],      // Drylands
         [NorthernPlains, ForestPine, PlainsRough],                      // Northern
         [MediGrass, MediLumpyGrass, MediNoisyGrass, PlainsDry],         // Mediterranean
+        [DesertRocky, Drylands01, DesertFlat, SteppeRocks],             // ColdDesert
     ];
 
     /// <summary>
@@ -174,7 +180,8 @@ public static class TerrainPalette
         KoppenClass.TropicalRainforest or KoppenClass.TropicalMonsoon
             or KoppenClass.TropicalSavanna => Climate.Tropical,
 
-        KoppenClass.HotDesert or KoppenClass.ColdDesert => Climate.Desert,
+        KoppenClass.HotDesert => Climate.Desert,
+        KoppenClass.ColdDesert => Climate.ColdDesert,
         KoppenClass.HotSteppe => Climate.Drylands,
         KoppenClass.ColdSteppe => Climate.Steppe,
 
@@ -253,6 +260,7 @@ public static class TerrainPalette
         [85, 86, 87],     // Drylands: 35 / 35 / 29 (base 1%)
         [92, 94, 93],     // Northern: 36 / 32 / 31 (base 1%)
         [99, 101, 98],    // Mediterranean: 32 / 27 / 23 (lowlands_02 18%)
+        [76, 85, 78],     // ColdDesert: vanilla's Gobi, base 22 / drylands tan 14 / 11
     ];
 
     /// <summary>Floor and swing of each of the three lowlands' raw weight, per family.</summary>
@@ -265,6 +273,7 @@ public static class TerrainPalette
         [(50, 90), (30, 100), (20, 90)],    // Drylands: the Drylands case's own weights
         [(40, 85), (40, 85), (40, 85)],     // Northern: even, or the darkest (92, L* 29) leads
         [(45, 90), (35, 90), (25, 90)],     // Mediterranean
+        [(80, 80), (40, 80), (30, 70)],     // ColdDesert
     ];
 
     /// <summary>
@@ -323,6 +332,7 @@ public static class TerrainPalette
         [Drylands01, DrylandsGrassy, DrylandsCracked, MediDryMud],      // Drylands
         [NorthernPlains, PlainsRough, Plains01],                        // Northern
         [MediGrass, MediLumpyGrass, MediNoisyGrass, PlainsDry],         // Mediterranean
+        [DesertRocky, Drylands01, DesertFlat, SteppeRocks],             // ColdDesert
     ];
 
     private static byte PlainsAccent(Climate climate, double n)
@@ -346,7 +356,7 @@ public static class TerrainPalette
     private static double HillRockConfidence(Climate climate, double n) => climate switch
     {
         Climate.Mediterranean => CutConfidence(n, 0.55),
-        Climate.Desert or Climate.Drylands => CutConfidence(n, 0.5),
+        Climate.Desert or Climate.ColdDesert or Climate.Drylands => CutConfidence(n, 0.5),
         _ => CutConfidence(n, 0.25, 0.75),
     };
 
@@ -527,7 +537,7 @@ public static class TerrainPalette
         TerrainClass.Taiga or TerrainClass.Arctic => Climate.Northern,
         TerrainClass.Jungle => Climate.Tropical,
         TerrainClass.Drylands => Climate.Drylands,
-        TerrainClass.Desert => Climate.Desert,
+        TerrainClass.Desert => climate is Climate.ColdDesert ? Climate.ColdDesert : Climate.Desert,
         _ => climate,
     };
 
@@ -587,6 +597,7 @@ public static class TerrainPalette
         DrylandsCracked,  // Drylands
         Unused,           // Northern
         MediDryMud,       // Mediterranean
+        DesertRocky,      // ColdDesert
     ];
 
     /// <summary>
@@ -941,6 +952,9 @@ public static class TerrainPalette
                     );
                 }
 
+            case TerrainClass.Desert when climate is Climate.ColdDesert:
+                return ColdDesertGround(nA, nB, nC, zoneA, zoneB, speck);
+
             case TerrainClass.Desert:
                 {
                     ref readonly var desert = ref Families[(int)Climate.Desert];
@@ -1052,6 +1066,42 @@ public static class TerrainPalette
     }
 
     /// <summary>
+    /// A cold desert's floor: gravel plain, not a sand sea.
+    ///
+    /// Vanilla paints its own two differently (measured 2026-12-15). The Gobi's desert provinces are
+    /// desert base 22%, tan drylands ground 24%, dunes 10% and steppe bushes 8%; Khotan's, under the
+    /// Kunlun, are desert base 26%, desert hills 21% and desert_rocky 18%. One regional axis slides
+    /// between those two looks and the other gathers the dunes into a few fields, so both turn up
+    /// on one map. Weights that slide, never picks, for the reason the Steppe case gives.
+    /// </summary>
+    private static Blend ColdDesertGround(double nA, double nB, double nC,
+        double zoneA, double zoneB, double speck)
+    {
+        double stony = ZoneSpread(zoneA + ZoneFrayA * (nA - 0.5) + ZoneFrayB * (nB - 0.5));
+        double v = ZoneSpread(zoneB + ZoneFrayA * (nB - 0.5) + ZoneFrayB * (nC - 0.5));
+        double dunes = Ramp(v, 0.74, 0.16);
+
+        // Stone lies in scattered patches, more of them where the region is stony, never as its
+        // floor. Led by the region alone it ran in sheets forty times vanilla's largest, and the
+        // texture's repeat showed from the air as diagonal stripes (rendered 2026-12-15).
+        double patch = Ramp(0.6 * Spread(nB) + 0.4 * Spread(nC), 0.80 - 0.18 * stony, 0.10);
+
+        // Scrub on the tan plains, bare dry earth in the stony country. They share a slot, and each
+        // is down to nothing where the other takes over.
+        double bushes = 95 * Ramp(speck, BushCut, BushBand) * Ramp(1 - stony, 0.65, 0.15);
+        double earth = 75 * Ramp(stony, 0.65, 0.15) * (0.35 + 0.65 * Spread(nA));
+
+        return Mix(
+            Families[(int)Climate.ColdDesert].Lowlands[0], (byte)(62 + 34 * Spread(nB)),
+            DrylandsLowlands, (byte)((24 + 62 * (1 - stony) + 20 * Spread(nA)) * (1 - 0.6 * dunes)),
+            Families[(int)Climate.ColdDesert].Lowlands[2], (byte)(22 + 30 * Spread(nC) + 22 * dunes),
+            DesertRocky, (byte)((70 + 50 * stony) * patch * (1 - 0.7 * dunes)),
+            DesertWavy, (byte)(120 * dunes),
+            bushes > earth ? SteppeBushes : Drylands01, (byte)(Math.Max(bushes, earth) * (1 - dunes))
+        );
+    }
+
+    /// <summary>
     /// The green along a stream through dry country. In vanilla's drylands and desert the few pixels
     /// beside a rivers.png line take meadow, plains and dark lowland grass, about a quarter of the
     /// paint there on average and next to none of it 8 px away (measured 2026-12-14).
@@ -1081,7 +1131,7 @@ public static class TerrainPalette
 
         // Sandstone in the dry world, grey stratified rock everywhere else — the same split
         // vanilla draws between its two cliff textures.
-        byte face = climate is Climate.Desert or Climate.Drylands
+        byte face = climate is Climate.Desert or Climate.ColdDesert or Climate.Drylands
             ? CoastlineCliffDesert
             : CoastlineCliffGrey;
 
@@ -1153,7 +1203,7 @@ public static class TerrainPalette
     private static byte HillRock(Climate climate, double n) => climate switch
     {
         Climate.Mediterranean => n < 0.55 ? Hills01 : HillsRocksMedi,
-        Climate.Desert or Climate.Drylands => n < 0.5 ? HillsRocks : DesertRocky,
+        Climate.Desert or Climate.ColdDesert or Climate.Drylands => n < 0.5 ? HillsRocks : DesertRocky,
         _ => n < 0.25 ? HillsRocksSmall : n < 0.75 ? Hills01 : HillsRocks,
     };
 
@@ -1306,7 +1356,7 @@ public static class TerrainPalette
             Climate.Tropical => 0.0,
             // Only a touch less: vanilla's desert mountains are ~2% snow against 1-3% for the rest.
             // Their 10% here was the old sheet, not a sign they want thinning.
-            Climate.Desert or Climate.Drylands => 0.8,
+            Climate.Desert or Climate.ColdDesert or Climate.Drylands => 0.8,
             _ => 1.0,
         };
         if (strength <= 0 || peak <= 0) return 0;
