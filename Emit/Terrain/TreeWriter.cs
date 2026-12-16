@@ -75,6 +75,8 @@ public static class TreeWriter
     /// for reeds, 2.0 for the impassable pine over its five-pixel radius.</param>
     /// <param name="Outcrops">Placed by <see cref="RockOutcrops"/> instead of the per-pixel scatter,
     /// which takes only the habitat from this row; its meshes are indexed there.</param>
+    /// <param name="Family">Which stands it grows in, where <see cref="Flora"/> does not settle it.
+    /// Rows with a family are placed together by <see cref="TreeStands"/>, not by the scatter.</param>
     private sealed record Generator(
         string File,
         string Prefix,
@@ -86,7 +88,24 @@ public static class TreeWriter
         Flora Plant = Flora.Insensitive,
         int Footprint = 0,
         float MaxRelief = 0f,
-        bool Outcrops = false);
+        bool Outcrops = false,
+        TreeStands.Family Family = TreeStands.Family.None)
+    {
+        /// <summary>The stand family: the one given, or the only one its plant has.</summary>
+        public TreeStands.Family Stand => Family != TreeStands.Family.None ? Family : Plant switch
+        {
+            Flora.Broadleaf => TreeStands.Family.Broadleaf,
+            Flora.Conifer => TreeStands.Family.Conifer,
+            _ => TreeStands.Family.None,
+        };
+    }
+
+    /// <summary>
+    /// Most relief a tree stands on, over a one-pixel radius. It was vanilla's 95th percentile, 1.1,
+    /// which as a hard stop emptied every mountainside; vanilla still has half its usual density at
+    /// a slope this allows. <see cref="TreeStands"/> thins a wood out well before it.
+    /// </summary>
+    private const float TreeRelief = 2.4f;
 
     /// <summary>
     /// What kind of plant a generator draws, which is the only thing needed to decide how the
@@ -214,19 +233,22 @@ public static class TreeWriter
         // steppe of the north where the pass was densest. Shrinking it would only have made the
         // slabs smaller. The horizon silhouette comes from the upright scatter below instead.
 
-        // Mediterranean / subtropical uplands. Vanilla fixes cypress scale at exactly 1.00.
+        // Mediterranean / subtropical uplands. Vanilla fixes cypress scale at exactly 1.00. An accent
+        // on drylands, not their main tree: vanilla's are nine tenths broadleaf and palm, and cypress
+        // as the default dotted a third of the land with lone dark spikes.
         new("tree_cypress_01_generator_1.txt", "tree_cypress_01_generator_1", "tree_high_layer",
             ["tree_cypress_01_a_mesh", "tree_cypress_01_b_mesh", "tree_cypress_01_c_mesh"],
-            [(TerrainClass.Drylands, 4), (TerrainClass.Hills, 3.5)], 1.0, 1.0, Flora.Warm, 1, 1.6f),
+            [(TerrainClass.Drylands, 0.8), (TerrainClass.Hills, 2)], 1.0, 1.0, Flora.Warm, 1, TreeRelief,
+            Family: TreeStands.Family.Cypress),
 
         // Jungle. Vanilla runs the c and d variants at 1,227 against 38,113 — c is the occasional
         // accent, not a co-equal variant — so the densities keep that ~1:31 ratio.
         new("tree_jungle_01_c_generator_1.txt", "tree_jungle_01_c_generator_1", "tree_high_layer",
             ["tree_jungle_01_c_mesh"],
-            [(TerrainClass.Jungle, 1.4)], 0.70, 1.10, Flora.Warm, 1, 1.2f),
+            [(TerrainClass.Jungle, 1.4)], 0.70, 1.10, Flora.Warm, 1, TreeRelief, Family: TreeStands.Family.Jungle),
         new("tree_jungle_01_d_generator_1.txt", "tree_jungle_01_d_generator_1", "tree_high_layer",
             ["tree_jungle_01_d_mesh"],
-            [(TerrainClass.Jungle, 42)], 0.50, 1.00, Flora.Warm, 1, 1.2f),
+            [(TerrainClass.Jungle, 42)], 0.50, 1.00, Flora.Warm, 1, TreeRelief, Family: TreeStands.Family.Jungle),
 
         // Scattered broadleaf on open ground. The steppe entry is what replaces the bush patch
         // that used to stand in for a horizon: a lone tree is a real upright silhouette, and
@@ -234,7 +256,7 @@ public static class TreeWriter
         new("tree_leaf_01_single_generator_1.txt", "tree_leaf_01_single_generator_1",
             "tree_high_layer", ["tree_leaf_01_single_a_mesh"],
             [(TerrainClass.Plains, 2.4), (TerrainClass.Farmlands, 1.6), (TerrainClass.Steppe, 2.0),
-             (TerrainClass.Drylands, 1.2)], 0.50, 0.90, Flora.Broadleaf, 1, 1.2f),
+             (TerrainClass.Drylands, 0.6)], 0.50, 0.90, Flora.Broadleaf, 1, TreeRelief),
 
         // Temperate broadleaf forest — vanilla's densest group by a wide margin, and the group that
         // used to cover the boreal north as well, because nothing here could tell the two apart.
@@ -242,16 +264,19 @@ public static class TreeWriter
         // to each other are vanilla's still, carrying the global increase.
         new("tree_leaf_2_high_generator_1.txt", "tree_leaf_2_high_generator_1", "tree_high_layer",
             ["tree_leaf_01_a_mesh", "tree_leaf_01_b_mesh"],
-            [(TerrainClass.Forest, 12), (TerrainClass.Hills, 3)], 0.40, 0.80, Flora.Broadleaf, 1, 1.2f),
+            [(TerrainClass.Forest, 12), (TerrainClass.Hills, 3), (TerrainClass.Mountains, 5)], 0.40, 0.80, Flora.Broadleaf, 1, TreeRelief),
         new("tree_leaf_high_generator_1.txt", "tree_leaf_high_generator_1", "tree_high_layer",
             ["tree_leaf_01_a_mesh"],
-            [(TerrainClass.Forest, 36), (TerrainClass.Hills, 6)], 0.60, 1.00, Flora.Broadleaf, 1, 1.2f),
+            [(TerrainClass.Forest, 36), (TerrainClass.Hills, 6), (TerrainClass.Mountains, 13),
+             (TerrainClass.Plains, 2), (TerrainClass.Drylands, 2.4)], 0.60, 1.00, Flora.Broadleaf, 1, TreeRelief),
         new("tree_leaf_high_generator_2.txt", "tree_leaf_high_generator_2", "tree_high_layer",
             ["tree_leaf_01_b_mesh"],
-            [(TerrainClass.Forest, 17), (TerrainClass.Farmlands, 2)], 0.21, 0.60, Flora.Broadleaf, 1, 1.2f),
+            [(TerrainClass.Forest, 17), (TerrainClass.Farmlands, 2), (TerrainClass.Plains, 0.8),
+             (TerrainClass.Drylands, 1)], 0.21, 0.60, Flora.Broadleaf, 1, TreeRelief),
         new("tree_leaf_high_generator_3.txt", "tree_leaf_high_generator_3", "tree_high_layer",
             ["tree_leaf_01_c_mesh"],
-            [(TerrainClass.Forest, 22), (TerrainClass.Plains, 1.8)], 0.56, 1.04, Flora.Broadleaf, 1, 1.2f),
+            [(TerrainClass.Forest, 22), (TerrainClass.Plains, 1.8), (TerrainClass.Mountains, 7),
+             (TerrainClass.Drylands, 2)], 0.56, 1.04, Flora.Broadleaf, 1, TreeRelief),
 
         // Palms: tropical shore, a token scatter on open desert, and the oasis itself — which is
         // the one place they should actually stand thick, now that oases are a terrain class
@@ -259,8 +284,9 @@ public static class TreeWriter
         // beach of an arctic fjord: Beach is one terrain class from the equator to the pole.
         new("tree_palm_generator_1.txt", "tree_palm_generator_1", "tree_high_layer",
             ["tree_palm_01_a_mesh"],
-            [(TerrainClass.Beach, 4), (TerrainClass.Desert, 0.3), (TerrainClass.Oasis, 26)],
-            0.50, 0.90, Flora.Warm, 1, 1.2f),
+            [(TerrainClass.Beach, 4), (TerrainClass.Desert, 0.3), (TerrainClass.Drylands, 1),
+             (TerrainClass.Oasis, 26)],
+            0.50, 0.90, Flora.Warm, 1, TreeRelief, Family: TreeStands.Family.Palm),
 
         // Conifers, and the reason for the climate table above. These used to be effectively a
         // Taiga-only group, and Taiga is painted only inside the subarctic and only where the
@@ -273,11 +299,11 @@ public static class TreeWriter
         new("tree_pine_01_a_generator_1.txt", "tree_pine_01_a_generator_1", "tree_high_layer",
             ["tree_pine_single_01_a_mesh", "tree_pine_single_01_b_mesh", "tree_pine_single_01_c_mesh"],
             [(TerrainClass.Taiga, 14), (TerrainClass.Forest, 12), (TerrainClass.Hills, 2),
-             (TerrainClass.Plains, 1.2), (TerrainClass.Steppe, 2.5)], 1.0, 1.0, Flora.Conifer, 1, 1.2f),
+             (TerrainClass.Plains, 1.2), (TerrainClass.Steppe, 2.5), (TerrainClass.Mountains, 5)], 1.0, 1.0, Flora.Conifer, 1, TreeRelief),
         new("tree_pine_01_b_generator_1.txt", "tree_pine_01_b_generator_1", "tree_high_layer",
             ["tree_pine_01_b_mesh"],
             [(TerrainClass.Taiga, 46), (TerrainClass.Forest, 30), (TerrainClass.Hills, 4),
-             (TerrainClass.Plains, 1.5)], 0.40, 0.40, Flora.Conifer, 1, 1.2f),
+             (TerrainClass.Plains, 1.5), (TerrainClass.Mountains, 22)], 0.40, 0.40, Flora.Conifer, 1, TreeRelief),
         // The impassable mesh is not a tree. It is a piece of forest scenery — a standing pine
         // with a fallen log beside it, 23 x 21 units in plan, which is nine province pixels across
         // even at vanilla's fixed 0.40. Vanilla gets away with it because it packs them: measured
@@ -368,13 +394,8 @@ public static class TreeWriter
             if (!Array.Exists(Generators, g => g.File == name)) File.Delete(stale);
         }
 
-        // One canopy field for the whole map, shared by every generator, so a stand of oak and the
-        // birch scattered through it thin out together instead of each rolling its own noise and
-        // averaging back into an even carpet.
-        var field = CanopyField.Create(cfg);
-
         int width = cfg.ProvinceWidth, height = cfg.ProvinceHeight;
-        long total = 0, drowned = 0, steep = 0, riverside = 0;
+        long total = 0, drowned = 0, steep = 0;
 
         // Distance to major-river water only, capped just past the setback.
         byte[]? riverDistance = null;
@@ -389,18 +410,36 @@ public static class TreeWriter
         var byFile = new Dictionary<string,
             List<(Generator Generator, List<(float X, float Z, float Angle, float Scale)>[] Buckets)>>();
 
+        // The trees go in together, so that each knows where the others stand. Their own stream, as
+        // the rocks have, so tuning them moves nothing placed afterwards.
+        var standing = Array.FindAll(Generators, g => g.Stand != TreeStands.Family.None);
+        var stands = cfg.TreeDensity > 0
+            ? TreeStands.Place(cfg, Array.ConvertAll(standing, g => new TreeStands.Species(g.Stand, Chances(g, cfg),
+                    Climates(g), g.Meshes.Length, g.MinScale, g.MaxScale, g.Footprint, g.MaxRelief)),
+                terrain, climate, elevation, riverDistance, RiverTreeSetback, anchors, roadLines)
+            : null;
+        steep += stands?.Steep ?? 0;
+
         foreach (var generator in Generators)
         {
             // One bucket per mesh variant; each becomes its own object block, as vanilla does.
             var buckets = new List<(float X, float Z, float Angle, float Scale)>[generator.Meshes.Length];
             for (int i = 0; i < buckets.Length; i++) buckets[i] = [];
 
-            if (generator.Habitat.Length > 0 && cfg.TreeDensity > 0)
+            int stand = Array.IndexOf(standing, generator);
+            if (stand >= 0)
+            {
+                for (int b = 0; stands is not null && b < buckets.Length; b++)
+                    foreach (var (x, y, angle, scale) in stands.Trees[stand][b])
+                    {
+                        var (wx, wz) = WorldSpace.FromImage(x, y, height);
+                        buckets[b].Add(((float)wx, (float)wz, angle, scale));
+                    }
+            }
+            else if (generator.Habitat.Length > 0 && cfg.TreeDensity > 0)
             {
                 // Probability per pixel, indexed by terrain class for a cheap inner loop.
-                var chance = new double[Enum.GetValues<TerrainClass>().Length];
-                foreach (var (t, density) in generator.Habitat)
-                    chance[(int)t] = density * cfg.TreeDensity / 1000.0;
+                var chance = Chances(generator, cfg);
 
                 if (generator.Outcrops)
                 {
@@ -416,35 +455,13 @@ public static class TreeWriter
                     Console.WriteLine($"  rocks: {buckets.Sum(b => b.Count):N0} in {outcrops:N0} outcrops and as lone boulders");
                 }
 
-                // And the climate multiplier, resolved once per class rather than per pixel: this
-                // is the innermost loop on the map and runs the full raster once per generator.
-                var factor = new double[Enum.GetValues<KoppenClass>().Length];
-                for (int k = 0; k < factor.Length; k++)
-                    factor[k] = ClimateFactor(generator.Plant, (KoppenClass)k);
-
                 for (int y = 0; y < height && !generator.Outcrops; y++)
                 {
                     for (int x = 0; x < width; x++)
                     {
                         int i = y * width + x;
-                        double p = chance[(int)terrain[i]] * factor[(int)climate[i]];
-
-                        // Before the canopy field, not after: a generator that does not grow on this
-                        // terrain at all is the common case on any given pass, and sampling noise
-                        // for it would cost more than the whole rest of the loop.
+                        double p = chance[(int)terrain[i]];
                         if (p <= 0) continue;
-
-                        // Open ground clumps into groves and closed ground only thins; the two read
-                        // very differently and a single factor cannot do both. Insensitive plants —
-                        // the ones that are not really canopy — opt out entirely.
-                        if (generator.Plant != Flora.Insensitive)
-                        {
-                            double canopy = CanopyField.At(field, x, y);
-                            p *= IsOpenCountry(terrain[i])
-                                ? CanopyField.GroveFactor(canopy)
-                                : CanopyField.ScatterFactor(canopy);
-                        }
-
                         if (rng.NextDouble() >= p) continue;
 
                         // Jitter inside the pixel so instances do not sit on a lattice.
@@ -454,14 +471,6 @@ public static class TreeWriter
                         // one is called land on a half-or-better vote, so the jitter can land on a
                         // heightmap pixel that is genuinely under water. See ScatterGround.
                         if (!ScatterGround.IsDryLand(elevation, cfg, jx, jy)) { drowned++; continue; }
-
-                        if (riverDistance is not null && generator.Layer == "tree_high_layer" &&
-                            riverDistance[Math.Min((int)jy, height - 1) * width + Math.Min((int)jx, width - 1)]
-                                <= RiverTreeSetback)
-                        {
-                            riverside++;
-                            continue;
-                        }
 
                         // Every mesh needs the ground level under its base, and a wide one under
                         // all of itself. Tested at the jittered position, where it will stand.
@@ -509,17 +518,20 @@ public static class TreeWriter
 
         Console.WriteLine($"  trees: {total:N0} instances across {Generators.Length} generators " +
                           $"in {byFile.Count} files ({drowned:N0} rejected below the waterline, " +
-                          $"{riverside:N0} within {RiverTreeSetback} u of a major river, " +
                           $"{steep:N0} on ground too steep for their footprint)");
     }
 
-    /// <summary>
-    /// Ground where trees gather into stands rather than spreading evenly — the classes whose real
-    /// counterparts carry copses and windbreaks instead of forest.
-    /// </summary>
-    private static bool IsOpenCountry(TerrainClass t)
-        => t is TerrainClass.Plains or TerrainClass.Farmlands or TerrainClass.Steppe
-             or TerrainClass.Drylands or TerrainClass.Desert or TerrainClass.Oasis;
+    /// <summary>Instances per province pixel, by terrain class.</summary>
+    private static double[] Chances(Generator generator, MapConfig cfg)
+    {
+        var chance = new double[Enum.GetValues<TerrainClass>().Length];
+        foreach (var (t, density) in generator.Habitat) chance[(int)t] = density * cfg.TreeDensity / 1000.0;
+        return chance;
+    }
+
+    /// <summary>What each climate leaves of them.</summary>
+    private static double[] Climates(Generator generator)
+        => Array.ConvertAll(Enum.GetValues<KoppenClass>(), k => ClimateFactor(generator.Plant, k));
 
     private static void Write(string path,
         List<(Generator Generator, List<(float X, float Z, float Angle, float Scale)>[] Buckets)> blocks)

@@ -166,4 +166,33 @@ internal static class ScatterGround
 
         return elevation[(long)(y0 + scaleY / 2) * cfg.Width + x0 + scaleX / 2];
     }
+
+    /// <summary>
+    /// Ground a prop would be in the way on: holdings, special buildings and drawn roads, each with
+    /// its clearance in world units. Shared by the rocks and the trees.
+    /// </summary>
+    public static bool[] KeepClear(int width, int height, ProvinceAnchor.Anchors anchors,
+        IReadOnlyList<List<(double X, double Y)>> roadLines, int holdingClearance, int roadClearance)
+    {
+        var clear = new bool[width * height];
+        foreach (var (x, y) in anchors.Holding) Stamp(x, y, holdingClearance);
+        foreach (var (x, y) in anchors.Special) Stamp(x, y, holdingClearance);
+        foreach (var line in roadLines)
+            for (int i = 1; i < line.Count; i++)
+            {
+                var (x0, y0) = line[i - 1];
+                var (x1, y1) = line[i];
+                int steps = Math.Max(1, (int)Math.Ceiling(Math.Max(Math.Abs(x1 - x0), Math.Abs(y1 - y0))));
+                for (int s = 0; s <= steps; s++)
+                    Stamp(x0 + (x1 - x0) * s / steps, y0 + (y1 - y0) * s / steps, roadClearance);
+            }
+        return clear;
+
+        void Stamp(double cx, double cy, int radius)
+        {
+            for (int y = Math.Max(0, (int)cy - radius); y <= Math.Min(height - 1, (int)cy + radius); y++)
+                for (int x = Math.Max(0, (int)cx - radius); x <= Math.Min(width - 1, (int)cx + radius); x++)
+                    if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= radius * radius) clear[y * width + x] = true;
+        }
+    }
 }

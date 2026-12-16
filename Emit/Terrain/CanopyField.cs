@@ -5,8 +5,8 @@ using Ck3MapGen.MapGen;
 namespace Ck3MapGen.Emit;
 
 /// <summary>
-/// The one field that decides where woodland is thick, read by both the ground texture and the
-/// tree scatter so that the two agree about where the trees are.
+/// The one field that decides where woodland is thick, read by both the ground texture and
+/// <see cref="TreeStands"/> so that the two agree about where the trees are.
 ///
 /// They did not used to. <see cref="TreeWriter"/> placed every instance on a bare per-pixel
 /// Bernoulli draw with no spatial structure at all, while the <c>forest_*</c> materials that
@@ -50,25 +50,4 @@ public static class CanopyField
         const double f = Cycles / MapConfig.ReferenceProvinceWidth;
         return Math.Clamp(Field.Fbm(field, x * f, y * f, 3) * 0.5 + 0.5, 0, 1);
     }
-
-    /// <summary>
-    /// The tree scatter's density multiplier for that canopy value, centred on 1 so switching this
-    /// on redistributes instances rather than changing how many there are.
-    /// </summary>
-    public static double ScatterFactor(double canopy) => 0.25 + 1.5 * canopy;
-
-    /// <summary>
-    /// The same field read much harder, for trees standing on open ground.
-    ///
-    /// A steppe does not carry a thin even wash of trees; it carries bare grass with occasional
-    /// copses in the folds and along the water, which is what the sparse-but-diffuse scatter could
-    /// never produce — at 2 instances per 1000 pixels an even draw puts one lone tree every twenty
-    /// pixels forever, and never a stand of them. Cubing the canopy value concentrates the same
-    /// budget into the top of the field: most of the steppe ends up with nothing at all, and the
-    /// groves that do appear are dense enough to read as groves.
-    ///
-    /// The coefficient is set so the mean lands near 1 and this stays a redistribution rather than
-    /// a cull — the field is bell-shaped about 0.5, so its cube averages roughly 0.16.
-    /// </summary>
-    public static double GroveFactor(double canopy) => 0.04 + 6.0 * canopy * canopy * canopy;
 }
