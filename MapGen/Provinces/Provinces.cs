@@ -285,7 +285,7 @@ public static class Provinces
             var (x, y) = pass.Middle;
             seeds.Add(new ProvinceSeed { X = x, Y = y, IsLand = true, Pinned = true, Domain = domain[y * width + x] });
         }
-        Console.WriteLine($"  seeded {passes.Count} mountain pass(es)" +
+        Console.WriteLine($"  seeded {passes.Count} pass(es)" +
                           (displaced > 0 ? $", displacing {displaced} seed(s) the corridors ran through" : ""));
     }
 

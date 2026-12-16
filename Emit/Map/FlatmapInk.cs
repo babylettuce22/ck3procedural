@@ -937,7 +937,8 @@ public static class FlatmapInk
         }
 
         int marked = 0;
-        foreach (var pass in passes)
+        // Desert roads cross bare sand, not hachured slopes, so the ")(" mark has nothing to pinch.
+        foreach (var pass in passes.Where(p => p.Kind == PassKind.Mountain))
         {
             Pt m = (pass.Middle.X + 0.5, pass.Middle.Y + 0.5);
             if (Wall(m)) continue;

@@ -277,7 +277,7 @@ public static class ImpassableMask
 
         var kept = passes.Where(p => !p.Corridor.Any(i => cells[i] == Wall)).ToList();
         if (kept.Count < passes.Count)
-            Console.WriteLine($"  impassable mask: {passes.Count - kept.Count} mountain pass(es) painted over and dropped");
+            Console.WriteLine($"  impassable mask: {passes.Count - kept.Count} pass(es) painted over and dropped");
         return (mask, diagnostics with { Passes = kept });
     }
 }

@@ -1394,7 +1394,9 @@ public sealed class MapConfig : CustomTypeDescriptor
     /// rain at all. Ground drier than <see cref="DesertWallDryness"/> is walled once it is further
     /// from the sea, a lake or a drawn river than <see cref="DesertWallWaterReach"/> barony widths;
     /// the reach shrinks as the ground dries, so the wall's edge follows the climate rather than
-    /// running parallel to the coast. Deserts whose walled heart would be smaller than
+    /// running parallel to the coast. A smaller drawn stream that runs two barony widths or more
+    /// inside a wall keeps a valley about one barony wide; shorter stubs stay in the wall, painted
+    /// as dry beds, so green banks are never impassable. Deserts whose walled heart would be smaller than
     /// <see cref="DesertWallMinBaronies"/> stay passable, and wherever the walls would split land
     /// the mountains had left joined, a barony-wide corridor is cut back through the wettest ground
     /// between the pieces, so no settled pocket is sealed off. Only hot desert is walled: cold desert is
@@ -1438,6 +1440,21 @@ public sealed class MapConfig : CustomTypeDescriptor
     [Category("03 Provinces")]
     [Description("Most of the land desert walls may take, separate from the mountain walls. Past it, only the driest ground is walled. Default 0.2.")]
     public double DesertWallMaxShareOfLand { get; set; } = 0.2;
+
+    /// <summary>
+    /// Cuts a road through a desert wall where the wall is thin and the way round is long, as
+    /// <see cref="MountainPasses"/> does through a range, with the same thickness and detour limits
+    /// (<see cref="MountainPassMaxThickness"/>, <see cref="MountainPassMinDetour"/>). The road is a
+    /// barony of its own named for it ("… Road"), without the mountain pass's fort and toll.
+    ///
+    /// The corridors <see cref="DesertWalls"/> already cuts only rejoin land the walls split
+    /// outright; a passable tongue reaching most of the way through a wall, with a sliver of sand
+    /// between it and the land beyond, was left sealed (seen on a pangaea 2026-12-16).
+    /// Recommended: on.
+    /// </summary>
+    [Category("03 Provinces")]
+    [Description("Cut a road through a desert wall where the wall is thin and the way round is long, as mountain passes do through a range. The road is a barony of its own, named for it.")]
+    public bool DesertPasses { get; set; } = true;
 
     /// <summary>
     /// Walls the depths of each large polar region, as terra incognita beyond the last settled
@@ -1755,10 +1772,10 @@ public sealed class MapConfig : CustomTypeDescriptor
     public double ImpassableCrestReachBaronies { get; set; } = 3;
 
     /// <summary>
-    /// Cuts a pass through an auto-cut wall where it is thin and the way round is long, through its
-    /// lowest such neck, as a barony of its own named for the pass and holding a fort and a toll. A
-    /// long wall may take another (one per 15 baronies it covers, three at most), but only where
-    /// the passes already cut leave the way round long. See <see cref="MapGen.MountainPasses"/>.
+    /// Cuts a pass through an auto-cut wall where it is thin and the way round is long, winding
+    /// along the easiest ground there, as a barony of its own named for the pass and holding a fort
+    /// and a toll. A large wall may take more, but only where the passes already cut leave the way
+    /// round long, and none is cut where every way over is too steep or climbs too high. See <see cref="MapGen.MountainPasses"/>.
     /// Only read with <see cref="ImpassableAutoCut"/> on.
     ///
     /// Vanilla's ranges are broken into chunks with passable mountain provinces between them; the
@@ -1770,7 +1787,7 @@ public sealed class MapConfig : CustomTypeDescriptor
     /// Recommended: on.
     /// </summary>
     [Category("03 Provinces")]
-    [Description("Cut a narrow pass through an impassable wall where the wall is thin and the way round is long — one per wall, more on a long one where the first leaves the way round long. The pass is a barony of its own, named for it, with a fort and a toll.")]
+    [Description("Cut a narrow pass through an impassable wall where the wall is thin and the way round is long, following the easiest ground. A large wall can take several. None is cut where the only way over is a steep climb. The pass is a barony of its own, named for it, with a fort and a toll.")]
     public bool MountainPasses { get; set; } = true;
 
     /// <summary>
@@ -1785,10 +1802,10 @@ public sealed class MapConfig : CustomTypeDescriptor
 
     /// <summary>
     /// How far round a wall the land route between a pass's two ends must be before the pass is
-    /// cut, in barony widths — and at least four times the wall's thickness there. Lower gives more
-    /// passes, including through walls a short walk already goes round. On a 4096 inland-sea world,
-    /// whose walls cover 2 to 30 baronies, 8 would cut 3 passes, 5 cut 4 and 3.5 cut 6: a thin
-    /// strip on a small map is often only 4–7 baronies' walk round.
+    /// cut, in barony widths — down to 0.7 of this for the thinnest walls, and at least six times the
+    /// wall's thickness there. Lower gives more
+    /// passes, including through walls a short walk already goes round: a thin strip on a small map
+    /// is often only 4–7 baronies' walk round.
     /// Only read with <see cref="MountainPasses"/> on.
     /// Recommended: 5.
     /// </summary>

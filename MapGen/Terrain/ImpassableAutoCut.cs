@@ -109,6 +109,8 @@ public static class ImpassableAutoCut
         var mountains = BuildMountains(landMask, elevation, width, height, cfg);
         if (climate is null) return mountains;
         var desert = DesertWalls.Build(landMask, climate, drainage, mountains?.Mask, width, height, cfg);
+        var desertPasses = desert is null ? [] : CarveDesertPasses(ref desert, landMask, elevation,
+            mountains?.Mask, width, height, cfg);
 
         // The polar walls go round both: hot desert and polar ground never meet, but the mountains
         // run through both.
@@ -122,6 +124,7 @@ public static class ImpassableAutoCut
         if (desert is null && polar is null) return mountains;
 
         var mask = mountains?.Mask ?? new bool[width * height];
+        var passes = (mountains?.Diagnostics.Passes ?? []).Concat(desertPasses).ToList();
         if (desert is not null) for (int i = 0; i < mask.Length; i++) mask[i] |= desert.Mask[i];
         if (polar is not null) for (int i = 0; i < mask.Length; i++) mask[i] |= polar.Mask[i];
         var diagnostics = mountains?.Diagnostics
@@ -129,12 +132,47 @@ public static class ImpassableAutoCut
         diagnostics = diagnostics with
         {
             MaskShare = diagnostics.MaskShare + (desert?.Share ?? 0) + (polar?.Share ?? 0),
+            Passes = passes,
             Desert = desert?.Mask,
             DesertShare = desert?.Share ?? 0,
             Polar = polar?.Mask,
             PolarShare = polar?.Share ?? 0,
         };
         return (mask, diagnostics);
+    }
+
+    /// <summary>
+    /// Roads through the desert walls, cut as mountain passes are (see <see cref="MountainPasses"/>
+    /// and <see cref="MapConfig.DesertPasses"/>), into <paramref name="desert"/>'s mask, whose pixel
+    /// count and share are brought down to match. The mountain walls are neither passable ground
+    /// for the way round nor wall to cut.
+    /// </summary>
+    private static List<MountainPass> CarveDesertPasses(ref DesertWalls.Result? desert, byte[] landMask,
+        float[] elevation, bool[]? mountains, int width, int height, MapConfig cfg)
+    {
+        if (desert is null || !cfg.DesertPasses) return [];
+        int n = width * height;
+        var open = new byte[n];
+        long landTotal = 0;
+        for (int i = 0; i < n; i++)
+        {
+            if (landMask[i] == 0) continue;
+            landTotal++;
+            if (mountains is null || !mountains[i]) open[i] = 1;
+        }
+
+        double barony = cfg.BaronyPixels;
+        int radius = Math.Max(1, (int)Math.Round(Math.Sqrt(barony / Math.PI)));
+        var (parts, sizes) = Label(desert.Mask, width, height);
+        var passes = MountainPasses.Carve(desert.Mask, open, elevation, parts, sizes, width, height, radius, barony,
+            cfg, out long cleared, PassKind.Desert);
+        MountainPasses.Report(passes, PassKind.Desert);
+        if (cleared > 0)
+        {
+            long pixels = desert.Pixels - cleared;
+            desert = desert with { Pixels = pixels, Share = landTotal > 0 ? (double)pixels / landTotal : 0 };
+        }
+        return passes;
     }
 
     private static (bool[] Mask, AutoCutDiagnostics Diagnostics)? BuildMountains(

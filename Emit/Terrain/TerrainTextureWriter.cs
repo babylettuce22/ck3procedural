@@ -139,44 +139,82 @@ public static class TerrainTextureWriter
 
     private static bool IsShore(byte label) => TerrainPalette.TerrainOf(label) is TerrainClass.Sea or TerrainClass.Beach;
 
-    /// <summary>How far the olive fringe of a dry stream's bank reaches, in vanilla province pixels.</summary>
-    private const double StreamFringeReach = 20;
-
-    /// <summary>How far its green core reaches, in vanilla province pixels.</summary>
+    /// <summary>How far the green core along the water itself reaches, in vanilla province pixels.</summary>
     private const double StreamCoreReach = 6.5;
+
+    /// <summary>
+    /// Where in a stream's valley (<see cref="MapGen.StreamValleys.Spread"/>, barony widths left) the
+    /// olive fringe starts and is full, and where the green core does. The core's range is above what a small
+    /// stream has even at the water, so only broad places fill with it: the insides of bends, the
+    /// meetings of streams, the reaches of a larger one.
+    /// </summary>
+    private const double FringeFrom = 0.02, FringeFull = 0.42, BasinFrom = 0.34, BasinFull = 0.60;
 
     /// <summary>
     /// How strongly each pixel is a stream's green bank, as a core share and a wider fringe share.
     /// Drylands and desert only: vanilla's steppe streams have gravel beside them and no green.
     /// Null when there is nothing to paint.
     ///
-    /// The strength wanders along each course and drops to nothing on some stretches. At one
-    /// strength everywhere the banks read as an outline drawn round every river.
+    /// The fringe takes the shape of the stream's valley, the same shape a desert wall leaves open,
+    /// so it runs thin through a narrow place, fills a broad one and creeps up the wadis. At one
+    /// width all along, it looked drawn on with a brush. The strength wanders along each course and
+    /// drops to nothing on some stretches. At one strength everywhere the banks read as an outline
+    /// drawn round every river.
     /// </summary>
-    private static (float[]? Core, float[]? Fringe) StreamBanks(byte[]? streams, TerrainClass[] terrain,
-        int width, int height, MapConfig cfg, SimplexNoise noise)
+    private static (float[]? Core, float[]? Fringe) StreamBanks(byte[]? streams, float[]? valleys,
+        TerrainClass[] terrain, int width, int height, MapConfig cfg, SimplexNoise noise)
     {
-        if (streams is null) return (null, null);
+        if (streams is null || valleys is null) return (null, null);
 
         // Not scaled all the way down with a small map: the stream itself is a pixel wide on all.
         double scale = Math.Clamp(cfg.MapScale, 0.65, 1.0);
-        double fringeReach = StreamFringeReach * scale, coreReach = StreamCoreReach * scale;
-        int radius = (int)Math.Ceiling(fringeReach * 1.35);
-        double along = 1.0 / Math.Max(1, cfg.Scaled(130)), fray = 1.0 / (9 * scale);
+        double coreReach = StreamCoreReach * scale, narrower = 0.35 * (1 - scale);
+        int radius = (int)Math.Ceiling(coreReach * 1.35);
+        double along = 1.0 / Math.Max(1, cfg.Scaled(130)), fray = 1.0 / (9 * scale),
+            stands = 1.0 / (17 * scale);
 
         static bool Dry(TerrainClass t) => t is TerrainClass.Drylands or TerrainClass.Desert;
+        double Lush(int x, int y) => Math.Clamp((noise.Unit(x * along + 61.7, y * along - 23.9) - 0.22) / 0.3, 0, 1);
+        static double Ease(double v, double from, double full)
+        {
+            double t = Math.Clamp((v - from) / (full - from), 0, 1);
+            return t * t * (3 - 2 * t);
+        }
 
-        float[]? core = null, fringe = null;
+        var core = new float[streams.Length];
+        var fringe = new float[streams.Length];
+        int painted = 0;
+        Parallel.For(0, height, y =>
+        {
+            bool any = false;
+            for (int x = 0, p = y * width; x < width; x++, p++)
+            {
+                if (valleys[p] <= 0 || !Dry(terrain[p])) continue;
+                double lush = Lush(x, y);
+                if (lush <= 0) continue;
+                // Where the strength gives out the strip narrows as well, so a green reach tapers to
+                // its end; and it is broken into stands with sand between, sparse at the edges and
+                // up the wadis, since one even tone across a broad valley is a slab.
+                double v = (valleys[p] - narrower - 0.12 * (1 - lush)) * (0.6 + 0.8 * noise.Unit(x * fray, y * fray));
+                if (v <= FringeFrom) continue;
+                double stand = noise.Unit(x * stands - 31.1, y * stands + 12.7);
+                double cover = Ease(v, FringeFrom, FringeFull);
+                double patch = Math.Clamp((cover * 0.8 + stand * 1.4 - 0.92) / 0.3, 0, 1);
+                fringe[p] = (float)(0.45 * Math.Sqrt(lush) * patch * (0.7 + 0.3 * cover));
+                core[p] = (float)(0.42 * lush * Ease(v, BasinFrom, BasinFull) * Math.Clamp((stand - 0.3) / 0.35, 0, 1));
+                any |= fringe[p] > 0;
+            }
+            if (any) Interlocked.Increment(ref painted);
+        });
+        if (painted == 0) return (null, null);
+
+        // And green at the water's edge on every reach, however narrow its valley.
         for (int i = 0; i < streams.Length; i++)
         {
             if (streams[i] > MapGen.RiverMap.PaletteWide || !Dry(terrain[i])) continue;
-            core ??= new float[streams.Length];
-            fringe ??= new float[streams.Length];
-
             int cx = i % width, cy = i / width;
             double size = Math.Clamp((streams[i] - MapGen.RiverMap.PaletteNarrow) / 5.0, 0, 1);
-            double lush = Math.Clamp((noise.Unit(cx * along + 61.7, cy * along - 23.9) - 0.22) / 0.3, 0, 1)
-                        * (0.72 + 0.28 * size);
+            double lush = Lush(cx, cy) * (0.72 + 0.28 * size);
             if (lush <= 0) continue;
 
             for (int y = Math.Max(0, cy - radius); y <= Math.Min(height - 1, cy + radius); y++)
@@ -186,8 +224,6 @@ public static class TerrainTextureWriter
                     if (!Dry(terrain[p])) continue;
                     double d = Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy))
                              / (0.65 + 0.7 * noise.Unit(x * fray, y * fray));
-                    float f = (float)(0.45 * lush * Falloff((float)d, (float)fringeReach));
-                    if (f > fringe[p]) fringe[p] = f;
                     float g = (float)(0.58 * lush * Falloff((float)d, (float)coreReach));
                     if (g > core[p]) core[p] = g;
                 }
@@ -1342,9 +1378,10 @@ public static class TerrainTextureWriter
     /// rivers.png's palette indices at province resolution, or null. Read for the green banks of
     /// streams through dry country.
     /// </param>
+    /// <param name="valleys">The shape those banks take: <see cref="MapGen.StreamValleys.Spread"/>.</param>
     public static void WriteAll(string modDir, MapConfig cfg, TerrainClass[] terrain,
         KoppenClass[] climate, float[] elevation, ClimateField climateField, Rng rng, byte[]? riverWater = null,
-        byte[]? impassable = null, byte[]? streams = null)
+        byte[]? impassable = null, byte[]? streams = null, float[]? valleys = null)
     {
         string dir = Path.Combine(modDir, "gfx", "map", "terrain");
         Directory.CreateDirectory(dir);
@@ -1564,7 +1601,7 @@ public static class TerrainTextureWriter
         // Nearness to the floodplain strips, 0 on them and 1 past the warp's reach; null without any.
         var (bankCalm, calmW, calmH) = BankCalm(terrain, pWidth, pHeight, WarpReach * 2 * scaleX);
 
-        var (bankCore, bankFringe) = StreamBanks(streams, terrain, pWidth, pHeight, cfg, interlockField);
+        var (bankCore, bankFringe) = StreamBanks(streams, valleys, terrain, pWidth, pHeight, cfg, interlockField);
 
         var used = new bool[256];
         object gate = new();

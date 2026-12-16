@@ -8,7 +8,7 @@ namespace Ck3MapGen.MapGen;
 /// vanilla walls the Sahara and the Arabian interior, with the coasts, the rivers and the wetter
 /// ground between them left as strips of passable land. See <see cref="MapConfig.DesertWalls"/>.
 ///
-/// Four steps, all on the province raster:
+/// Five steps, all on the province raster:
 /// <list type="number">
 /// <item>Dryness: rainfall over the Koppen arid line for the place's temperature and rain season,
 /// the line <see cref="Koppen.Classify"/> draws, so the field is continuous and the walls draw no
@@ -25,6 +25,10 @@ namespace Ck3MapGen.MapGen;
 /// then drop walls under <see cref="MapConfig.DesertWallMinBaronies"/>. Past
 /// <see cref="MapConfig.DesertWallMaxShareOfLand"/> the dryness line is lowered, the water reach
 /// widened, and all of it run again.</item>
+/// <item>Streams: every other drawn river running a real way through a wall has its valley opened too
+/// (<see cref="OpenStreams"/>), because it is painted with green banks and green ground nobody may
+/// enter reads as a mistake. After the size floor, so a wall is judged before small valleys part
+/// it. Shorter stubs stay in the wall and go unpainted (ContentWriter.DryBeds).</item>
 /// <item>Corridors: land the mountains had left in one piece must stay in one piece. Where the
 /// walls split it, the small pockets (under <see cref="PocketFillBaronies"/>) are filled into the
 /// wall and the rest are joined to the largest piece along the cheapest route through the wall:
@@ -47,6 +51,26 @@ public static class DesertWalls
 
     /// <summary>A valley's width at the head of its river, as a share of the full reach.</summary>
     private const double ValleyHeadWidth = 0.25;
+
+    /// <summary>The least a smaller stream must run inside a wall, in barony widths, for its valley
+    /// to be opened.</summary>
+    private const double StreamMinRun = 2;
+
+    /// <summary>What is cleared whatever the ground, in barony widths: enough to hold most of the
+    /// green bank (TerrainTextureWriter.StreamFringeReach) and to walk through.</summary>
+    private const double StreamCore = 0.24;
+
+    /// <summary>
+    /// Wall thinner than this beside an opened valley, in barony widths, is taken away. A valley's
+    /// head can stop a pixel or two from open land, or just break through to it by a gap two pixels
+    /// wide (seen on a pangaea 2026-12-16): either way a border no one can make out, and one the
+    /// road step cannot mend, since it looks for wall to cut and a pinhole is not wall.
+    /// </summary>
+    private const double StreamThinWall = 0.6;
+
+    /// <summary>A piece of wall the streams cut off smaller than this, in baronies, is given up: an
+    /// impassable sliver between two green valleys.</summary>
+    private const double StreamPieceBaronies = 3;
 
     /// <summary>How far a strip's edge swells and pinches, as a share of its reach: slowly, over a
     /// few barony widths, and finely, over a fraction of one.</summary>
@@ -146,6 +170,9 @@ public static class DesertWalls
             return null;
         }
 
+        int streams = OpenStreams(mask, drainage, valley / (float)ValleyFlowMultiple, width, height,
+            barony, baronyWidth, cfg.Seed);
+
         var (corridors, filled) = Corridors(mask, dryness, drainage, valley, land, mountains, width, height,
             (float)line, barony, baronyWidth, cfg.Seed);
 
@@ -165,7 +192,7 @@ public static class DesertWalls
 
         double share = (double)pixels / landTotal;
         Console.WriteLine($"  desert walls: {share:P1} of land in {walls} wall(s) (dry below {line:F2} of the arid line, " +
-                          $"over {reach / baronyWidth:0.#} baronies from water); {corridors} corridor(s) cut, " +
+                          $"over {reach / baronyWidth:0.#} baronies from water); {streams} stream valley(s) opened, {corridors} corridor(s) cut, " +
                           $"{filled} sealed pocket(s) filled");
         return new Result(mask, pixels, share, walls, corridors, filled, line);
     }
@@ -203,8 +230,7 @@ public static class DesertWalls
     private static float ValleyFlow(Drainage? drainage, MapConfig cfg)
     {
         if (drainage is null || !cfg.EnableMinorRivers) return float.PositiveInfinity;
-        double floor = Math.Max(350.0, cfg.Scaled(800.0) / Math.Max(0.1, cfg.RiverDensity));
-        return (float)(floor * ValleyFlowMultiple);
+        return (float)(StreamValleys.DrawnFlow(cfg) * ValleyFlowMultiple);
     }
 
     /// <summary>
@@ -381,6 +407,61 @@ public static class DesertWalls
             else pixels++;
         }
         return (mask, pixels, walls);
+    }
+
+    /// <summary>
+    /// Opens the valley of each drawn stream that runs at least <see cref="StreamMinRun"/> inside the
+    /// walls, and returns how many. <paramref name="floor"/> is the flow a river is drawn from.
+    /// Water runs downhill to the sea, so an opened valley always leads out of the wall. The valleys'
+    /// shape is <see cref="StreamValleys"/>', which the green banks are painted from too, so the two
+    /// agree; a narrow core along the stream itself is cleared whatever the ground.
+    /// </summary>
+    private static int OpenStreams(bool[] mask, Drainage? drainage, float floor, int width, int height,
+        double barony, double baronyWidth, int seed)
+    {
+        if (drainage is null || !float.IsFinite(floor)) return 0;
+        int n = mask.Length;
+        var valleys = StreamValleys.Trace(drainage, floor, i => mask[i], StreamMinRun * baronyWidth, baronyWidth, seed);
+        var courses = valleys.Courses;
+        int opened = courses.Count;
+        if (opened == 0) return 0;
+
+        var was = (bool[])mask.Clone();
+        int thin = Math.Max(2, (int)Math.Round(StreamThinWall * baronyWidth / 2));
+        var beside = new bool[n];
+        int near = (int)Math.Ceiling(StreamValleys.FurthestReach * baronyWidth) + 2 * thin;
+        foreach (int g in courses.SelectMany(c => c.Where((h, k) => k % 8 == 0 && mask[h])))
+            for (int y = Math.Max(0, g / width - near); y <= Math.Min(height - 1, g / width + near); y++)
+                for (int x = Math.Max(0, g % width - near); x <= Math.Min(width - 1, g % width + near); x++)
+                    beside[y * width + x] = true;
+
+        var field = valleys.Spread();
+        int core = Math.Max(2, (int)Math.Round(StreamCore * baronyWidth));
+        for (int i = 0; i < n; i++) if (field[i] > 0) mask[i] = false;
+        foreach (int g in courses.SelectMany(c => c))
+            for (int dy = -core; dy <= core; dy++)
+                for (int dx = -core; dx <= core; dx++)
+                {
+                    int x = g % width + dx, y = g / width + dy;
+                    if (dx * dx + dy * dy <= core * core && x >= 0 && y >= 0 && x < width && y < height)
+                        mask[y * width + x] = false;
+                }
+
+        // Opening the wall by half that thickness takes off what is thinner, and rounds back the
+        // two tips either side of a pinhole until it is a proper mouth. Grown back half as far
+        // again than it was shrunk, so that a headland keeps its point: rounded to the full
+        // disc, every spur between two wadis came out a bulb.
+        var stout = ImpassableAutoCut.Dilate(ImpassableAutoCut.Erode(mask, width, height, thin), width, height, thin * 3 / 2);
+        for (int i = 0; i < n; i++) if (beside[i] && !stout[i]) mask[i] = false;
+
+        // And closing it fills the hairline cracks at the tips of the wadis.
+        var sound = ImpassableAutoCut.Erode(ImpassableAutoCut.Dilate(mask, width, height, 5), width, height, 5);
+        for (int i = 0; i < n; i++) if (beside[i] && sound[i] && was[i] && field[i] < 0.08f) mask[i] = true;
+
+        var (parts, sizes) = ImpassableAutoCut.Label(mask, width, height);
+        for (int i = 0; i < n; i++)
+            if (parts[i] != 0 && sizes[parts[i] - 1] < StreamPieceBaronies * barony) mask[i] = false;
+        return opened;
     }
 
     /// <summary>What a corridor needs besides the masks: the fields its route and width read.</summary>

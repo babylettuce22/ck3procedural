@@ -297,7 +297,7 @@ public static partial class ContentWriter
         // A pass barony is named for its pass. After the names above and the real-world overlay,
         // so it carries its final name and a vanilla title keeps its own. See MapGen/Terrain/MountainPasses.cs.
         int passesNamed = MapGen.MountainPasses.Name(empires, provinces, order, baronyCount, cfg);
-        if (passesNamed > 0) Console.WriteLine($"  mountain passes: {passesNamed} barony(ies) named for their pass");
+        if (passesNamed > 0) Console.WriteLine($"  passes: {passesNamed} barony(ies) named for their pass or road");
 
         // Humans are placed by the same climate the cultures were dressed for, and dressed over
         // vanilla's own ethnicities — see MapGen/Peoples/HumanLooks.cs.

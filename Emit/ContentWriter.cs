@@ -103,10 +103,14 @@ public static partial class ContentWriter
         var rasterBranch = Core.ConsoleFork.Start(() =>
         {
         // Full-resolution heightmap elevation passed to detail texture generator
-        Core.Stage.Background("terrain textures", () => TerrainTextureWriter.WriteAll(modDir, cfg, terrain,
-            classified.Climate, terra.Elevation, classified.Field, rng, classified.RiverWater,
-            ImpassableRaster(provinces),
-            drainage is null ? null : MapDataWriter.RiverIndices(cfg, provinces, drainage, quiet: true)));
+        Core.Stage.Background("terrain textures", () =>
+        {
+            byte[]? streams = drainage is null ? null
+                : DryBeds(MapDataWriter.RiverIndices(cfg, provinces, drainage, quiet: true), provinces);
+            TerrainTextureWriter.WriteAll(modDir, cfg, terrain,
+                classified.Climate, terra.Elevation, classified.Field, rng, classified.RiverWater,
+                ImpassableRaster(provinces), streams, StreamGreen(streams, drainage, terrain, cfg));
+        });
 
         Core.Stage.Background("terrain masks", () => TerrainMaskWriter.WriteAll(modDir, gameDir, cfg));
 
@@ -352,7 +356,8 @@ public static partial class ContentWriter
             provinces, order, baronyCount, provinceTerrain));
 
         Core.Stage.Time("mountain passes",
-            () => PassWriter.WriteAll(modDir, MapGen.MountainPasses.ProvinceIds(provinces, order, baronyCount).ToList()));
+            () => PassWriter.WriteAll(modDir, MapGen.MountainPasses.ProvinceIds(provinces, order, baronyCount)
+                .Where(p => p.Pass.Kind == MapGen.PassKind.Mountain).ToList()));
         Core.Stage.Time("landmarks", () => PassWriter.WriteLandmarks(modDir, world.Landmarks, provinceTerrain));
 
         Core.Stage.Time("religion files", () => ReligionWriter.WriteAll(modDir, generatedFaiths.Declared(), cfg.Seed, cfg.ReligionTooltips));
@@ -687,6 +692,49 @@ public static partial class ContentWriter
                 raster[i] = 1;
         });
         return raster;
+    }
+
+    /// <summary>
+    /// The valleys the green banks of dry country fill, from the same spread the desert walls are
+    /// opened with. Read off the drainage, which knows the undrawn wadis, but only where
+    /// <paramref name="streams"/> has water within two pixels: a few courses are never drawn, and
+    /// the beds <see cref="DryBeds"/> took out stay bare.
+    /// </summary>
+    private static float[]? StreamGreen(byte[]? streams, MapGen.Drainage? drainage, MapGen.TerrainClass[] terrain,
+        MapConfig cfg)
+    {
+        if (streams is null || drainage is null || !cfg.EnableMinorRivers) return null;
+        int width = drainage.Width, height = drainage.Height;
+        var wet = new bool[streams.Length];
+        for (int i = 0; i < streams.Length; i++)
+        {
+            if (streams[i] > MapGen.RiverMap.PaletteWide) continue;
+            for (int y = Math.Max(0, i / width - 2); y <= Math.Min(height - 1, i / width + 2); y++)
+                for (int x = Math.Max(0, i % width - 2); x <= Math.Min(width - 1, i % width + 2); x++)
+                    wet[y * width + x] = streams[y * width + x] != MapGen.RiverMap.PaletteWater;
+        }
+        double baronyWidth = Math.Sqrt(cfg.BaronyPixels);
+        return MapGen.StreamValleys.Trace(drainage, (float)MapGen.StreamValleys.DrawnFlow(cfg),
+            i => wet[i] && terrain[i] is (MapGen.TerrainClass.Drylands or MapGen.TerrainClass.Desert),
+            baronyWidth / 4, baronyWidth, cfg.Seed).Spread();
+    }
+
+    /// <summary>
+    /// Takes the streams inside desert walls out of <paramref name="streams"/>, so the texture writer
+    /// gives them no green banks: the walls opened every valley worth entering
+    /// (<see cref="MapGen.DesertWalls"/>), and what is left in them is a dry wadi.
+    /// </summary>
+    private static byte[] DryBeds(byte[] streams, ProvinceMap provinces)
+    {
+        for (int i = 0; i < streams.Length; i++)
+        {
+            if (streams[i] > MapGen.RiverMap.PaletteWide) continue;
+            int label = provinces.Label[i];
+            if (label >= 0 && label < provinces.Count
+                && provinces.Seeds[label] is { IsImpassable: true, ImpassableCause: MapGen.ImpassableCause.Desert })
+                streams[i] = MapGen.RiverMap.PaletteLand;
+        }
+        return streams;
     }
 
     /// <summary>

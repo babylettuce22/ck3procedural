@@ -6,11 +6,15 @@ namespace Ck3MapGen.MapGen;
 /// A way cut through an impassable wall. Positions are province-raster pixels, y from the top.
 /// <c>Thickness</c> is the wall's thickness at the neck and <c>Detour</c> the least the way round
 /// was found to be, both in barony widths; <c>Saddle</c> is the highest elevation the corridor
-/// crosses; <c>Corridor</c> the pixels taken out of the wall.
+/// crosses; <c>Corridor</c> the pixels taken out of the wall; <c>Kind</c> which walls it crosses.
 /// </summary>
 public sealed record MountainPass(
     (int X, int Y) Middle, (int X, int Y) SideA, (int X, int Y) SideB,
-    float Saddle, double Thickness, double Detour, int[] Corridor);
+    float Saddle, double Thickness, double Detour, int[] Corridor, PassKind Kind = PassKind.Mountain);
+
+/// <summary>Which walls a pass crosses: a mountain range's, or a deep desert's
+/// (<see cref="MapConfig.DesertPasses"/>). Only a mountain pass is fortified and drawn as one.</summary>
+public enum PassKind { Mountain, Desert }
 
 /// <summary>
 /// Passes through the auto-cut's walls. See <see cref="MapConfig.MountainPasses"/>.
@@ -18,9 +22,10 @@ public sealed record MountainPass(
 /// Vanilla breaks a range into chunks with passable mountain provinces between them. The auto-cut
 /// draws a range as one wall, ending where its slopes give out, so a long range has no door. This
 /// finds, wall by wall, the necks where the wall is thin and the land route between its two sides
-/// is long, and opens the lowest one — a corridor along the lowest ground through it, wide enough
-/// for a barony of its own. One pass per wall, and a second or third on a long wall only where the
-/// ones already cut leave the way round long; none where a short walk goes round.
+/// is long, and opens the ones that save the most walking for the least climbing — a narrow corridor
+/// winding along the easiest ground, seeded as a barony of its own. A further pass is cut only where
+/// the ones already cut leave the way round long; none where a short walk goes round, and none
+/// where every route over is too steep or too high.
 ///
 /// It runs on the finished mask, after the auto-cut has closed, opened, filled and dropped: run
 /// before, the closing would seal the corridor again. Nothing it does touches the heightmap; the
@@ -28,24 +33,39 @@ public sealed record MountainPass(
 /// </summary>
 public static class MountainPasses
 {
-    /// <summary>How many necks of one wall are tried, a barony apart, before its pass is chosen:
-    /// enough to cover a range forty baronies long end to end. A longer wall gets
-    /// <see cref="TestsPerBarony"/> for each barony of its length instead.</summary>
-    private const int TestsPerWall = 64;
+    /// <summary>The most passes one wall may take: one, and one more for every this many baronies it
+    /// covers, up to <see cref="MaxPassesPerWall"/>. Only a backstop. What limits them is that each
+    /// is cut only where the ones before it leave the way round long; at three a wall, the great
+    /// central massifs had spent theirs and left plain necks shut (seen on a pangaea 2026-12-16).</summary>
+    private const double BaroniesPerExtraPass = 4;
+    private const int MaxPassesPerWall = 12;
 
-    /// <summary>
-    /// Tries per barony of a wall's length, for walls longer than <see cref="TestsPerWall"/> covers.
-    /// A wall right across a continent (the Wall map type's, some 125 baronies) has thin spurs
-    /// fraying off both flanks all along it, and taken thinnest first they spent all 64 tries before
-    /// the one real neck in its middle was reached: it was a barony through and got no pass.
-    /// </summary>
-    private const double TestsPerBarony = 1.6;
+    /// <summary>The same for a desert wall, which has no valleys reaching into it from every side
+    /// and reads as one waste only while it is mostly whole.</summary>
+    private const double BaroniesPerExtraRoad = 25;
 
-    /// <summary>A wall may take one pass, and one more for every this many baronies it covers, up
-    /// to <see cref="MaxPassesPerWall"/>; each later one only where the earlier ones leave its way
-    /// round long.</summary>
-    private const double BaroniesPerExtraPass = 15;
-    private const int MaxPassesPerWall = 3;
+    /// <summary>The least distance between two passes of one wall, and two roads of one desert, in
+    /// barony widths.</summary>
+    private const double Spacing = 1.5, RoadSpacing = 4;
+
+    /// <summary>How many times a wall's thickness at the neck the way round must be.</summary>
+    private const double DetourPerThickness = 6;
+
+    /// <summary>How many necks are tried per <see cref="TryCell"/>-sized patch of wall. Necks of one
+    /// crossing lie side by side in their hundreds, and one or two stand for the rest.</summary>
+    private const int TriesPerCell = 2;
+
+    /// <summary>How many necks may fail for steepness within a barony radius of each other before the
+    /// wall there is taken to have no easy way over. Finding a route is the dear part of a try.</summary>
+    private const int SteepTries = 4;
+
+    /// <summary>The side of such a patch, in barony radii.</summary>
+    private const double TryCell = 0.25;
+
+    /// <summary>How much of the detour asked for a wall of no thickness needs, rising to all of it
+    /// at a barony thick: a sliver between two valleys looks like a way through, so a shorter walk
+    /// round already earns one.</summary>
+    private const double ThinWallDetour = 0.7;
 
     /// <summary>
     /// Two rim pixels whose floods meet inside the wall are on opposite sides of it only if they
@@ -54,26 +74,40 @@ public static class MountainPasses
     /// </summary>
     private const double OppositeSides = 0.7;
 
-    /// <summary>How much steeper the corridor's cost gets across its window's height range: the
-    /// path pays up to this many times its length again to cross the highest ground instead of the
-    /// lowest, so it follows the saddle rather than the straight line.</summary>
-    private const float HeightPenalty = 8f;
+    /// <summary>
+    /// What ground costs the route, on top of its length: every <see cref="GradeScale"/> elevation
+    /// units per pixel along the way, squared, and every <see cref="RiseScale"/> units above the
+    /// higher of its two ends. The grade is what makes it wind, taking a slope on the slant rather
+    /// than straight up; the rise is what sends it round by the saddle.
+    /// </summary>
+    private const double GradeScale = 1.2, RiseScale = 25;
+
+    /// <summary>What a step over land already open costs beside one through the wall, so the route
+    /// comes in from whichever side bay gives the best crossing. It also keeps it off the wall's
+    /// foot: the lowest ground in a wall is its rim, and a route charged the same inside and out
+    /// walked along it and shaved a crescent off the edge.</summary>
+    private const double OpenStep = 0.35;
+
+    /// <summary>How far either side of the straight line across the neck the route may stray: a share
+    /// of the crossing's length, plus this many barony radii.</summary>
+    private const double Band = 0.5, BandRadii = 0.6;
 
     /// <summary>
-    /// How far either side of the straight line across the neck the path may stray, as a share of
-    /// the crossing's length. The lowest ground in any wall is its own foot, so a path free to
-    /// wander walked along the rim and cut a crescent off the wall's edge instead of crossing it.
+    /// A route is refused where it is steeper than this over <see cref="GradeRun"/> barony radii, or
+    /// climbs higher than this above the lower of its ends: a road over a mountain is no pass.
+    /// In elevation units per pixel at the reference map scale, and elevation units; 3.5 is also the
+    /// slope the walls start at (<see cref="MapConfig.ImpassableSlopeLine"/>), and the ground between sea and the ceiling is 400.
     /// </summary>
-    private const double Band = 0.35;
+    private const double MaxGrade = 3.5, MaxClimb = 110, GradeRun = 0.5;
 
-    /// <summary>The corridor's half-width over the saddle and at its two mouths, in barony radii.
+    /// <summary>The corridor's half-width at its narrowest and at its two mouths, in barony radii.
     /// Wide mouths are what make it read as a valley opening into the lowland, not a slot.</summary>
-    private const double WaistWidth = 0.3, MouthWidth = 1.1;
+    private const double WaistWidth = 0.17, MouthWidth = 0.75;
 
     /// <summary>How fast rising ground stops the corridor spreading: every <see cref="ClimbScale"/>
     /// elevation units above the path at that point cost another <see cref="Climb"/> times the step,
     /// so it runs out along a broad valley floor and stops against steep sides.</summary>
-    private const float Climb = 2f, ClimbScale = 25f;
+    private const float Climb = 3f, ClimbScale = 20f;
 
     private static readonly (int Dx, int Dy, float Step)[] Around =
     [
@@ -89,17 +123,16 @@ public static class MountainPasses
     /// together.
     /// </summary>
     internal static List<MountainPass> Carve(bool[] mask, byte[] land, float[] elevation, int[] parts,
-        List<int> partSizes, int width, int height, int radius, double barony, MapConfig cfg, out long cleared)
+        List<int> partSizes, int width, int height, int radius, double barony, MapConfig cfg, out long cleared,
+        PassKind kind = PassKind.Mountain)
     {
         cleared = 0;
         var passes = new List<MountainPass>();
-        if (!cfg.MountainPasses) return passes;
+        if (!(kind == PassKind.Desert ? cfg.DesertPasses : cfg.MountainPasses)) return passes;
 
         double across = 2.0 * radius;
         int maxSpan = Math.Max(2, (int)Math.Round(cfg.MountainPassMaxThickness * across));
         double minDetour = Math.Max(0, cfg.MountainPassMinDetour) * across;
-        // Half a barony radius: the auto-cut's opening already leaves no real wall thinner.
-        int minSpan = Math.Max(4, radius / 2);
 
         // Each wall's bounding box, so every per-wall array is the size of the wall, not the map.
         int walls = partSizes.Count;
@@ -115,15 +148,17 @@ public static class MountainPasses
                 b = (Math.Min(b.X0, x), Math.Min(b.Y0, y), Math.Max(b.X1, x), Math.Max(b.Y1, y));
             }
 
-        var routes = new RouteGrid(mask, land, width, height, Math.Max(2, radius / 4));
+        var routes = new RouteGrid(mask, land, width, height, Math.Max(2, radius / 10));
+        var ground = new Ground(elevation, width, height, Math.Max(1, radius / 10));
+        double maxGrade = MaxGrade / cfg.MapScale;
 
         for (int wall = 1; wall <= walls; wall++)
         {
             var b = box[wall - 1];
             if (b.X1 < 0 || partSizes[wall - 1] < barony / 2) continue;
 
-            passes.AddRange(TryWall(wall, b, mask, land, elevation, parts, width, height, minSpan, maxSpan,
-                minDetour, across, radius, barony, partSizes[wall - 1] / barony, routes, ref cleared));
+            passes.AddRange(TryWall(wall, b, mask, land, elevation, parts, width, height, ground, maxGrade, maxSpan,
+                minDetour, across, radius, barony, partSizes[wall - 1] / barony, routes, kind, ref cleared));
         }
 
         return passes;
@@ -131,20 +166,22 @@ public static class MountainPasses
 
     /// <summary>One log line: how many passes, and for each how thick the wall was, how high the
     /// corridor climbs and how far the way round was at least.</summary>
-    internal static void Report(IReadOnlyList<MountainPass> passes)
+    internal static void Report(IReadOnlyList<MountainPass> passes, PassKind kind = PassKind.Mountain)
     {
+        string what = kind == PassKind.Desert ? "desert passes" : "mountain passes";
         if (passes.Count == 0)
         {
-            Console.WriteLine("  mountain passes: none — no wall is both thin enough and long enough to need one");
+            Console.WriteLine($"  {what}: none — no wall is both thin enough and long enough to need one");
             return;
         }
-        Console.WriteLine($"  mountain passes: {passes.Count} cut — " + string.Join("; ", passes.Select(p =>
-            $"{p.Thickness:F2} baronies thick, saddle {p.Saddle:F0}, way round over {p.Detour:0.#} baronies")));
+        Console.WriteLine($"  {what}: {passes.Count} cut (in barony widths) — " + string.Join("; ", passes.Select(p =>
+            $"{p.Thickness:F2} thick, saddle {p.Saddle:F0}, {p.Detour:0.#} round")));
     }
 
     private static List<MountainPass> TryWall(int wall, (int X0, int Y0, int X1, int Y1) b, bool[] mask, byte[] land,
-        float[] elevation, int[] parts, int width, int height, int minSpan, int maxSpan, double minDetour,
-        double across, int radius, double barony, double wallBaronies, RouteGrid routes, ref long cleared)
+        float[] elevation, int[] parts, int width, int height, Ground ground, double maxGrade, int maxSpan, double minDetour,
+        double across, int radius, double barony, double wallBaronies, RouteGrid routes, PassKind kind,
+        ref long cleared)
     {
         // The box grows by one so the rim's passable neighbours are inside it.
         int x0 = Math.Max(0, b.X0 - 1), y0 = Math.Max(0, b.Y0 - 1);
@@ -191,7 +228,7 @@ public static class MountainPasses
         }
 
         // 2. Necks: where floods from opposite sides meet within the thickness allowed.
-        var necks = new List<(float Saddle, int Span, int A, int B)>();
+        var necks = new List<(int Span, int A, int B)>();
         var seen = new HashSet<(int, int)>();
         for (int ly = 0; ly < bh; ly++)
             for (int lx = 0; lx < bw; lx++)
@@ -203,122 +240,118 @@ public static class MountainPasses
             }
         if (necks.Count == 0) return [];
 
-        // Thinnest first, so the necks tried spread along the whole wall. Ranking by saddle instead
-        // spent every try on the wall's tapering ends, which are low, thin and a short walk round;
-        // the necks worth a pass sit mid-range, where the wall is high. The pixel indices settle
-        // ties so the order is the map's.
+        // Thinnest first, the pixel indices settling ties so the order is the map's.
         necks.Sort((p, q) => p.Span != q.Span ? p.Span.CompareTo(q.Span)
-            : p.Saddle != q.Saddle ? p.Saddle.CompareTo(q.Saddle)
             : p.A != q.A ? p.A.CompareTo(q.A) : p.B.CompareTo(q.B));
 
-        // 3. Every neck whose way round is long enough, of at most `tests` tried, never two
-        // tried within a barony of each other; then the lowest of those.
-        var tried = new List<(double X, double Y)>();
-        var qualified = new List<(float Saddle, int Span, int A, int B, double Needed)>();
-        int tests = Math.Max(TestsPerWall, (int)Math.Ceiling(TestsPerBarony * Math.Max(bw, bh) / across));
-        foreach (var neck in necks)
-        {
-            if (tried.Count >= tests) break;
-            double mx = (neck.A % width + neck.B % width) / 2.0, my = (neck.A / width + neck.B / width) / 2.0;
-            if (tried.Any(t => (t.X - mx) * (t.X - mx) + (t.Y - my) * (t.Y - my) < across * across)) continue;
-            tried.Add((mx, my));
+        double Needed(int span) => Math.Max(minDetour * (ThinWallDetour + (1 - ThinWallDetour) * Math.Min(1, span / across)),
+            DetourPerThickness * span);
 
-            double needed = Math.Max(minDetour, 4.0 * neck.Span);
-            if (!routes.Within(neck.A, neck.B, needed)) qualified.Add((neck.Saddle, neck.Span, neck.A, neck.B, needed));
+        // 3. Every neck whose way round is long enough and whose best route is not too steep, half a
+        // barony apart. Two rim pixels at a corner of the edge also pass for a neck, a pixel or two
+        // wide with nothing on the far side; the way round those is a few steps, so they fall here.
+        // They do not use up the patch's tries, or they would shut out the real neck beside them.
+        var tried = new Dictionary<(int, int), int>();
+        var steep = new Dictionary<(int, int), int>();
+        int cell = Math.Max(2, (int)Math.Round(TryCell * radius));
+        var qualified = new List<(double Worth, int Span, int A, int B, double Needed, double Round)>();
+        foreach (var (span, na, nb) in necks)
+        {
+            int mx = (na % width + nb % width) / 2, my = (na / width + nb / width) / 2;
+            var key = (mx / cell, my / cell);
+            var place = (mx / radius, my / radius);
+            if (tried.GetValueOrDefault(key) >= TriesPerCell || steep.GetValueOrDefault(place) >= SteepTries) continue;
+            if (qualified.Any(t => Near(t.A, t.B, mx, my, across / 2))) continue;
+            if (routes.Distance(na, nb, 3.0 * span + 4 * routes.CellSize) < double.PositiveInfinity) continue;
+            tried[key] = tried.GetValueOrDefault(key) + 1;
+
+            double needed = Needed(span);
+            if (routes.Distance(na, nb, needed) < double.PositiveInfinity) continue;
+            if (Route(na, nb, span, wall, mask, land, parts, ground, width, height, radius, maxGrade) is not { } way)
+            {
+                steep[place] = steep.GetValueOrDefault(place) + 1;
+                continue;
+            }
+
+            // Worth: how far round it saves, up to three times what it has to, against the crossing.
+            double round = Math.Min(3 * needed, routes.Distance(na, nb, 3 * needed));
+            qualified.Add((round / (across / 2 + way.Cost), span, na, nb, needed, round));
         }
 
-        // 4. Lowest first. A long range can take more than one, but a neck is cut only while its way
-        // round is still long with the passes already cut open: one next to an earlier pass is a
-        // short walk through it, and is left whole.
+        // 4. Best first, each only while its way round is still long with the passes already cut
+        // open: one next to an earlier pass is a short walk through it, and is left whole.
         var cut = new List<MountainPass>();
-        int allowed = Math.Min(MaxPassesPerWall, 1 + (int)(wallBaronies / BaroniesPerExtraPass));
-        foreach (var neck in qualified.OrderBy(q => q.Saddle).ThenBy(q => q.Span).ThenBy(q => q.A))
+        int allowed = Math.Min(MaxPassesPerWall, 1 + (int)(wallBaronies / (kind == PassKind.Desert ? BaroniesPerExtraRoad : BaroniesPerExtraPass)));
+        foreach (var neck in qualified.OrderByDescending(q => q.Worth).ThenBy(q => q.Span).ThenBy(q => q.A))
         {
             if (cut.Count >= allowed) break;
-            if (cut.Count > 0 && routes.Within(neck.A, neck.B, neck.Needed)) continue;
-
-            var path = LowestPath(neck.A, neck.B, neck.Span, wall, mask, parts, elevation, width, height);
-            if (path is null) continue;
+            int mx = (neck.A % width + neck.B % width) / 2, my = (neck.A / width + neck.B / width) / 2;
+            if (cut.Any(c => Math.Pow(c.Middle.X - mx, 2) + Math.Pow(c.Middle.Y - my, 2) < Math.Pow((kind == PassKind.Desert ? RoadSpacing : Spacing) * across, 2))) continue;
+            if (cut.Count > 0 && routes.Distance(neck.A, neck.B, neck.Needed) < double.PositiveInfinity) continue;
+            if (Route(neck.A, neck.B, neck.Span, wall, mask, land, parts, ground, width, height, radius, maxGrade) is not { } way) continue;
 
             // 5. Cut the corridor and give back whatever it cuts off that is too small to stand.
-            var (corridor, middle) = Widen(path, wall, mask, parts, elevation, width, height, radius);
+            var (corridor, middle) = Widen(way.Path, wall, mask, parts, elevation, width, height, radius);
+            if (corridor.Count == 0) continue;
             foreach (int g in corridor) mask[g] = false;
-            routes.Open(corridor);
+            routes.Refresh(corridor);
             cleared += corridor.Count + DropSlivers(wall, x0, y0, bw, bh, mask, parts, width, barony, routes);
 
-            float saddle = float.MinValue;
-            foreach (int g in path) saddle = Math.Max(saddle, elevation[g]);
-            cut.Add(new MountainPass((middle % width, middle / width), (neck.A % width, neck.A / width),
-                (neck.B % width, neck.B / width), saddle, neck.Span / across, neck.Needed / across, corridor.ToArray()));
+            cut.Add(new MountainPass((middle % width, middle / width), (way.Path[0] % width, way.Path[0] / width),
+                (way.Path[^1] % width, way.Path[^1] / width), way.Saddle, neck.Span / across, neck.Round / across,
+                corridor.ToArray(), kind));
         }
         return cut;
+
+        bool Near(int a, int b, int x, int y, double within)
+        {
+            double dx = (a % width + b % width) / 2.0 - x, dy = (a / width + b / width) / 2.0 - y;
+            return dx * dx + dy * dy < within * within;
+        }
 
         void Meet(int l, int m)
         {
             if (dist[m] == 0 || from[l] == from[m]) return;
             int span = dist[l] + dist[m];
-            // Too thin is not a neck: two rim pixels at a corner or notch of the edge are reached
-            // from different outside pixels a pixel or two apart, and pass for a crossing 2 px wide
-            // with nothing on the far side. Sorted thinnest first they took every try; on an
-            // inland-sea world 112 of 115 were these, and no wall got a pass.
-            if (span > maxSpan || span < minSpan) return;
+            if (span > maxSpan) return;
             int a = Math.Min(from[l], from[m]), c = Math.Max(from[l], from[m]);
             double ax = a % width, ay = a / width, cx = c % width, cy = c / width;
             double apart = Math.Sqrt((ax - cx) * (ax - cx) + (ay - cy) * (ay - cy));
             if (apart < OppositeSides * span || !seen.Add((a, c))) return;
-
-            // The saddle along the straight line between the two sides: what ranks the necks, before
-            // the corridor finds its own way through.
-            int steps = (int)Math.Ceiling(apart);
-            float top = float.MinValue;
-            for (int s = 0; s <= steps; s++)
-            {
-                double t = steps == 0 ? 0 : (double)s / steps;
-                int px = (int)Math.Round(ax + (cx - ax) * t), py = (int)Math.Round(ay + (cy - ay) * t);
-                top = Math.Max(top, elevation[py * width + px]);
-            }
-            necks.Add((top, span, a, c));
+            necks.Add((span, a, c));
         }
     }
 
     /// <summary>
-    /// The cheapest way through the wall from <paramref name="a"/> to <paramref name="b"/>, each
-    /// step costing its length times 1 + <see cref="HeightPenalty"/>·t², t the step's height within
-    /// the window's range; null if the wall has closed the way. Held to a band either side of the
-    /// straight line across the neck (see <see cref="Band"/>), so it bends to the low ground there
-    /// without wandering off to find some.
+    /// The easiest way across the neck between <paramref name="a"/> and <paramref name="b"/>, from its
+    /// first wall pixel to its last, with what it cost and the highest ground on it; null where the
+    /// wall has closed the way or the best there is climbs too hard (<see cref="MaxGrade"/>,
+    /// <see cref="MaxClimb"/>). It may run over open land either side as well as through the wall,
+    /// inside a band round the straight line across the neck.
     /// </summary>
-    private static List<int>? LowestPath(int a, int b, int span, int wall, bool[] mask, int[] parts,
-        float[] elevation, int width, int height)
+    private static (List<int> Path, double Cost, float Saddle)? Route(int a, int b, int span, int wall, bool[] mask,
+        byte[] land, int[] parts, Ground ground, int width, int height, int radius, double maxGrade)
     {
         double ax = a % width, ay = a / width, bx = b % width, by = b / width;
         double straight = Math.Sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
-        double band = Math.Max(3, Band * Math.Max(span, straight));
+        double band = Math.Max(3, Band * Math.Max(span, straight) + BandRadii * radius);
         double ux = straight > 0 ? (bx - ax) / straight : 0, uy = straight > 0 ? (by - ay) / straight : 0;
-        bool InBand(int g)
-        {
-            double px = g % width - ax, py = g / width - ay, t = px * ux + py * uy;
-            return t >= -band && t <= straight + band && Math.Abs(px * uy - py * ux) <= band;
-        }
 
         int pad = (int)Math.Ceiling(band) + 2;
         int x0 = Math.Max(0, Math.Min(a % width, b % width) - pad), x1 = Math.Min(width - 1, Math.Max(a % width, b % width) + pad);
         int y0 = Math.Max(0, Math.Min(a / width, b / width) - pad), y1 = Math.Min(height - 1, Math.Max(a / width, b / width) + pad);
         int ww = x1 - x0 + 1, wh = y1 - y0 + 1;
         int Local(int g) => (g / width - y0) * ww + (g % width - x0);
-        bool Node(int g) => g == a || g == b || (parts[g] == wall && mask[g] && InBand(g));
+        bool InWall(int g) => parts[g] == wall && mask[g];
+        bool Node(int g)
+        {
+            if (land[g] == 0 || (mask[g] && parts[g] != wall)) return false;
+            double px = g % width - ax, py = g / width - ay, t = px * ux + py * uy;
+            return t >= -band && t <= straight + band && Math.Abs(px * uy - py * ux) <= band;
+        }
 
-        float lo = float.MaxValue, hi = float.MinValue;
-        for (int y = y0; y <= y1; y++)
-            for (int x = x0; x <= x1; x++)
-            {
-                int g = y * width + x;
-                if (!Node(g)) continue;
-                lo = Math.Min(lo, elevation[g]);
-                hi = Math.Max(hi, elevation[g]);
-            }
-        float range = Math.Max(hi - lo, 1f);
-
+        // Only as dear as the higher end: a pass between two high valleys is not climbing to them.
+        float foot = Math.Max(ground[a], ground[b]);
         var cost = new float[ww * wh];
         Array.Fill(cost, float.PositiveInfinity);
         var parent = new int[ww * wh];
@@ -330,14 +363,16 @@ public static class MountainPasses
             if (c > cost[Local(g)]) continue;
             if (g == b) break;
             int gx = g % width, gy = g / width;
+            float here = ground[g];
             foreach (var (dx, dy, step) in Around)
             {
                 int nx = gx + dx, ny = gy + dy;
                 if (nx < x0 || ny < y0 || nx > x1 || ny > y1) continue;
                 int n = ny * width + nx;
                 if (!Node(n)) continue;
-                float t = (elevation[n] - lo) / range;
-                float next = c + step * (1 + HeightPenalty * t * t);
+                double grade = (ground[n] - here) / step / (maxGrade / MaxGrade * GradeScale);
+                double rise = Math.Max(0, ground[n] - foot) / RiseScale;
+                float next = c + (float)(step * (InWall(n) ? 1 : OpenStep) * (1 + grade * grade + rise));
                 if (next >= cost[Local(n)]) continue;
                 cost[Local(n)] = next;
                 parent[Local(n)] = g;
@@ -350,7 +385,54 @@ public static class MountainPasses
         for (int g = b; g != a; g = parent[Local(g)]) path.Add(g);
         path.Add(a);
         path.Reverse();
-        return path;
+        int first = path.FindIndex(InWall), last = path.FindLastIndex(InWall);
+        if (first < 0) return null;
+
+        // A pixel of open land kept at each end, so the corridor's mouths meet it.
+        first = Math.Max(0, first - 1);
+        last = Math.Min(path.Count - 1, last + 1);
+        double total = cost[Local(path[last])] - cost[Local(path[first])];
+        path = path.GetRange(first, last - first + 1);
+
+        float top = float.MinValue, low = float.MaxValue;
+        foreach (int g in path) top = Math.Max(top, ground[g]);
+        low = Math.Min(ground[path[0]], ground[path[^1]]);
+        if (top - low > MaxClimb) return null;
+        int run = Math.Max(4, (int)Math.Round(GradeRun * radius));
+        for (int i = 0; i + run < path.Count; i++)
+            if (Math.Abs(ground[path[i + run]] - ground[path[i]]) > maxGrade * run) return null;
+        return (path, total, top);
+    }
+
+    /// <summary>
+    /// Elevation averaged over a few pixels round the one asked for: what a road would meet. A single
+    /// pixel's height is mostly erosion's texture. Averaged on asking, since only the ground round
+    /// the necks is ever asked for; kept in a map-sized array whose untouched pages cost nothing.
+    /// </summary>
+    private sealed class Ground(float[] elevation, int width, int height, int reach)
+    {
+        // Offset by Bias, so the zero the array starts with means not yet averaged.
+        private const float Bias = 10000f;
+        private readonly float[] _known = new float[width * height];
+
+        public float this[int g]
+        {
+            get
+            {
+                float known = _known[g];
+                if (known != 0) return known - Bias;
+                int x = g % width, y = g / width, count = 0;
+                double sum = 0;
+                for (int ny = Math.Max(0, y - reach); ny <= Math.Min(height - 1, y + reach); ny++)
+                    for (int nx = Math.Max(0, x - reach); nx <= Math.Min(width - 1, x + reach); nx++)
+                    {
+                        sum += elevation[ny * width + nx];
+                        count++;
+                    }
+                _known[g] = (float)(sum / count) + Bias;
+                return _known[g] - Bias;
+            }
+        }
     }
 
     /// <summary>
@@ -367,9 +449,9 @@ public static class MountainPasses
     {
         bool InWall(int g) => parts[g] == wall && mask[g];
 
-        // The centreline: the path averaged over a twelfth of its length each side, ends kept,
+        // The centreline: the path averaged a few pixels each side, so it keeps its bends, ends kept,
         // then resampled a pixel apart.
-        int n = path.Count, reach = Math.Max(2, n / 12);
+        int n = path.Count, reach = Math.Max(2, Math.Min(n / 12, radius / 6));
         var py = new double[n];
         var px = new double[n];
         for (int i = 0; i < n; i++)
@@ -576,7 +658,7 @@ public static class MountainPasses
                 mask[g] = false;
                 freed.Add(g);
             }
-            routes.Open(freed);
+            routes.Refresh(freed);
             dropped += freed.Count;
         }
         return dropped;
@@ -594,20 +676,24 @@ public static class MountainPasses
 
     /// <summary>
     /// Passable land on a grid a few pixels to the cell, for asking how far round a wall the land
-    /// route goes. A cell is open if any of its pixels is passable land, so a narrow gap between
-    /// two walls stays a way through — erring toward a short way round, and so toward no pass.
+    /// route goes. A cell is open if at least half of it is passable land: were one pixel enough, a
+    /// thin neck would leak and look like a short walk round itself. Diagonal steps need both cells
+    /// beside them open, for the same reason.
     /// </summary>
     private sealed class RouteGrid
     {
+        private readonly bool[] _mask;
+        private readonly byte[] _land;
         private readonly bool[] _open;
         private readonly float[] _cost;
         private readonly List<int> _touched = [];
-        private readonly int _q, _gw, _gh, _width;
+        private readonly int _q, _gw, _gh, _width, _height;
+
+        public int CellSize => _q;
 
         public RouteGrid(bool[] mask, byte[] land, int width, int height, int q)
         {
-            _q = q;
-            _width = width;
+            (_mask, _land, _q, _width, _height) = (mask, land, q, width, height);
             _gw = (width + q - 1) / q;
             _gh = (height + q - 1) / q;
             _open = new bool[_gw * _gh];
@@ -615,50 +701,64 @@ public static class MountainPasses
             Array.Fill(_cost, float.PositiveInfinity);
             Parallel.For(0, _gh, cy =>
             {
-                for (int cx = 0; cx < _gw; cx++)
-                {
-                    bool open = false;
-                    for (int y = cy * q, ye = Math.Min(height, y + q); y < ye && !open; y++)
-                        for (int i = y * width + cx * q, end = y * width + Math.Min(width, cx * q + q); i < end; i++)
-                            if (land[i] != 0 && !mask[i]) { open = true; break; }
-                    _open[cy * _gw + cx] = open;
-                }
+                for (int c = cy * _gw, end = c + _gw; c < end; c++) _open[c] = Passable(c);
             });
+        }
+
+        private bool Passable(int c)
+        {
+            int cx = c % _gw, cy = c / _gw, open = 0, all = 0;
+            for (int y = cy * _q, ye = Math.Min(_height, y + _q); y < ye; y++)
+                for (int i = y * _width + cx * _q, end = y * _width + Math.Min(_width, cx * _q + _q); i < end; i++)
+                {
+                    all++;
+                    if (_land[i] != 0 && !_mask[i]) open++;
+                }
+            return 2 * open >= all;
         }
 
         private int Cell(int g) => g / _width / _q * _gw + g % _width / _q;
 
-        public void Open(IEnumerable<int> pixels)
+        /// <summary>Reads the cells of <paramref name="pixels"/> again after the mask has changed there.</summary>
+        public void Refresh(IEnumerable<int> pixels)
         {
-            foreach (int g in pixels) _open[Cell(g)] = true;
+            foreach (int c in pixels.Select(Cell).Distinct()) _open[c] = Passable(c);
         }
 
-        /// <summary>Whether the land route from pixel <paramref name="a"/> to pixel
-        /// <paramref name="b"/> is shorter than <paramref name="limit"/> pixels.</summary>
-        public bool Within(int a, int b, double limit)
+        /// <summary>The length of the land route from pixel <paramref name="a"/> to pixel
+        /// <paramref name="b"/>, in pixels, or infinity where it is <paramref name="limit"/> or more.</summary>
+        public double Distance(int a, int b, double limit)
         {
-            int start = Cell(a), goal = Cell(b);
+            int start = Cell(a), goal = Cell(b), tx = goal % _gw, ty = goal / _gw;
             float reach = (float)(limit / _q);
-            var open = new PriorityQueue<int, float>();
+            float Left(int x, int y)
+            {
+                int dx = Math.Abs(x - tx), dy = Math.Abs(y - ty);
+                return Math.Max(dx, dy) + 0.41421356f * Math.Min(dx, dy);
+            }
+            var open = new PriorityQueue<(int Cell, float Cost), float>();
             _cost[start] = 0;
             _touched.Add(start);
-            open.Enqueue(start, 0);
-            bool found = false;
-            while (open.TryDequeue(out int c, out float d))
+            open.Enqueue((start, 0), 0);
+            double found = double.PositiveInfinity;
+            while (open.TryDequeue(out var at, out _))
             {
+                var (c, d) = at;
                 if (d > _cost[c]) continue;
-                if (c == goal) { found = true; break; }
+                if (c == goal) { found = d * _q; break; }
                 int cx = c % _gw, cy = c / _gw;
                 foreach (var (dx, dy, step) in Around)
                 {
                     int nx = cx + dx, ny = cy + dy;
                     if (nx < 0 || ny < 0 || nx >= _gw || ny >= _gh) continue;
                     int n = ny * _gw + nx;
-                    float next = d + step;
-                    if (!_open[n] || next >= reach || next >= _cost[n]) continue;
+                    if (!_open[n] && n != goal) continue;
+                    if (dx != 0 && dy != 0 && (!_open[cy * _gw + nx] || !_open[ny * _gw + cx])) continue;
+                    float next = d + step, whole = next + Left(nx, ny);
+                    if (whole >= reach || next >= _cost[n]) continue;
                     if (float.IsPositiveInfinity(_cost[n])) _touched.Add(n);
                     _cost[n] = next;
-                    open.Enqueue(n, next);
+                    open.Enqueue((n, next), whole);
                 }
             }
             foreach (int c in _touched) _cost[c] = float.PositiveInfinity;
@@ -682,9 +782,10 @@ public static class MountainPasses
     }
 
     /// <summary>The word a pass takes after its barony's name: a gap where it crosses the range low,
-    /// a pass where it has to climb.</summary>
+    /// a pass where it has to climb, a road where it crosses a desert.</summary>
     public static string Word(MountainPass pass, MapConfig cfg)
-        => pass.Saddle < 0.75 * Provinces.CeilingLine(cfg) ? "Gap" : "Pass";
+        => pass.Kind == PassKind.Desert ? "Road"
+            : pass.Saddle < 0.75 * Provinces.CeilingLine(cfg) ? "Gap" : "Pass";
 
     /// <summary>
     /// Renames each pass barony for its pass — "Hald" becomes "Hald Pass" — keeping its key. The
