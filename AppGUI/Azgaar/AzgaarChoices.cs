@@ -14,7 +14,7 @@ namespace Ck3MapGen.AppGUI;
 /// Like <see cref="QuickChoices"/> it is a way of filling in the normal settings, not an importer of
 /// its own. <see cref="ApplyTo"/> writes these onto a config just reset to defaults; the export's
 /// path goes where Complex's Azgaar menu puts it, the heightmap becomes the source the way the
-/// heightmap button makes it, and from there it is an ordinary run. So "Customize in Complex"
+/// heightmap button makes it, and from there it is an ordinary run. So "Settings in Complex"
 /// hands over exactly the world that was made.
 ///
 /// Only the files are remembered across sessions (<see cref="GuiState.Azgaar"/>); the overrides

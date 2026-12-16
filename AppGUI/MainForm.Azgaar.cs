@@ -9,7 +9,7 @@ namespace Ck3MapGen.AppGUI;
 /// On Create it saves anything changed in Complex as a preset, resets the settings and writes the
 /// page's choices over them — the export's path included, exactly where the Azgaar menu puts it —
 /// makes the heightmap the source at a size CK3 renders, and runs the ordinary write with the
-/// progress going to the page. Afterwards the window holds exactly that world, so "Customize in
+/// progress going to the page. Afterwards the window holds exactly that world, so "Settings in
 /// Complex" is just leaving the launcher.
 /// </summary>
 public sealed partial class MainForm
@@ -25,6 +25,7 @@ public sealed partial class MainForm
         _azgaarPage.CancelRequested += () => { RequestCancel(); _azgaarPage.Run.CancelPending(); };
         _azgaarPage.LaunchRequested += LaunchGame;
         _azgaarPage.OpenFolderRequested += OpenModFolder;
+        _azgaarPage.EditRequested += () => EditFinishedWorldAsync().Forget("edit finished world");
         _azgaarPage.CustomizeRequested += CustomizeQuickWorld;
         _azgaarPage.See3DRequested += () => ShowGroundIn3DAsync().Forget("3D ground");
         _azgaarPage.GameFolderRequested += PickGameFolder;

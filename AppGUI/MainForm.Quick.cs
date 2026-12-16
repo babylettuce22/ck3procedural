@@ -16,7 +16,7 @@ namespace Ck3MapGen.AppGUI;
 /// bar, and without switching to the World workspace.</item>
 /// </list>
 /// Afterwards the window holds exactly the world that was made — settings, terrain pipeline and
-/// result — so "Customize in Complex" is just leaving the launcher.
+/// result — so "Settings in Complex" is just leaving the launcher.
 /// </summary>
 public sealed partial class MainForm
 {
@@ -61,6 +61,7 @@ public sealed partial class MainForm
         _quick.CancelRequested += () => { RequestCancel(); _quick.Run.CancelPending(); };
         _quick.LaunchRequested += LaunchGame;
         _quick.OpenFolderRequested += OpenModFolder;
+        _quick.EditRequested += () => EditFinishedWorldAsync().Forget("edit finished world");
         _quick.CustomizeRequested += CustomizeQuickWorld;
         _quick.See3DRequested += () => ShowGroundIn3DAsync().Forget("3D ground");
         _quick.GameFolderRequested += PickGameFolder;
@@ -581,7 +582,28 @@ public sealed partial class MainForm
     }
 
     /// <summary>
-    /// "Customize in Complex": the generator, on the World workspace, holding the world just made —
+    /// "Edit this world": the mod just written, opened in the world editor without asking which.
+    /// The settings stay behind it, so File ▸ Return to generator still has this world's. If it
+    /// does not open, the done screen is still there with everything it offered.
+    /// </summary>
+    private async Task EditFinishedWorldAsync()
+    {
+        if (_busy) return;
+        if (_lastModDir is not { } dir || !Directory.Exists(dir))
+        {
+            MessageBox.Show(this, "The world's mod folder is no longer where it was written, so it cannot be opened.",
+                "Edit this world", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        await OpenGeneratedWorldAsync(dir);
+
+        // The editor let go of the generated world; its history would otherwise keep it all in memory.
+        if (_loadedWorld is not null) _quickHistory = null;
+    }
+
+    /// <summary>
+    /// "Settings in Complex": the generator, on the World workspace, holding the world just made —
     /// its settings in the grid, its terrain in the Terrain workspace, its maps in the viewer.
     /// </summary>
     private void CustomizeQuickWorld()

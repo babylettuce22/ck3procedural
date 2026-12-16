@@ -694,7 +694,7 @@ public sealed class ForgePanel : UserControl
     /// <summary>
     /// Makes a preset the Forge's project, as Load preset does but without asking for a file, and
     /// sets its seed and base size. Used by the Quick generator, so the Terrain workspace shows
-    /// exactly the terrain the Quick world was built from and "Customize in Complex" can pick it up.
+    /// exactly the terrain the Quick world was built from and "Settings in Complex" can pick it up.
     ///
     /// Erosion needs a Direct3D 12 GPU and throws without one, so on such a machine its stages are
     /// switched off rather than left to fail the run halfway through. Returns what was switched

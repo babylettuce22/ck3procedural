@@ -44,11 +44,11 @@ best-looking worlds, and a common path is to make a world there and fine-tune it
   extras Wilderness, Wars at the start, Native titles, Native realm names and Detailed paper map.
 - **Review**, then **Create my world**. The done screen offers **Simulate its history** (the
   History workspace's simulation without its controls; the game begins in the year you stop
-  it), **Customize in Complex** and **Make another**.
+  it), **Edit this world**, **Settings in Complex** and **Make another**.
 
 Every setting Quick does not ask about keeps its default, and a Quick world always gets
-Additional Bookmarks. To change anything else, make the world in Quick and use **Customize in
-Complex**.
+Additional Bookmarks. To change anything else, make the world in Quick and use **Settings
+in Complex**.
 
 ### What only one of them does
 
@@ -76,7 +76,13 @@ terrain mix is used. To sculpt it, or to build at the image's own size, use Comp
 
 ### Moving between them
 
-**Customize in Complex** opens the same world in Complex with all its settings, so anything can
+**Edit this world** on the done screen opens the mod just written in the world editor, where its
+realms, rulers, cultures and faiths are changed in place, without generating again. Run its
+history first if you want one: the done screen's history is not available once the world is open
+in the editor. **File > Return to generator** leaves the editor for Complex, with the world's
+settings still there.
+
+**Settings in Complex** opens the same world in Complex with all its settings, so anything can
 be changed and the mod written again over the same folder; after a failed run, **Show details in
 Complex** opens the log. Nothing flows the other way. Quick starts from the defaults every time,
 so settings changed in Complex never leak into a Quick world. Before replacing them, Quick saves

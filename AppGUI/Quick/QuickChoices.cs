@@ -45,7 +45,7 @@ public enum QuickFantasy { None, Low, High }
 /// Everything the Quick generator asks, and nothing else. It is a way of <em>filling in</em> the
 /// normal settings, not a generator of its own: <see cref="ApplyTo"/> writes these onto a
 /// <see cref="MapConfig"/> that has just been reset to defaults, the chosen Forge preset becomes
-/// the heightmap source, and from there it is an ordinary run. That is what lets "Customize in
+/// the heightmap source, and from there it is an ordinary run. That is what lets "Settings in
 /// Complex" hand over the exact world, with every setting the Quick page chose visible and
 /// adjustable in the grid.
 ///

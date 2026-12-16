@@ -17,7 +17,7 @@ namespace Ck3MapGen.AppGUI;
 /// folder to the main window (<see cref="CreateRequested"/>), which fills in the ordinary settings
 /// from them and runs the ordinary write; progress and pictures come back through
 /// <see cref="Run"/>, the run and done views it shares with the Azgaar page. That is why
-/// "Customize in Complex" can hand over the very same world.
+/// "Settings in Complex" can hand over the very same world.
 /// </summary>
 internal sealed class QuickPage : Panel
 {
@@ -26,6 +26,7 @@ internal sealed class QuickPage : Panel
     public event Action? CancelRequested;
     public event Action? LaunchRequested;
     public event Action? OpenFolderRequested;
+    public event Action? EditRequested;
     public event Action? CustomizeRequested;
     public event Action? See3DRequested;
     public event Action? GameFolderRequested;
@@ -422,6 +423,7 @@ internal sealed class QuickPage : Panel
         _run.CancelRequested += () => CancelRequested?.Invoke();
         _run.LaunchRequested += () => LaunchRequested?.Invoke();
         _run.OpenFolderRequested += () => OpenFolderRequested?.Invoke();
+        _run.EditRequested += () => EditRequested?.Invoke();
         _run.CustomizeRequested += () => CustomizeRequested?.Invoke();
         _run.See3DRequested += () => See3DRequested?.Invoke();
         _run.RetryRequested += () => Go(ReviewStep);

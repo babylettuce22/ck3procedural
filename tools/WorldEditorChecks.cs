@@ -358,6 +358,34 @@ internal static class WorldEditorChecks
                     shot.Save(Path.Combine(root, "world-picker.png"), System.Drawing.Imaging.ImageFormat.Png);
                     picker.Hide();
                 }
+                // The done screen of a Quick or Azgaar run, whose way into the editor is a button.
+                using (var host = new Form { ClientSize = new Size(AppGUI.Dpi.S(1060), AppGUI.Dpi.S(800)), Opacity = 0, ShowInTaskbar = false })
+                {
+                    var run = new AppGUI.RunScreen("check") { Visible = true };
+                    bool asked = false;
+                    run.EditRequested += () => asked = true;
+                    host.Controls.Add(run);
+                    host.Show();
+                    void Shoot(string name)
+                    {
+                        Application.DoEvents();
+                        using var shot = new Bitmap(host.ClientSize.Width, host.ClientSize.Height);
+                        run.DrawToBitmap(shot, new Rectangle(Point.Empty, shot.Size));
+                        shot.Save(Path.Combine(root, name), System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    run.ShowRunning("Making your world", "", null, "", "");
+                    run.ShowDone("Check world", Path.GetFullPath(existing), TimeSpan.FromSeconds(90));
+                    Shoot("done-screen.png");
+                    run.ShowRunning("Making your world", "", null, "", "");
+                    run.OfferHistory(1066);
+                    run.ShowDone("Check world", Path.GetFullPath(existing), TimeSpan.FromSeconds(90));
+                    Shoot("done-screen-history.png");
+                    var edit = run.Controls.Find("checkEdit", true).OfType<Button>().FirstOrDefault();
+                    edit?.PerformClick();
+                    if (!asked) throw new Exception("The done screen's Edit this world button does nothing");
+                    passed.Add("The done screen's Edit this world button asks for the editor");
+                    host.Hide();
+                }
                 // The start page, where the editor's card is.
                 using (var launcher = new AppGUI.MainForm(new GenerationOptions()))
                     launcher.RenderLoadedPreview(Path.Combine(root, "start-page.png"));

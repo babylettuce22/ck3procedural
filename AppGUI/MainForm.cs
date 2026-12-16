@@ -2832,18 +2832,20 @@ public sealed partial class MainForm : ChromeForm
         return Directory.Exists(_modRoot) ? _modRoot : null;
     }
 
-    private async Task OpenGeneratedWorldAsync()
+    /// <param name="known">The world to open, when it is already decided; null to ask.</param>
+    private async Task OpenGeneratedWorldAsync(string? known = null)
     {
         if (_busy) return;
 
         // The worlds in the mod folder first, as a list; a folder dialog only when there are none
         // there or the one wanted is kept somewhere else.
-        string? path = null;
+        string? path = known;
         string? startDate = null;
         bool baseGame = false;
-        var worlds = WorldPickerDialog.Scan(Directory.Exists(_modRoot) ? _modRoot : null);
         // Shown even with no worlds listed: it is also where the base game is opened from.
+        if (path is null)
         {
+            var worlds = WorldPickerDialog.Scan(Directory.Exists(_modRoot) ? _modRoot : null);
             using var picker = new WorldPickerDialog(worlds, _lastModDir, _options.GameDir);
             if (picker.ShowDialog(this) != DialogResult.OK) return;
             if (picker.Chosen == WorldPickerDialog.Choice.Update) { await UpdateOldWorldAsync(picker.Picked); return; }

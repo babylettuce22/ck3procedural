@@ -21,7 +21,7 @@ namespace Ck3MapGen.AppGUI;
 ///
 /// Like <see cref="QuickPage"/>, it decides nothing about generation: it hands
 /// <see cref="Choices"/> to the main window, which fills in the ordinary settings and runs the
-/// ordinary write. That is why "Customize in Complex" hands over the same world.
+/// ordinary write. That is why "Settings in Complex" hands over the same world.
 /// </summary>
 internal sealed class AzgaarPage : Panel
 {
@@ -30,6 +30,7 @@ internal sealed class AzgaarPage : Panel
     public event Action? CancelRequested;
     public event Action? LaunchRequested;
     public event Action? OpenFolderRequested;
+    public event Action? EditRequested;
     public event Action? CustomizeRequested;
     public event Action? See3DRequested;
     public event Action? GameFolderRequested;
@@ -294,6 +295,7 @@ internal sealed class AzgaarPage : Panel
         _run.CancelRequested += () => CancelRequested?.Invoke();
         _run.LaunchRequested += () => LaunchRequested?.Invoke();
         _run.OpenFolderRequested += () => OpenFolderRequested?.Invoke();
+        _run.EditRequested += () => EditRequested?.Invoke();
         _run.CustomizeRequested += () => CustomizeRequested?.Invoke();
         _run.See3DRequested += () => See3DRequested?.Invoke();
         _run.RetryRequested += () => Go(ReviewStep);
