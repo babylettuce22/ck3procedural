@@ -2047,6 +2047,30 @@ public sealed class MapConfig : CustomTypeDescriptor
     public double LocatorMaxSlope { get; set; } = 5;
 
     /// <summary>
+    /// Harbour towns: coastal holdings moved down to the shore, with a dock drawn out into the sea
+    /// in front of them. Every coastal county capital gets one where its shore has room, the
+    /// moored-boat pier where the water is wide enough, and <see cref="HarbourShare"/> of the other
+    /// coastal baronies the small jetty. Armies and sieges stand where the holding does, so they
+    /// move with it. See <see cref="MapGen.Harbours"/>.
+    /// Recommended: on.
+    /// </summary>
+    [AdvancedSetting]
+    [Category("04 Titles")]
+    [Description("Moves coastal county capitals, and some other coastal towns, down to the shore and draws a dock out into the sea in front of them.")]
+    public bool Harbours { get; set; } = true;
+
+    /// <summary>
+    /// The share of coastal baronies that are not county capitals which get a harbour too. County
+    /// capitals always do where the shore allows. Vanilla stands 10.7% of all its holdings within
+    /// 8 units of water and draws 370 docks.
+    /// Recommended: 0.3.
+    /// </summary>
+    [AdvancedSetting]
+    [Category("04 Titles")]
+    [Description("How many of the coastal towns that are not county capitals get a harbour, from 0 to 1. County capitals always do where their shore has room.")]
+    public double HarbourShare { get; set; } = 0.3;
+
+    /// <summary>
     /// How far a special building stands from the holding it shares a province with, in world
     /// units — which are province pixels, see <see cref="Emit.WorldSpace"/>.
     ///

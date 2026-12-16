@@ -1,4 +1,4 @@
-using Ck3MapGen.Config;
+﻿using Ck3MapGen.Config;
 
 namespace Ck3MapGen.MapGen;
 
@@ -40,10 +40,16 @@ public static class ProvinceAnchor
     /// holding point itself. Set by <see cref="EncloseHoldings"/>, read by the city scatter so its
     /// outskirts start outside the ring instead of on top of it.
     /// </param>
+    /// <param name="Harbours">
+    /// Per label, the dock of a harbour town, whose <see cref="Holding"/> was moved down to the
+    /// shore behind it; see <see cref="MapGen.Harbours"/>. <see cref="Harbour.Exists"/> is false
+    /// elsewhere.
+    /// </param>
     public readonly record struct Anchors(
         (double X, double Y)[] Holding,
         (double X, double Y)[] Special,
-        double[] Enclosure);
+        double[] Enclosure,
+        Harbour[] Harbours);
 
     /// <summary>4-neighbour offsets: a pixel is on the edge if it orthogonally touches another
     /// province, since diagonal-only contact is a corner rather than a border.</summary>
@@ -54,7 +60,11 @@ public static class ProvinceAnchor
     /// pixels. Both come out of the same pass because the distance-to-edge BFS and the slope field
     /// are the expensive part and the second anchor needs exactly those two.
     /// </summary>
-    public static Anchors Compute(ProvinceMap map, float[] elevation, MapConfig cfg)
+    /// <param name="order">Province id per label. Without it no harbours are chosen.</param>
+    /// <param name="seats">Province ids of county capitals: see <see cref="Harbours"/>.</param>
+    /// <param name="excluded">Province ids whose holding must not move to a harbour.</param>
+    public static Anchors Compute(ProvinceMap map, float[] elevation, MapConfig cfg,
+        int[]? order = null, IReadOnlySet<int>? seats = null, IReadOnlySet<int>? excluded = null)
     {
         int width = map.Width, height = map.Height;
         var depth = DistanceFromEdge(map);
@@ -216,8 +226,15 @@ public static class ProvinceAnchor
                               $"({outward} of them out of their province's core); {steep} province(s) have " +
                               "nothing gentler and keep their least steep ground");
 
-        var special = SpecialAnchors(map, depth, slope, elevation, anchor, reference, cfg);
-        return new Anchors(anchor, special, new double[map.Count]);
+        // Harbour towns move down to their shore before the special building is placed beside them.
+        var harbours = order is null
+            ? new Harbour[map.Count]
+            : Harbours.Choose(map, elevation, footprint ?? FootprintSlope(elevation, sea, width, height),
+                line > 0 ? line : DefaultHarbourSlope, anchor, order, seats ?? new HashSet<int>(),
+                excluded ?? new HashSet<int>(), cfg);
+
+        var special = SpecialAnchors(map, depth, slope, elevation, anchor, harbours, reference, cfg);
+        return new Anchors(anchor, special, new double[map.Count], harbours);
     }
 
     /// <summary>
@@ -294,7 +311,7 @@ public static class ProvinceAnchor
     /// existed, so the worst case is no worse than not offsetting at all.
     /// </summary>
     private static (double X, double Y)[] SpecialAnchors(ProvinceMap map, int[] depth, float[] slope,
-        float[] elevation, (double X, double Y)[] anchor, double reference, MapConfig cfg)
+        float[] elevation, (double X, double Y)[] anchor, Harbour[] harbours, double reference, MapConfig cfg)
     {
         int width = map.Width, height = map.Height;
         float sea = cfg.Limits.SeaLevelUpper;
@@ -334,6 +351,7 @@ public static class ProvinceAnchor
                     if (map.Label[cell] != label) continue;   // stayed in its own province
                     if (elevation[cell] <= sea) continue;     // not in the water
                     if (depth[cell] < 2) continue;            // not straddling the border
+                    if (OnWaterfront(harbours[label], ax, ay, cx, cy)) continue;
 
                     double score = slope[cell] / reference;
                     if (score >= bestScore) continue;
@@ -359,6 +377,20 @@ public static class ProvinceAnchor
                           $"{land - placed} left on the holding)");
 
         return special;
+    }
+
+    /// <summary>
+    /// Whether a special building at (x, y) would stand between a harbour town and its dock, or on
+    /// the dock's beach: the town's waterfront is kept open.
+    /// </summary>
+    private static bool OnWaterfront(Harbour harbour, double ax, double ay, double x, double y)
+    {
+        if (!harbour.Exists) return false;
+        double sx = harbour.ShoreX - x, sy = harbour.ShoreY - y;
+        if (sx * sx + sy * sy < 6 * 6) return true;
+        double tx = harbour.ShoreX - ax, ty = harbour.ShoreY - ay, cx = x - ax, cy = y - ay;
+        double toShore = Math.Sqrt(tx * tx + ty * ty), toCandidate = Math.Sqrt(cx * cx + cy * cy);
+        return toShore > 0 && toCandidate > 0 && (tx * cx + ty * cy) / (toShore * toCandidate) > 0.6;
     }
 
     /// <summary>
@@ -494,6 +526,14 @@ public static class ProvinceAnchor
     /// province pixel is a world unit, so at five the walls stay inside the province.
     /// </summary>
     private const int HoldingClearance = 5;
+
+    /// <summary><see cref="HoldingClearance"/>, for the harbour towns, which measure it from the
+    /// land borders alone.</summary>
+    internal const int WallClearance = HoldingClearance;
+
+    /// <summary>The footprint slope a harbour town may stand on when
+    /// <see cref="MapConfig.LocatorMaxSlope"/> is off.</summary>
+    private const double DefaultHarbourSlope = 5;
 
     /// <summary>
     /// Slope over a holding's footprint, in elevation units per pixel: the gradient of the terrain

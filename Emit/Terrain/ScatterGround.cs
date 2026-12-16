@@ -168,7 +168,7 @@ internal static class ScatterGround
     }
 
     /// <summary>
-    /// Ground a prop would be in the way on: holdings, special buildings and drawn roads, each with
+    /// Ground a prop would be in the way on: holdings, special buildings, docks and drawn roads, each with
     /// its clearance in world units. Shared by the rocks and the trees.
     /// </summary>
     public static bool[] KeepClear(int width, int height, ProvinceAnchor.Anchors anchors,
@@ -177,6 +177,9 @@ internal static class ScatterGround
         var clear = new bool[width * height];
         foreach (var (x, y) in anchors.Holding) Stamp(x, y, holdingClearance);
         foreach (var (x, y) in anchors.Special) Stamp(x, y, holdingClearance);
+        // A dock's land end and the beach it comes ashore on.
+        foreach (var harbour in anchors.Harbours)
+            if (harbour.Exists) Stamp(harbour.ShoreX + 0.5, harbour.ShoreY + 0.5, 3);
         foreach (var line in roadLines)
             for (int i = 1; i < line.Count; i++)
             {

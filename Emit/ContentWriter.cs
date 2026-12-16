@@ -135,9 +135,12 @@ public static partial class ContentWriter
         // a shore by enough to leave trunks standing in water. Reconstruct shares its LOD
         // assignment with Pack, so feeding it the shipped array is also what makes the surface the
         // scatter reads agree with the packed one tile for tile.
+        // Kept in 16-bit as well for the docks, which stand on the sea bed: the simulation scale
+        // does not keep the depths under the water.
+        ushort[] rendered16 = [];
         var renderedElevation = Core.Stage.Time("rendered heightmap", () =>
             HeightmapSource.ToSimulationScale(
-                HeightmapPacker.Reconstruct(
+                rendered16 = HeightmapPacker.Reconstruct(
                     inputs.Shipped, cfg.Width, cfg.Height, cfg.HeightmapSagBudget,
                     HeightmapPacker.TileStepFor(cfg), cfg.BalanceNeighbourLods), cfg));
 
@@ -152,6 +155,8 @@ public static partial class ContentWriter
         // rebuilt (quietly, ~0.1 s) rather than passed down from the map data writer.
         Core.Stage.Time("bridges", () => BridgeWriter.WriteAll(modDir, cfg, provinces, inputs.RoadLines,
             MapDataWriter.RiverIndices(cfg, provinces, drainage, quiet: true), classified.Climate));
+        // The harbour towns' docks, laid against the same rendered heightmap. See Harbours.
+        Core.Stage.Time("docks", () => DockWriter.WriteAll(modDir, cfg, rendered16, inputs.Anchors.Harbours));
         // City scatter (suburbs around developed holdings) was retired with CK3 1.21, whose
         // districts draw a city's outskirts in game. The mod folder is not wiped between runs, so
         // clear the file older builds left behind.
@@ -396,7 +401,20 @@ public static partial class ContentWriter
         // visible at the call site and the two writers cannot drift apart.
         var anchors = Core.Stage.Time("province anchors", () =>
         {
-            var computed = MapGen.ProvinceAnchor.Compute(provinces, provinceElevation, cfg);
+            // Harbour towns: every coastal county capital, unless its land is wild or ruined or its
+            // wonder is a wall the holding has to stand inside. See Harbours.
+            var seats = new HashSet<int>();
+            var keep = new HashSet<int>();
+            foreach (var county in counties)
+            {
+                bool wild = generatedWilderness?.Contains(county) == true;
+                if (!wild && county.Children.Count > 0) seats.Add(county.Children[0].ProvinceId);
+                if (wild) foreach (var barony in county.Children) keep.Add(barony.ProvinceId);
+            }
+            foreach (var center in worldCenters.Centers)
+                if (center.Wonder.Encloses > 0) keep.Add(center.Wonder.Barony.ProvinceId);
+
+            var computed = MapGen.ProvinceAnchor.Compute(provinces, provinceElevation, cfg, order, seats, keep);
 
             // Before either writer reads them: a wall-circuit wonder stands on its holding, not
             // beside it, and the city scatter has to know the ring is there.
