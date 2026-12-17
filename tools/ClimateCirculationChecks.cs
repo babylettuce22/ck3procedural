@@ -89,6 +89,24 @@ internal static class ClimateCirculationChecks
         float[]? latitudes = null;
         string? firstHash = null;
 
+        // The circulation's own grid, in the --verify-climate-circulation folder format, so the
+        // Python prototype can be run on this very world (grid.txt says where the map's rows are).
+        ClimateModel.CirculationInputTap = input =>
+        {
+            string grid = Path.Combine(folder, "circulation");
+            if (Directory.Exists(grid)) return;
+            Directory.CreateDirectory(grid);
+            var s = input.Settings;
+            File.WriteAllText(Path.Combine(grid, "meta.txt"), string.Join(" ",
+                new double[] { input.Width, input.Rows, s.EquatorC, s.PoleC, s.SeasonalRangeC, s.ReachCells,
+                    s.RainoutPerCell, s.Orographic, s.Convective, s.MedianRainfallMm }
+                    .Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+            File.WriteAllText(Path.Combine(grid, "grid.txt"), $"{input.PadTop} {input.MapRows}");
+            File.WriteAllBytes(Path.Combine(grid, "lat.f32"), Bytes(input.Latitude));
+            File.WriteAllBytes(Path.Combine(grid, "land.u8"), input.Land);
+            File.WriteAllBytes(Path.Combine(grid, "km.f32"), Bytes(input.Km));
+        };
+
         foreach (var method in new[] { ClimateMethod.Bands, ClimateMethod.Circulation, ClimateMethod.Circulation })
         {
             cfg.ClimateMethod = method;
@@ -128,6 +146,7 @@ internal static class ClimateCirculationChecks
         }
 
         File.WriteAllBytes(Path.Combine(folder, "lat.f32"), Bytes(latitudes!));
+        ClimateModel.CirculationInputTap = null;
         File.WriteAllLines(Path.Combine(folder, "meta.txt"), log);
         Console.WriteLine(string.Join(Environment.NewLine, log));
         return 0;

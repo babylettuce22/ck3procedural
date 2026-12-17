@@ -499,6 +499,7 @@ public static class ClimateModel
             Orographic: cfg.OrographicRainStrength,
             Convective: cfg.ConvectiveRainStrength * Circulation.ConvectiveShare,
             MedianRainfallMm: cfg.MedianRainfallMm);
+        CirculationInputTap?.Invoke(new CirculationInput(gw, fullRows, padTop, gh, latitude, land, km, settings));
         var r = Circulation.Run(gw, fullRows, latitude, land, km, settings);
 
         // Back to the map's own rows, then onto the finer grid.
@@ -524,6 +525,18 @@ public static class ClimateModel
         return (Array.ConvertAll(mean, v => (float)v), Array.ConvertAll(range, v => (float)v),
             Up(r.AprSepMm, 0, float.MaxValue), Up(r.OctMarMm, 0, float.MaxValue), months);
     }
+
+    /// <summary>The circulation's own grid, pole to pole, as <see cref="Circulation.Run"/> receives it:
+    /// the map's rows are <c>PadTop</c> to <c>PadTop + MapRows</c>.</summary>
+    internal sealed record CirculationInput(int Width, int Rows, int PadTop, int MapRows, float[] Latitude,
+        byte[] Land, float[] Km, Circulation.Settings Settings);
+
+    /// <summary>
+    /// Developer tools only: handed each circulation input before it runs, read-only. Lets
+    /// <c>--climate-ab</c> write the grid out so the Python prototype can run on a generated world.
+    /// Null in every normal run.
+    /// </summary>
+    internal static Action<CirculationInput>? CirculationInputTap;
 
     private static ClimateTexture BuildTexture(int width, int height, int fieldWidth, Rng rng)
     {
