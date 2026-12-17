@@ -259,13 +259,16 @@ public sealed partial class MainForm
     /// </summary>
     internal ContextMenuStrip BuildRegimentMenu()
     {
-        var menu = new ContextMenuStrip();
+        var menu = Theme.MakeMenu();
         if (_loadedWorld is not { } view) return menu;
         var world = view.World;
+        menu.Items.Add("New regiment…", null, (_, _) => NewLoadedRegiment());
+        menu.Items.Add("Remove a regiment…", null, (_, _) => RemoveLoadedRegiment());
+        menu.Items.Add(new ToolStripSeparator());
         var own = world.Regiments.Values.Where(r => LoadedWorld.IsGeneratedRegiment(r.Key)).ToList();
         if (own.Count == 0)
         {
-            menu.Items.Add(new ToolStripMenuItem("This world has no generated regiments") { Enabled = false });
+            menu.Items.Add(new ToolStripMenuItem("This world has no regiments of its own yet") { Enabled = false });
             return menu;
         }
         foreach (bool elite in new[] { true, false })
@@ -282,5 +285,74 @@ public sealed partial class MainForm
             if (group.DropDownItems.Count > 0) menu.Items.Add(group);
         }
         return menu;
+    }
+
+    /// <summary>
+    /// Asks for a new regiment: its name, the regiment it starts as a copy of (any the world
+    /// reads, the game's included), and who recruits it. Opens it in the inspector once made.
+    /// </summary>
+    internal void NewLoadedRegiment(string? from = null)
+    {
+        if (_loadedWorld is not { } view) return;
+        var world = view.World;
+        if (world.Regiments.Count == 0)
+        {
+            MessageBox.Show(this, "This world has no regiments at all to start a new one from.", "World editor", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        // The world's own first, then the game's, each by name.
+        var templates = world.Regiments.Values
+            .OrderBy(r => LoadedWorld.IsGeneratedRegiment(r.Key) ? 0 : 1).ThenBy(r => r.Name, StringComparer.CurrentCulture)
+            .Select(r => (r.Key, LoadedWorld.IsGeneratedRegiment(r.Key) ? $"{r.Name} ({r.Value("Type")})" : $"{r.Name} ({r.Value("Type")}, vanilla)")).ToList();
+        var recruit = RegimentRecruiters(world);
+        string start = from ?? templates[0].Key;
+        string gate = world.RegimentCultures(start) is { Count: > 0 } cultures
+            ? world.IsEliteRegiment(start) ? WorldSurgery.ByCulture(cultures[0])
+              : world.Entries.FirstOrDefault(e => e.Kind == "Culture" && e.Key == cultures[0])?.Value("heritage") is { Length: > 0 } h ? WorldSurgery.ByHeritage(h) : recruit[0].Key
+            : recruit[0].Key;
+        var a = AskDialog.Ask(this, "New regiment",
+            "A copy of an existing regiment (its stats, terrain, counters, costs and picture), under a new name. Change any of it in the inspector afterwards. One culture's regiment is unlocked by an innovation that culture knows from the start, as the generator's elites are.",
+            "Add",
+            new AskField("Name:"),
+            new AskField("Copy of:", start, templates),
+            new AskField("Recruited by:", gate, recruit));
+        if (a is null) return;
+        string key = "";
+        if (RunSurgery($"Add the regiment {a[0]}", s => key = s.DuplicateRegiment(a[1], a[0], a[2]))
+            && _loadedWorld?.World.Regiments.GetValueOrDefault(key) is { } made)
+            Inspect(made);
+    }
+
+    /// <summary>Every heritage of the world's cultures, then each culture on its own, for a new regiment's recruiting.</summary>
+    private static List<(string Key, string Label)> RegimentRecruiters(LoadedWorld world)
+    {
+        var cultures = world.Entries.Where(e => e.Kind == "Culture").OrderBy(c => c.Name, StringComparer.CurrentCulture).ToList();
+        string Heritage(string pillar) => world.Localized(pillar + "_name") is var name && name != pillar + "_name" ? name : pillar;
+        return [
+            .. cultures.Select(c => c.Value("heritage")).Where(h => h.Length > 0).Distinct()
+                .Select(h => (WorldSurgery.ByHeritage(h), $"Every {Heritage(h)} culture")).OrderBy(c => c.Item2, StringComparer.CurrentCulture),
+            .. cultures.Select(c => (WorldSurgery.ByCulture(c.Key), $"{c.Name} only")),
+        ];
+    }
+
+    /// <summary>Removes one of the world's own regiments, asking which when none is given.</summary>
+    internal void RemoveLoadedRegiment(string? key = null)
+    {
+        if (_loadedWorld is not { } view) return;
+        var world = view.World;
+        var own = world.Regiments.Values.Where(r => LoadedWorld.IsGeneratedRegiment(r.Key)).OrderBy(r => r.Name, StringComparer.CurrentCulture).ToList();
+        if (own.Count == 0) return;
+        if (key is null)
+        {
+            var a = AskDialog.Ask(this, "Remove a regiment",
+                "Its name and any innovation that only unlocked it go too, and rulers who were to start with it start with none.",
+                "Remove", new AskField("Regiment:", own[0].Key, [.. own.Select(r => (r.Key, r.Name))]));
+            if (a is null) return;
+            key = a[0];
+        }
+        else if (MessageBox.Show(this, $"Remove {world.Regiments.GetValueOrDefault(key)?.Name ?? key}? Its name and any innovation that only unlocked it go too.",
+                     "World editor", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        string name = world.Regiments.GetValueOrDefault(key)?.Name ?? key;
+        RunSurgery($"Remove the regiment {name}", s => s.DeleteRegiment(key));
     }
 }

@@ -525,10 +525,20 @@ internal static class WorldEditorChecks
             "l_english:\r\n gen_maa_h0:0 \"Sofra\"\r\n gen_maa_h0_flavor:0 \"#F They know the deep forest as their own.#!\"\r\n gen_maa_c0:0 \"Rihol\"\r\n gen_maa_c0_flavor:0 \"#F Armoured horse.#!\"\r\n");
         Write("localization/english/gen_innovations_l_english.yml",
             "l_english:\r\n innovation_gen_maa_c0:0 \"Rihol\"\r\n innovation_gen_maa_c0_desc:0 \"#F Armoured horse.#!\"\r\n heritage_gen_0_name:0 \"Yugi\"\r\n");
+        // A vanilla-shaped template, priced through the file's own @values and gated its own way.
+        Write("common/men_at_arms_types/00_maa_types.txt",
+            "@test_cost = 150\r\n\r\npikemen_test = {\r\n\ttype = pikemen\r\n\tdamage = 20\r\n\ttoughness = 18\r\n\tpursuit = 0\r\n\tscreen = 0\r\n"
+            + "\tcan_recruit = {\r\n\t\thas_innovation = innovation_something\r\n\t}\r\n\tmax_regiments = 1\r\n\tbuy_cost = { gold = @test_cost }\r\n\tstack = 100\r\n}\r\n");
+        Directory.CreateDirectory(Path.Combine(mod, "common", "on_action"));
+        Write("common/on_action/00_gen_starting_retinues.txt",
+            "on_game_start = {\r\n\ton_actions = {\r\n\t\tgen_grant_starting_retinues\r\n\t}\r\n}\r\n\r\ngen_grant_starting_retinues = {\r\n\teffect = {\r\n"
+            + "\t\tcharacter:gen_char_0 = {\r\n\t\t\tcreate_maa_regiment = {\r\n\t\t\t\ttype = gen_maa_c0\r\n\t\t\t\tcheck_can_recruit = no\r\n\t\t\t\tsize = 1\r\n\t\t\t}\r\n\t\t}\r\n\t}\r\n}\r\n");
+        Directory.CreateDirectory(Path.Combine(mod, "history", "cultures"));
+        Write("history/cultures/gen_culture_0.txt", "900.1.1 = {\r\n\tdiscover_innovation = innovation_gen_maa_c0\r\n\tdiscover_innovation = innovation_barracks\r\n}\r\n");
 
         var world = LoadedWorld.Open(mod);
         var carry = new AppGUI.LoadedEditCarry(world);
-        Check(world.Regiments.Count == 2 && world.Regiments.Values.All(r => r.Kind == "Regiment"), "Regiments are read as their own kind");
+        Check(world.Regiments.Count == 3 && world.Regiments.Values.All(r => r.Kind == "Regiment"), "Regiments are read as their own kind");
         var levy = world.Regiments["gen_maa_h0"];
         var elite = world.Regiments["gen_maa_c0"];
         Check(!world.IsEliteRegiment(levy.Key) && world.IsEliteRegiment(elite.Key), "Heritage and elite told apart by their gates");
@@ -571,6 +581,76 @@ internal static class WorldEditorChecks
             "Heritage edits recorded for a regenerate, touched fields only");
         Check(overlay.Regiments.TryGetValue("gen_maa_c0", out var eliteEdit) && eliteEdit.Generated == "Rihol" && eliteEdit.Name == "Iron Rihol",
             "Elite rename recorded under its generated name");
+
+        // The three tables: one there to rewrite, two to add (each at its own point), and back out.
+        world = LoadedWorld.Open(mod);
+        carry = new AppGUI.LoadedEditCarry(world);
+        levy = world.Regiments["gen_maa_h0"];
+        Check(levy.Value("Terrain") == "forest = { damage = 6 }" && levy.Value("Winter") == "" && levy.Value("Counters") == ""
+              && levy.Field("Winter")!.Write is not null && levy.Field("Counters")!.Table == RegimentTables.Counters,
+            "Tables read on one line, and a missing one can be added");
+        Reject(() => Set(levy, "Terrain", "forest = { speed = 3 }"), "A table refuses a stat CK3 lacks");
+        Reject(() => Set(levy, "Terrain", "forest = 5"), "A terrain row has to be a block");
+        Reject(() => Set(levy, "Winter", "cold_winter = { damage = -5 }"), "A winter is normal or harsh");
+        Reject(() => Set(levy, "Counters", "archers = 0"), "A counter needs a weight");
+        Reject(() => Set(levy, "Counters", "archers = \"1\""), "A table refuses quotes");
+        Set(levy, "Terrain", "forest = { damage = 8 } hills = { toughness = 3 pursuit = 0 }");
+        Set(levy, "Winter", "harsh_winter = { damage = -10 toughness = -4 }");
+        Set(levy, "Counters", "archers = 1.5");
+        Check(levy.Value("Terrain") == "forest = { damage = 8 } hills = { toughness = 3 }", "A zero change is dropped from its row");
+        Check(world.Save() > 0, "Table edits save");
+        types = File.ReadAllText(Path.Combine(mod, "common", "men_at_arms_types", "00_generated_maa_types.txt"));
+        Check(types.Contains("\tterrain_bonus = {\n\t\tforest = { damage = 8 }\n\t\thills = { toughness = 3 }\n\t}")
+              && types.IndexOf("winter_bonus", StringComparison.Ordinal) is > 0 and var winterAt && winterAt < types.IndexOf("\tbuy_cost = { gold = 35 }", StringComparison.Ordinal)
+              && types.IndexOf("\tcounters = {\n\t\tarchers = 1.5\n\t}", StringComparison.Ordinal) > types.IndexOf("reference = skirmishers", StringComparison.Ordinal),
+            "Tables written in the writer's layout and order");
+        overlay = carry.Collect().Overlay;
+        Check(overlay.Regiments["gen_maa_h0"].TerrainBonus is { Count: 2 } terrain && terrain["hills"]["toughness"] == 3
+              && overlay.Regiments["gen_maa_h0"].WinterBonus?["harsh_winter"]["damage"] == -10 && overlay.Regiments["gen_maa_h0"].Counters?["archers"] == 1.5,
+            "Tables recorded whole for a regenerate");
+        var reopened = LoadedWorld.Open(mod);
+        Check(reopened.Regiments["gen_maa_h0"].Value("Winter") == "harsh_winter = { damage = -10 toughness = -4 }"
+              && reopened.Regiments["gen_maa_h0"].Value("Counters") == "archers = 1.5", "Added tables read back");
+        Set(reopened.Regiments["gen_maa_h0"], "Counters", "");
+        Check(reopened.Save() > 0 && !File.ReadAllText(Path.Combine(mod, "common", "men_at_arms_types", "00_generated_maa_types.txt")).Contains("counters"),
+            "An emptied table goes from the file");
+
+        // Made: a heritage copy, and one culture's own (an innovation it knows from the start).
+        world = LoadedWorld.Open(mod);
+        var surgery = new WorldSurgery(world);
+        string mine = surgery.DuplicateRegiment("gen_maa_h0", "Iron Spears", WorldSurgery.ByCulture("gen_culture_1"));
+        string shared = surgery.DuplicateRegiment("pikemen_test", "Hedge", WorldSurgery.ByHeritage("heritage_gen_0"));
+        var made = surgery.Apply("Add regiments");
+        Check(mine == "gen_maa_ed_1" && shared == "gen_maa_ed_2" && LoadedWorld.IsMadeRegiment(mine), "Made regiments get keys of their own");
+        Check(made.Regiments[mine].Name == "Iron Spears" && made.Regiments[mine].Value("Terrain").Contains("hills")
+              && made.Regiments[mine].Value("Flavour") == "They know every road.", "A copy keeps the source's tables and flavour");
+        Check(made.IsEliteRegiment(mine) && made.RegimentCultures(mine).SequenceEqual(["gen_culture_1"]), "One culture's regiment is that culture's elite");
+        Check(!made.IsEliteRegiment(shared) && made.RegimentCultures(shared).Order().SequenceEqual(["gen_culture_0", "gen_culture_1"]),
+            "A heritage copy is every culture of the heritage's");
+        string madeTypes = made.Text("common/men_at_arms_types/00_generated_maa_types.txt")!;
+        string madeShared = madeTypes[madeTypes.IndexOf(shared + " = {", StringComparison.Ordinal)..];
+        Check(madeShared.Contains("gold = 150") && !madeShared.Contains("max_regiments") && !madeShared.Contains("has_innovation")
+              && madeShared.Contains("has_cultural_pillar = heritage_gen_0"), "A copy resolves @values and takes the new gate only");
+        Check(made.Text("history/cultures/gen_culture_1.txt") is { } known && known.Contains("discover_innovation = innovation_" + mine)
+              && made.Text("common/culture/innovations/00_generated_innovations.txt")!.Contains("unlock_maa = " + mine)
+              && made.Localized("innovation_" + mine) == "Iron Spears", "The elite's innovation is written, named and known");
+        Check(WorldChecks.Run(made).Count(p => p.Serious && p.Kind == "Regiment") == 0, "Made regiments pass the world check");
+
+        // Removed: the generated elite, its innovation, its loc, and the ruler's starting regiment.
+        var removal = new WorldSurgery(made);
+        removal.DeleteRegiment("gen_maa_c0");
+        Reject(() => new WorldSurgery(made).DeleteRegiment("pikemen_test"), "The game's own regiments cannot be removed");
+        var after = removal.Apply("Remove a regiment");
+        Check(!after.Regiments.ContainsKey("gen_maa_c0") && after.Regiments.ContainsKey(mine), "Removed regiment is gone, others stay");
+        Check(!after.Text("common/culture/innovations/00_generated_innovations.txt")!.Contains("innovation_gen_maa_c0")
+              && !after.Text("history/cultures/gen_culture_0.txt")!.Contains("innovation_gen_maa_c0")
+              && after.Text("history/cultures/gen_culture_0.txt")!.Contains("innovation_barracks")
+              && !after.LocKeys.Contains("innovation_gen_maa_c0") && !after.LocKeys.Contains("gen_maa_c0_flavor"),
+            "Its innovation, the culture's knowledge of it, and its names go with it");
+        Check(!after.Text("common/on_action/00_gen_starting_retinues.txt")!.Contains("gen_maa_c0")
+              && !after.Text("common/on_action/00_gen_starting_retinues.txt")!.Contains("character:gen_char_0")
+              && removal.Notes.Any(n => n.Contains("1 ruler")), "A starting regiment of that type is taken from the ruler");
+        Check(after.Save() > 0 && LoadedWorld.Open(mod).Regiments.Count == 4, "Made and removed regiments save and read back");
     }
 
     private static void DeJureMoves(string fixture, string mod)

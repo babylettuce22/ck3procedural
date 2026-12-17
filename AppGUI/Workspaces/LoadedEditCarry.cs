@@ -333,6 +333,11 @@ public sealed class LoadedEditCarry
                     break;
                 }
 
+                // One made in the editor is a structural edit, which a regenerate does not bring back.
+                case "Regiment" when LoadedWorld.IsMadeRegiment(entry.Key):
+                    foreach (var field in changed) Leave(field, "value on a regiment made in the editor");
+                    break;
+
                 case "Regiment" when LoadedWorld.IsGeneratedRegiment(entry.Key):
                 {
                     RegimentEdit Edit() => overlay.Regiments.TryGetValue(entry.Key, out var e) ? e
@@ -358,6 +363,9 @@ public sealed class LoadedEditCarry
                             case "Provision cost" when whole: Edit().ProvisionCost = n; break;
                             case "Illustration": Edit().Illustration = value; break;
                             case "Icon": Edit().Icon = value; break;
+                            case "Terrain": Edit().TerrainBonus = RegimentTables.ToModel(RegimentTables.Terrain, value); break;
+                            case "Winter": Edit().WinterBonus = RegimentTables.ToModel(RegimentTables.Winter, value); break;
+                            case "Counters": Edit().Counters = RegimentTables.ParseWeights(value).ToDictionary(c => c.Key, c => c.Weight, StringComparer.Ordinal); break;
                             default: Leave(field); continue;
                         }
                         carried++;

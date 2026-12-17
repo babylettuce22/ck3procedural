@@ -722,20 +722,20 @@ public static class Retinues
         return best ?? eligible[0];
     }
 
-    /// <summary>
-    /// The power a regiment of this archetype is built to.
-    ///
-    /// Elites sit a fifth above their archetype's mean, which is roughly where vanilla's named
-    /// cultural regiments sit above the generic one they are a variant of. Shared with
-    /// <see cref="Best"/> so that the question "would this doctrine actually be an upgrade" is
-    /// answered with the number <see cref="Compose"/> will really use.
-    /// </summary>
     /// <summary>An elite regiment's power budget against its archetype's vanilla average; a heritage regiment's is 1.</summary>
     public const double EliteBudget = 1.2;
 
     /// <summary>How far past the strongest vanilla regiment of its archetype any one stat may go.</summary>
     public const double StatCeiling = 1.15;
 
+    /// <summary>
+    /// The power a regiment of this archetype is built to.
+    ///
+    /// Elites sit a fifth above their archetype's mean (<see cref="EliteBudget"/>), which is roughly
+    /// where vanilla's named cultural regiments sit above the generic one they are a variant of.
+    /// Shared with <see cref="Best"/> so that the question "would this doctrine actually be an
+    /// upgrade" is answered with the number <see cref="Compose"/> will really use.
+    /// </summary>
     private static double Budget(VanillaVocabulary.MaaArchetype archetype, bool elite)
         => archetype.Power * (elite ? EliteBudget : 1.0);
 

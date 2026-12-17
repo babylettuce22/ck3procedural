@@ -33,16 +33,26 @@ public sealed partial class LoadedWorld
 
     private void ReadRegiments()
     {
-        if (Layers.Folder(RegimentFolder).Count == 0) return;
-        ReadEntries(RegimentFolder, "Regiment");
+        // A file a structural change created (the first regiment of a world that had none) is
+        // only in the pending text, not yet on disk where Layers looks.
+        var made = PendingOnly(RegimentFolder);
+        if (Layers.Folder(RegimentFolder).Count == 0 && made.Count == 0) return;
+        if (Layers.Folder(RegimentFolder).Count > 0) ReadEntries(RegimentFolder, "Regiment");
+        foreach (string relative in made)
+        {
+            var file = Read(relative);
+            foreach (var node in file.Script!.Roots.Where(n => n.IsBlock)) AddEntry(file, node, "Regiment");
+        }
 
         // An elite regiment has no can_recruit (CK3 will not take both gates); it is the
         // innovation's unlock_maa that brings it, and the generator's innovation names the
-        // cultures it is for in its potential block.
-        foreach (var source in Layers.Folder("common/culture/innovations"))
+        // cultures it is for in its potential block. Read as this world has them, unsaved
+        // changes included.
+        const string innovationFolder = "common/culture/innovations";
+        foreach (string relative in Layers.Folder(innovationFolder).Select(f => f.Relative).Concat(PendingOnly(innovationFolder)))
         {
             GuiDocument script;
-            try { script = GuiParser.Parse(File.ReadAllText(source.Path), source.Path); }
+            try { script = GuiParser.Parse(_pending?.GetValueOrDefault(Layers.TargetPath(relative)) ?? Text(relative) ?? "", relative); }
             catch (Exception) { continue; }
             foreach (var node in script.Roots.Where(n => n.IsBlock))
             {
@@ -70,6 +80,16 @@ public sealed partial class LoadedWorld
                     into.Add(m.Groups[1].Value);
             }
         }
+    }
+
+    /// <summary>Script files of <paramref name="folder"/> that only this world's unsaved text has, relative to the mod.</summary>
+    private List<string> PendingOnly(string folder)
+    {
+        string root = Layers.TargetPath(folder);
+        var onDisk = Layers.Folder(folder).Select(f => Layers.TargetPath(f.Relative)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. (_pending?.Keys ?? []).Where(p => p.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+                && p.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) && !onDisk.Contains(p))
+            .Select(p => Path.GetRelativePath(DirectoryPath, p).Replace('\\', '/'))];
     }
 
     private void AddRegiment(WorldEntry entry, EditableWorldFile file, GuiNode node)
@@ -112,13 +132,19 @@ public sealed partial class LoadedWorld
         Leaf("siege_value", "Siege value", stats, Decimal(0, 10), "Siege progress a regiment adds. Siege weapons carry most of it.");
         Leaf("stack", "Stack", stats, Range(1, 1000), "Soldiers per regiment. Vanilla uses 100 for most and 50 for cavalry and elephants; another number can be typed.",
             () => [("100", "Foot"), ("50", "Horse and elephants")]);
-        foreach (var (key, label) in new[] { ("terrain_bonus", "Terrain"), ("winter_bonus", "Winter"), ("counters", "Counters") })
-            if (node.ChildrenNamed(key).FirstOrDefault(n => n.IsBlock) is { } block)
-            {
-                var range = file.ValueRange(block);
-                entry.Fields.Add(new WorldField { Name = label, Category = stats, Description = "Shown as written; not edited here.",
-                    Read = () => Regex.Replace(Regex.Replace(file.Read(range), "#[^\\r\\n]*", ""), "\\s+", " ").Trim() });
-            }
+        // Where a missing table goes in, in the writer's order: terrain after the stats, winter
+        // before the costs, counters last. Each at its own point, because two inserts at one
+        // point would be one edit; a table with no point of its own cannot be added here.
+        var used = new HashSet<int>();
+        int? Point(int? at) => at is { } p && used.Add(p) ? p : null;
+        int? AfterStats = node.Children.LastOrDefault(n => n.Key is "damage" or "toughness" or "pursuit" or "screen" or "siege_value") is { } last ? file.NodeRange(last) is var r ? r.Start + r.Length : null : null;
+        int? BeforeCosts = node.ChildrenNamed("buy_cost").FirstOrDefault() is { } buy ? file.CutRange(buy).Start : null;
+        AddTable(entry, file, node, RegimentTables.Terrain, "Terrain", stats,
+            "Stat changes on each kind of ground, e.g. plains = { damage = 10 }. Use … to edit it as a table.", Point(AfterStats));
+        AddTable(entry, file, node, RegimentTables.Winter, "Winter", stats,
+            "Stat changes in a normal and a harsh winter. Use … to edit it as a table.", Point(BeforeCosts));
+        AddTable(entry, file, node, RegimentTables.Counters, "Counters", stats,
+            "The unit types this one counters, and how strongly (vanilla uses 0.5 to 2). Use … to edit it as a table.", Point(file.AppendPoint(node)));
 
         Gold("buy_cost", "Buy cost", Range(0, 10000), "Gold to raise one regiment.");
         Gold("low_maintenance_cost", "Upkeep at peace", Decimal(0, 1000), "Gold per month per regiment while not raised.");
@@ -140,6 +166,42 @@ public sealed partial class LoadedWorld
             if (node.ChildrenNamed(key).FirstOrDefault(n => n.IsBlock)?.ChildrenNamed("gold").FirstOrDefault(n => !n.IsBlock && n.Value is not null) is { } leaf)
                 AddLeaf(entry, file, leaf, name, costs, validate, description);
         }
+    }
+
+    /// <summary>
+    /// One of a regiment's three tables, read and written whole. The value is the block's inside
+    /// on one line, in CK3's own syntax (<see cref="RegimentTables"/>); the inspector's table
+    /// editor builds it from rows. A regiment without the block gets one added after its last
+    /// line, and emptying a table takes the block out.
+    /// </summary>
+    private static void AddTable(WorldEntry entry, EditableWorldFile file, GuiNode regiment, string key, string label, string category, string description, int? insertAt)
+    {
+        var block = regiment.ChildrenNamed(key).FirstOrDefault(n => n.IsBlock);
+        if (block is null && insertAt is null)
+        {
+            entry.Fields.Add(new WorldField { Name = label, Category = category, Read = () => "", Table = key,
+                Description = "This regiment has no such table, and nowhere this editor can add one." });
+            return;
+        }
+        var range = block is not null ? file.NodeRange(block) : (insertAt!.Value, 0);
+        string lead = block is not null ? "" : "\n\n\t";
+        string Read()
+        {
+            string text = file.Read(range);
+            int open = text.IndexOf('{'), close = text.LastIndexOf('}');
+            return open < 0 || close < open ? "" : RegimentTables.OneLine(text[(open + 1)..close]);
+        }
+        entry.Fields.Add(new WorldField
+        {
+            Name = label, Category = category, Description = description, Table = key, Read = Read,
+            Write = value =>
+            {
+                string body = RegimentTables.Format(key, value);
+                if (RegimentTables.OneLine(body) == Read()) return;
+                file.Set(range, body.Trim().Length == 0 ? "" : $"{lead}{key} = {{{body}}}");
+            },
+            Reset = () => file.RevertRange(range),
+        });
     }
 
     /// <summary>A decimal in a closed range, written the way vanilla writes them (0.4, not 0,4).</summary>
@@ -201,6 +263,12 @@ public sealed partial class LoadedWorld
 
     /// <summary>Whether this regiment is one of this tool's (gen_maa_*), rather than vanilla's or another mod's.</summary>
     public static bool IsGeneratedRegiment(string key) => key.StartsWith("gen_maa_", StringComparison.Ordinal);
+
+    /// <summary>The key prefix of a regiment made in the editor (<see cref="WorldSurgery.DuplicateRegiment"/>).</summary>
+    public const string MadeRegimentPrefix = "gen_maa_" + WorldSurgery.Made + "_";
+
+    /// <summary>Whether a regiment was made in the editor rather than by the generator: editable, but not carried through a regenerate.</summary>
+    public static bool IsMadeRegiment(string key) => key.StartsWith(MadeRegimentPrefix, StringComparison.Ordinal);
 
     /// <summary>An elite regiment is unlocked by an innovation; a heritage one by its pillar.</summary>
     public bool IsEliteRegiment(string key) => _regimentGates.TryGetValue(key, out var gate) && gate.Innovation is not null;

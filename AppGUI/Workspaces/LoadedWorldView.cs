@@ -615,10 +615,12 @@ internal sealed class LoadedEntryProperties(WorldEntry entry) : CustomTypeDescri
             ? new ChoiceConverter(options) : base.Converter;
 
         // The generator's own picker over the harvested tradition list, once the vocabulary is in.
+        // A regiment's terrain, winter and counters open as a table of rows.
         public override object? GetEditor(Type editorBaseType)
-            => binding.Name == "traditions" && MapGen.VanillaVocabulary.Current is not null
-               && editorBaseType == typeof(System.Drawing.Design.UITypeEditor)
-                ? new TraditionListEditor() : base.GetEditor(editorBaseType);
+            => editorBaseType != typeof(System.Drawing.Design.UITypeEditor) ? base.GetEditor(editorBaseType)
+                : binding.Table is { } table && binding.Write is not null ? new RegimentTableEditor(table)
+                : binding.Name == "traditions" && MapGen.VanillaVocabulary.Current is not null ? new TraditionListEditor()
+                : base.GetEditor(editorBaseType);
 
         public override object? GetValue(object? component)
         {

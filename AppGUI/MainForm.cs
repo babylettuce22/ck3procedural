@@ -4560,6 +4560,11 @@ public sealed partial class MainForm : ChromeForm
             inspector.Navigate += Inspect;
             inspector.OwnerKeys = key => !_busy && HandleLoadedKey(key);
             if (inspector is TitleInspector created) created.FocusRealm += FocusRealmOnMap;
+            if (inspector is RegimentInspector regiments)
+            {
+                regiments.CopyRequested += key => NewLoadedRegiment(key);
+                regiments.RemoveRequested += key => RemoveLoadedRegiment(key);
+            }
             _inspectors[kind] = inspector;
 
             inspector.Show(this);

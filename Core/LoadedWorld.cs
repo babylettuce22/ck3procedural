@@ -409,7 +409,7 @@ public sealed partial class LoadedWorld
     private EditableWorldFile Overrides => _overrides ??= Read("localization/replace/english/" + Emit.ContentWriter.ReservedTitleLocFile, false);
 
     /// <summary>A key's text as the pending edits leave it, or null when there is none.</summary>
-    private string? LocText(string key) => _overrides?.Line(key)
+    internal string? LocText(string key) => _overrides?.Line(key)
         ?? (_loc.TryGetValue(key, out var loc) ? loc.File.Read(loc.Range) : null);
 
     private string Relative(EditableWorldFile file) => Path.GetRelativePath(DirectoryPath, file.Path).Replace('\\', '/');

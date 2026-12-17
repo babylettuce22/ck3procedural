@@ -359,13 +359,34 @@ public sealed class WorldEdits
     private sealed record RegimentSnapshot(Regiment Target, string Name, string Flavor,
         int Damage, int Toughness, int Pursuit, int Screen, double SiegeValue, int Stack,
         int BuyCost, double LowMaintenance, double HighMaintenance, int ProvisionCost,
-        string? Illustration, string? Icon, string? UnlockName, string? UnlockDescription) : ISnapshot
+        string? Illustration, string? Icon, string? UnlockName, string? UnlockDescription,
+        Dictionary<string, Dictionary<string, int>> Terrain, Dictionary<string, int> WinterNormal, Dictionary<string, int> WinterHarsh,
+        Dictionary<string, double> Counters) : ISnapshot
     {
         public static RegimentSnapshot Of(Regiment r) => new(r, r.Name, r.Flavor, r.Damage, r.Toughness, r.Pursuit, r.Screen,
             r.SiegeValue, r.Stack, r.BuyCost, r.LowMaintenance, r.HighMaintenance, r.ProvisionCost, r.Illustration, r.Icon,
-            r.Unlock?.Name, r.Unlock?.Description);
+            r.Unlock?.Name, r.Unlock?.Description,
+            r.TerrainBonus.ToDictionary(p => p.Key, p => new Dictionary<string, int>(p.Value, StringComparer.Ordinal), StringComparer.Ordinal),
+            new(r.WinterNormal, StringComparer.Ordinal), new(r.WinterHarsh, StringComparer.Ordinal), new(r.Counters, StringComparer.Ordinal));
 
-        public bool Differs() => this != Of(Target);
+        // The tables by content: a record compares dictionaries by reference.
+        private static bool Same<T>(Dictionary<string, T> a, Dictionary<string, T> b, Func<T, T, bool> equal)
+            => a.Count == b.Count && a.All(p => b.TryGetValue(p.Key, out var v) && equal(p.Value, v));
+        private static bool SameStats(Dictionary<string, int> a, Dictionary<string, int> b) => Same(a, b, (x, y) => x == y);
+        private bool TerrainChanged => !Same(Target.TerrainBonus, Terrain, SameStats);
+        private bool WinterChanged => !SameStats(Target.WinterNormal, WinterNormal) || !SameStats(Target.WinterHarsh, WinterHarsh);
+        private bool CountersChanged => !Same(Target.Counters, Counters, (x, y) => x == y);
+
+        public bool Differs()
+        {
+            var now = Of(Target);
+            return now.Name != Name || now.Flavor != Flavor || now.Damage != Damage || now.Toughness != Toughness
+                || now.Pursuit != Pursuit || now.Screen != Screen || now.SiegeValue != SiegeValue || now.Stack != Stack
+                || now.BuyCost != BuyCost || now.LowMaintenance != LowMaintenance || now.HighMaintenance != HighMaintenance
+                || now.ProvisionCost != ProvisionCost || now.Illustration != Illustration || now.Icon != Icon
+                || now.UnlockName != UnlockName || now.UnlockDescription != UnlockDescription
+                || TerrainChanged || WinterChanged || CountersChanged;
+        }
 
         public void Restore()
         {
@@ -375,6 +396,17 @@ public sealed class WorldEdits
             Target.BuyCost = BuyCost; Target.LowMaintenance = LowMaintenance; Target.HighMaintenance = HighMaintenance;
             Target.ProvisionCost = ProvisionCost; Target.Illustration = Illustration; Target.Icon = Icon;
             if (Target.Unlock is { } unlock) { unlock.Name = UnlockName!; unlock.Description = UnlockDescription!; }
+            Target.TerrainBonus.Clear();
+            foreach (var (k, v) in Terrain) Target.TerrainBonus[k] = new(v, StringComparer.Ordinal);
+            Refill(Target.WinterNormal, WinterNormal);
+            Refill(Target.WinterHarsh, WinterHarsh);
+            Refill(Target.Counters, Counters);
+        }
+
+        private static void Refill<T>(Dictionary<string, T> into, Dictionary<string, T> from)
+        {
+            into.Clear();
+            foreach (var (k, v) in from) into[k] = v;
         }
 
         public void Capture(EditOverlay into)
@@ -397,7 +429,19 @@ public sealed class WorldEdits
                 ProvisionCost = r.ProvisionCost != ProvisionCost ? r.ProvisionCost : null,
                 Illustration = r.Illustration != Illustration ? r.Illustration : null,
                 Icon = r.Icon != Icon ? r.Icon : null,
+                TerrainBonus = TerrainChanged ? r.TerrainBonus.ToDictionary(p => p.Key, p => new Dictionary<string, int>(p.Value), StringComparer.Ordinal) : null,
+                WinterBonus = WinterChanged ? WinterTable(r) : null,
+                Counters = CountersChanged ? new(r.Counters, StringComparer.Ordinal) : null,
             };
+        }
+
+        /// <summary>A regiment's two winters as one table, keyed the way the file writes them.</summary>
+        public static Dictionary<string, Dictionary<string, int>> WinterTable(Regiment r)
+        {
+            var table = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
+            if (r.WinterNormal.Count > 0) table["normal_winter"] = new(r.WinterNormal);
+            if (r.WinterHarsh.Count > 0) table["harsh_winter"] = new(r.WinterHarsh);
+            return table;
         }
     }
 
@@ -1475,6 +1519,23 @@ public sealed class WorldEdits
                 if (edit.ProvisionCost is { } provision) r.ProvisionCost = provision;
                 if (edit.Illustration is { } picture && r.Illustration is not null) r.Illustration = picture;
                 if (edit.Icon is { } icon && r.Illustration is null) r.Icon = icon;
+                if (edit.TerrainBonus is { } terrain)
+                {
+                    r.TerrainBonus.Clear();
+                    foreach (var (ground, changes) in terrain) r.TerrainBonus[ground] = new(changes, StringComparer.Ordinal);
+                }
+                if (edit.WinterBonus is { } winters)
+                {
+                    r.WinterNormal.Clear();
+                    r.WinterHarsh.Clear();
+                    foreach (var (stat, change) in winters.GetValueOrDefault("normal_winter") ?? []) r.WinterNormal[stat] = change;
+                    foreach (var (stat, change) in winters.GetValueOrDefault("harsh_winter") ?? []) r.WinterHarsh[stat] = change;
+                }
+                if (edit.Counters is { } counters)
+                {
+                    r.Counters.Clear();
+                    foreach (var (type, weight) in counters) r.Counters[type] = weight;
+                }
             }))) { No(Refused); continue; }
             applied++;
         }

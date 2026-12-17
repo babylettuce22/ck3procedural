@@ -10,11 +10,23 @@ namespace Ck3MapGen.AppGUI;
 public sealed class RegimentInspector : InspectorForm
 {
     private readonly Button _culture = Theme.MakeButton("Culture…", 80);
+    private readonly Button _copy = Theme.MakeButton("Copy as new…", 104);
+    private readonly Button _remove = Theme.MakeButton("Remove…", 80);
+
+    /// <summary>Asks the window to make a new regiment from this one; a structural change is the window's to make.</summary>
+    public event Action<string>? CopyRequested;
+
+    /// <summary>Asks the window to remove this regiment.</summary>
+    public event Action<string>? RemoveRequested;
 
     public RegimentInspector(WorldEdits edits) : base(edits, "Regiment", new Size(420, 560))
     {
         _culture.Click += (_, _) => ShowCultures();
+        _copy.Click += (_, _) => { if (LoadedOne is { } one) CopyRequested?.Invoke(one.Key); };
+        _remove.Click += (_, _) => { if (LoadedOne is { } one) RemoveRequested?.Invoke(one.Key); };
         AddAction(_culture);
+        AddAction(_copy);
+        AddAction(_remove);
     }
 
     /// <summary>
@@ -40,5 +52,9 @@ public sealed class RegimentInspector : InspectorForm
     protected override string Title(object target) => target is WorldEntry e ? e.Name : "Regiment";
 
     protected override void Refreshed()
-        => _culture.Enabled = Loaded is { } view && LoadedOne is { } one && view.World.RegimentCultures(one.Key).Count > 0;
+    {
+        _culture.Enabled = Loaded is { } view && LoadedOne is { } one && view.World.RegimentCultures(one.Key).Count > 0;
+        _copy.Enabled = LoadedOne is not null;
+        _remove.Enabled = LoadedOne is { } own && LoadedWorld.IsGeneratedRegiment(own.Key);
+    }
 }

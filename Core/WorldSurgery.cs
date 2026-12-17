@@ -20,7 +20,7 @@ namespace Ck3MapGen.Core;
 /// still mention a removed key, because a generated world names its cultures and faiths in a
 /// dozen generated files this editor does not model.
 /// </summary>
-public sealed class WorldSurgery(LoadedWorld world)
+public sealed partial class WorldSurgery(LoadedWorld world)
 {
     public const string TitlesFile = "common/landed_titles/00_landed_titles.txt";
     public const string TitleHistoryFile = "history/titles/00_generated_titles.txt";

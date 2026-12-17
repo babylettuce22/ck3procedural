@@ -510,6 +510,19 @@ public sealed partial class MainForm
             {
                 Inspect(regiment);
                 InspectorShot("editor-regiment-inspector");
+                foreach (var (label, name) in new[] { ("Terrain", "editor-regiment-terrain"), ("Counters", "editor-regiment-counters") })
+                    if (regiment.Field(label) is { Table: { } table } field)
+                    {
+                        using var dialog = RegimentTableEditor.Build(table, field.Read(), out _);
+                        dialog.Opacity = 0;
+                        dialog.StartPosition = FormStartPosition.Manual;
+                        dialog.Show(this);
+                        Application.DoEvents();
+                        using var bitmap = new Bitmap(dialog.Width, dialog.Height);
+                        dialog.DrawToBitmap(bitmap, new Rectangle(0, 0, dialog.Width, dialog.Height));
+                        bitmap.Save(Path.Combine(directory, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                        dialog.Hide();
+                    }
                 if (world.RegimentCultures(regiment.Key).FirstOrDefault() is { } key
                     && world.Entries.FirstOrDefault(e => e.Kind == "Culture" && e.Key == key) is { } culture)
                 {

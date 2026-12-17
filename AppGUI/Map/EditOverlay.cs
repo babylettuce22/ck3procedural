@@ -167,6 +167,12 @@ public sealed class RegimentEdit
     public int? ProvisionCost { get; set; }
     public string? Illustration { get; set; }
     public string? Icon { get; set; }
+    /// <summary>The whole table when it was touched, an empty one meaning none: terrain → stat → change.</summary>
+    public Dictionary<string, Dictionary<string, int>>? TerrainBonus { get; set; }
+    /// <summary>normal_winter / harsh_winter → stat → change, whole when touched.</summary>
+    public Dictionary<string, Dictionary<string, int>>? WinterBonus { get; set; }
+    /// <summary>Unit type → weight, whole when touched.</summary>
+    public Dictionary<string, double>? Counters { get; set; }
 }
 
 /// <summary>A title's touched fields. The key already names the generated title, so no guard.</summary>

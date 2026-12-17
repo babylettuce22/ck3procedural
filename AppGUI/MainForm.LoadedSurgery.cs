@@ -221,7 +221,7 @@ public sealed partial class MainForm
                 SelectLoadedView("Realms");
                 Application.DoEvents();
                 check(_legendBar.Controls["loadedPaintValue"] is ComboBox { SelectedItem: PaintChoice { Key: var shownKey } } && shownKey == brushRuler,
-                    "The Realms view has a brushRuler brush");
+                    "The Realms view has a ruler brush");
                 if (_rendered.TryGetValue("Realms", out var shown))
                 {
                     int width = shown.Width, height = shown.Height;
