@@ -24,10 +24,10 @@
  wilderness_ruins.0001.desc_remembered:0 "The work gang knew whose walls these were before they started. It was a [ruin_culture.GetName] holding, and the [ruin_faith.GetName] dead were buried facing the way their faith asks. Some of the older hands worked with their hats in their hands.\n"
 
  # Ruined in play, but nothing was recorded of who held it — only when it went.
- wilderness_ruins.0001.desc_recent:0 "It has not been empty since [ruin_fell_year|0], and it shows. There is still thatch under the collapse, and a hearthstone with the soot on it, and nobody in the work gang wants to be the one who says out loud which winter the smoke stopped.\n"
+ wilderness_ruins.0001.desc_recent:0 "It has not been empty since [ruin_fell_year|0], and it shows. There is still thatch under the collapse, and a hearthstone with the soot on it, and the work gang are careful not to guess out loud which winter the smoke stopped.\n"
 
  # Seeded at generation, or placed by a hand this system does not know about. Nobody remembers.
- wilderness_ruins.0001.desc_forgotten:0 "Nobody can tell you who built here. The stones are dressed and squared by somebody who knew the trade, laid out to a plan, and set deep — and then abandoned so completely that not even a name for the place survived to argue about.\n"
+ wilderness_ruins.0001.desc_forgotten:0 "Even the oldest villagers cannot say who built here. The stones were dressed and squared by a mason who knew the trade, laid out to a plan, and set deep — and then abandoned so completely that not even a name for the place survived to argue about.\n"
 
  wilderness_ruins.0001.desc_close:0 "\nThe ground is yours to build on now, whatever it was before."
 
@@ -42,7 +42,7 @@
 
  wilderness_ruins.0002.t:0 "What the Floor Was Hiding"
 
- wilderness_ruins.0002.desc:0 "A spade turns up on its edge with a noise nobody expected, and the man holding it stops and calls the others over.\n\nThere is a jar set into the packed clay beneath where the hearth used to be, mouth stopped with wax and the wax gone grey with age. Inside is coin — a great deal of coin, of no mintage anyone here can read, wrapped in cloth that comes apart when it is touched.\n\nSomebody buried their whole life under that floor and meant to come back for it. Whatever happened to [gen_ruins_county.GetName] happened faster than they could."
+ wilderness_ruins.0002.desc:0 "A spade strikes something with a hollow clink, and the man holding it stops and calls the others over.\n\nThere is a jar set into the packed clay beneath where the hearth used to be, mouth stopped with wax and the wax gone grey with age. Inside is coin — a great deal of coin, stamped with letters none of the diggers can read, wrapped in cloth that comes apart when it is touched.\n\nA family buried everything they had under that floor and meant to come back for it. Whatever happened to [gen_ruins_county.GetName] happened faster than they could."
 
  wilderness_ruins.0002.a:0 "Count it, sack it, and send it to the treasury."
  wilderness_ruins.0002.b:0 "The men who found it get a share of it."
@@ -61,7 +61,7 @@
 
  wilderness_ruins.0003.t:0 "Something Somebody Kept"
 
- wilderness_ruins.0003.desc:0 "It is not in the rubble. It is under it, in a space somebody made on purpose — a lined hollow with a lid on it, cut into the floor of what must have been the best room in the house.\n\nWhatever else these people lost when the walls came down, they did not lose this by accident. They put it somewhere safe and then never came back, which means they were not there to be asked.\n\nThe work gang has stopped pretending to work. They are standing in a ring around the hole, and they are waiting to see what you do with [gen_ruins_relic.GetName]."
+ wilderness_ruins.0003.desc:0 "The find is under the rubble, in a space made on purpose — a lined hollow with a lid on it, cut into the floor of what must have been the best room in the house.\n\nWhatever else these people lost when the walls came down, they did not lose this by accident. They put it somewhere safe and then never came back, which means they were not there to be asked.\n\nThe work gang has stopped pretending to work. They are standing in a ring around the hole, and they are waiting to see what you do with [gen_ruins_relic.GetName]."
 
  wilderness_ruins.0003.a:0 "It was safe under a floor for two hundred years. It will be safer with me."
  wilderness_ruins.0003.b:0 "It is metal and stones. Break it up and weigh it."
@@ -88,7 +88,7 @@
 
  wilderness_ruins.0005.t:0 "Nine Rungs Down"
 
- wilderness_ruins.0005.desc:0 "You are nine rungs down the ladder when the beam above the shaft mouth lets go.\n\nIt is only a glancing blow, and only because you had already begun to turn. The lantern goes on without you, bouncing off the steps all the way to the bottom, and lies there still burning beside whatever it was that caught the light.\n\nThey get you out in an hour. The men are very careful not to say anything at all on the way back up, and nobody looks at the hole, and nobody looks at you."
+ wilderness_ruins.0005.desc:0 "You are nine rungs down the ladder when the beam above the shaft mouth lets go.\n\nIt is only a glancing blow, and only because you had already begun to turn. The lantern goes on without you, bouncing off the steps all the way to the bottom, and lies there still burning beside whatever it was that caught the light.\n\nThey get you out in an hour. The men are silent the whole way back up, and they keep their eyes off the hole, and off you."
 
  wilderness_ruins.0005.a:0 "Fill it in. It has had its one chance at me."
  wilderness_ruins.0005.b:0 "Shore it properly and send the men down. I have paid for whatever is down there."

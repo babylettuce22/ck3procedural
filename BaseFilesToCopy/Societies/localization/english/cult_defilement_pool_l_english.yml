@@ -11,14 +11,14 @@
  cult.0910.desc_suspected:0 "\n\nPeople at home already whisper about you. They take the pilgrimage for penance, and some of them are relieved."
  cult.0912.c:0 "[cult_defilement_guest.GetFirstName] keeps the $cult_priests$ talking while I work."
  cult.0912.c.tt:0 "Careful and quick at once: the bigger result when you come home, and any trouble at the shrine can still be dealt with quietly. It is [cult_defilement_guest.GetFirstNameNoTooltip] the $cult_priests$ will remember"
- cult.0913.desc_covered:0 "\n\nBut one of the circle serves at this shrine, and has promised that whatever anyone sees here will not be followed up."
+ cult.0913.desc_covered:0 "\n\nBut one of the circle serves at this shrine, and has promised to bury any report that comes out of it."
  cult.0913.e:0 "Leave it to our friend at the shrine."
  cult.0913.f:0 "Let the blame fall on another pilgrim."
 
  # ---- cult.1101 ---------------------------------------------------------------------------------
 
  cult.1101.t:0 "A Companion on the Road"
- cult.1101.desc:0 "A pilgrim fell in beside you at first light and has not left your side since: [cult_defilement_pilgrim.GetFirstName], walking to [cult_defilement_county.GetNameNoTier] to give thanks for a harvest that did not fail. [cult_defilement_pilgrim.GetSheHe|U] has shared [cult_defilement_pilgrim.GetHerHis] bread with you twice, asked you nothing about yourself, and talks of [cult_faith.HighGodName] the way other people talk about the weather.\n\nNobody on this road looks twice at two pilgrims walking together."
+ cult.1101.desc:0 "A pilgrim fell in beside you at first light and has not left your side since: [cult_defilement_pilgrim.GetFirstName], walking to [cult_defilement_county.GetNameNoTier] to give thanks for a harvest that did not fail. [cult_defilement_pilgrim.GetSheHe|U] has shared [cult_defilement_pilgrim.GetHerHis] bread with you twice, asked you nothing about yourself, and talks of [cult_faith.HighGodName] the way other people talk about the weather.\n\nOn this road, two pilgrims walking together draw no second look."
  cult.1101.a:0 "Walk with [cult_defilement_pilgrim.GetHerHim]. I could not ask for a better disguise."
  cult.1101.b:0 "Tell [cult_defilement_pilgrim.GetHerHim] what the $cult_priests$ at the shrine are really like."
  cult.1101.b.doubts:0 "[cult_defilement_pilgrim.GetFirstNameNoTooltip] Goes Quiet"
@@ -54,7 +54,7 @@
  # ---- cult.1104 ---------------------------------------------------------------------------------
 
  cult.1104.t:0 "Robbers on the Road"
- cult.1104.desc:0 "Men with cudgels stepped out of the trees an hour short of the ford, and the pilgrims around you have gone down on their knees. The robbers want the offerings the faithful are carrying to [cult_defilement_county.GetNameNoTier], and whatever else anyone has.\n\nNobody here knows you are a lord. Nobody knows what else is in your pack."
+ cult.1104.desc:0 "Men with cudgels stepped out of the trees an hour short of the ford, and the pilgrims around you have gone down on their knees. The robbers want the offerings the faithful are carrying to [cult_defilement_county.GetNameNoTier], and whatever else they are carrying.\n\nTo them you are one more pilgrim. They do not know what else is in your pack."
  cult.1104.desc_guest:0 "\n\n[cult_defilement_guest.GetTitledFirstName] has a hand on [cult_defilement_guest.GetHerHis] knife and is watching you."
  cult.1104.a:0 "Fight them."
  cult.1104.a.won:0 "The Robbers Run"
@@ -127,11 +127,11 @@
  # ---- cult.1113 ---------------------------------------------------------------------------------
 
  cult.1113.t:0 "One of Us"
- cult.1113.desc_named:0 "[cult_defilement_contact.GetTitledFirstName], who serves [cult_defilement_county.GetHolder.GetTitledFirstName] here, found you at the well this morning and made the circle's sign with two fingers against [cult_defilement_contact.GetHerHis] cup. [cult_defilement_contact.GetSheHe|U] is one of the Faithless.\n\n[cult_defilement_contact.GetSheHe|U] has guessed what you came for, and offers to help. [cult_defilement_contact.GetSheHe|U] knows where the lay brothers sleep and which of them drink, and whatever anyone sees, [cult_defilement_contact.GetSheHe] can make sure nobody follows it up."
- cult.1113.desc_unnamed:0 "One of the lay brothers found you at the well this morning and made the circle's sign with two fingers against his cup. He is one of the Faithless, sworn years ago, and nobody here knows it.\n\nHe has guessed what you came for, and offers to help. He knows where the other brothers sleep and which of them drink, and whatever anyone sees, he can make sure nobody follows it up."
+ cult.1113.desc_named:0 "[cult_defilement_contact.GetTitledFirstName], who serves [cult_defilement_county.GetHolder.GetTitledFirstName] here, found you at the well this morning and made the circle's sign with two fingers against [cult_defilement_contact.GetHerHis] cup. [cult_defilement_contact.GetSheHe|U] is one of the Faithless.\n\n[cult_defilement_contact.GetSheHe|U] has guessed what you came for, and offers to help. [cult_defilement_contact.GetSheHe|U] knows where the lay brothers sleep and which of them drink, and if you are seen, [cult_defilement_contact.GetSheHe] can make sure it goes no further."
+ cult.1113.desc_unnamed:0 "One of the lay brothers found you at the well this morning and made the circle's sign with two fingers against his cup. He is one of the Faithless, sworn years ago, and the other brothers have never suspected.\n\nHe has guessed what you came for, and offers to help. He knows where they sleep and which of them drink, and if you are seen, he can make sure it goes no further."
  cult.1113.a:0 "Gladly, [cult_defilement_contact.GetFirstName]. Cover my tracks."
  cult.1113.a_unnamed:0 "Gladly, brother. Cover my tracks."
- cult.1113.a.tt:0 "#P Whatever is seen at the shrine, nobody follows it up:#! no witness and no extra exposure when you come home"
+ cult.1113.a.tt:0 "#P Anything seen at the shrine goes no further:#! no witness and no extra exposure when you come home"
  cult.1113.b:0 "Thank [cult_defilement_contact.GetHerHim], and keep [cult_defilement_contact.GetHerHim] out of it."
  cult.1113.b_unnamed:0 "Thank him, and keep him out of it."
  cult.1113.b.tt:0 "The lay brother goes back to his work"
@@ -155,7 +155,7 @@
  # ---- cult.1115 ---------------------------------------------------------------------------------
 
  cult.1115.t:0 "On Your Knees"
- cult.1115.desc:0 "It is late, and the shrine is full of the faithful praying by candlelight. You have knelt with them so often this week that your knees know the stone. Tonight you found you had been praying for some time before you noticed.\n\nNot the circle's words. The old ones, to [cult_faith.HighGodName], the ones you learned as a child. Nobody is watching you. Nobody would ever know."
+ cult.1115.desc:0 "It is late, and the shrine is full of the faithful praying by candlelight. You have knelt with them so often this week that your knees know the stone. Tonight you found you had been praying for some time before you noticed.\n\nNot the circle's words. The old ones, to [cult_faith.HighGodName], the ones you learned as a child. None of the circle is here tonight. They would never know."
  cult.1115.a:0 "Finish the prayer."
  cult.1115.b:0 "Say the circle's words instead, on the same breath."
  cult.1115.c:0 "Get up, and go out into the cold."
@@ -194,7 +194,7 @@
  # ---- cult.1119 ---------------------------------------------------------------------------------
 
  cult.1119.t:0 "The Offering Box"
- cult.1119.desc:0 "The offering box by the door of the [cult_faith.HouseOfWorship] is an old iron chest with a slot in the lid, and the pilgrims have been feeding it coins all week. The lay brother who empties it comes at dusk.\n\nFor an hour before that, nobody stands near it but you."
+ cult.1119.desc:0 "The offering box by the door of the [cult_faith.HouseOfWorship] is an old iron chest with a slot in the lid, and the pilgrims have been feeding it coins all week. The lay brother who empties it comes at dusk.\n\nFor an hour before that, you are the only one near it."
  cult.1119.a:0 "Empty it."
  cult.1119.a.unseen:0 "Nobody Sees"
  cult.1119.a.unseen.tt:0 "The lay brother finds the box empty and blames the last band of pilgrims"

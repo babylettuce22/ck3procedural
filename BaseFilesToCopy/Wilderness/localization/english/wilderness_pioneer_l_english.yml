@@ -31,7 +31,7 @@
  activity_stake_wilderness_predicted_cost:0 "Nothing in coin up front. The price is four winters and whoever does not come out of them."
  activity_stake_wilderness_conclusion_desc:0 "Either there is something here now, or there is not."
  TRAVEL_NAME_FOR_activity_stake_wilderness:0 "The Road Out"
- activity_stake_wilderness_desc:0 "There is no lord in this country and no road to it. That is the whole of its appeal.\n\nA company can be fed on the move indefinitely and owns nothing at the end of it. Stopping is the only thing that changes that — and stopping is the one thing this company has never done. Four winters, near enough, before there is anything here worth the name of a holding: the men will have to be held together, the ground will have to be cleared of whatever is on it, and nobody is coming if it goes wrong.\n\nAfter that it is land, and it is [ROOT.Char.GetSheHe]rs."
+ activity_stake_wilderness_desc:0 "There is no lord in this country and no road to it. That is the whole of its appeal.\n\nA company can be fed on the move indefinitely and owns nothing at the end of it. Stopping is the only thing that changes that — and stopping is the one thing this company has never done. Four winters, near enough, before there is anything here worth the name of a holding: the men will have to be held together, the ground will have to be cleared of whatever is on it, and if it goes wrong, there is no lord to send to for help.\n\nAfter that it is land, and it is [ROOT.Char.GetSheHe]rs."
  activity_stake_wilderness_province_desc:0 "Unclaimed country. No lord holds it, no road reaches it, and whatever is already living here was not consulted."
 
  stake_wilderness_intent:0 "Hold the Ground"
@@ -43,11 +43,11 @@
  # --- Why the button is grey -------------------------------------------------------------------
  pioneer_needs_a_company_tt:0 "At least #V [SCOPE.ScriptValue('pioneer_company_required')|0]#! of your followers are grown and able to work — you have #V [SCOPE.ScriptValue('pioneer_company_size')|0]#!"
  pioneer_already_staking_tt:0 "You are not already breaking ground somewhere"
- pioneer_must_be_wilderness_tt:0 "This is unclaimed wilderness, and nobody else has a party on it"
+ pioneer_must_be_wilderness_tt:0 "This is unclaimed wilderness, and no other party is staking it"
 
  # --- Modifiers ----------------------------------------------------------------------------------
  pioneer_breaking_ground:0 "Breaking Ground"
- pioneer_breaking_ground_desc:0 "Camped on unclaimed country, going nowhere, spending the season on ditches and roofs. Nobody hires a company that has stopped moving, and nobody sings about one either."
+ pioneer_breaking_ground_desc:0 "Camped on unclaimed country, going nowhere, spending the season on ditches and roofs. A company that has stopped moving gets no contracts, and no songs either."
  pioneer_broken:0 "Broke on the Frontier"
  pioneer_broken_desc:0 "Took a company into empty country and brought back fewer of them than went. Word of it travels further than the story does."
 
@@ -91,7 +91,7 @@
  # =====================================================================================
  wilderness_pioneer.0001:0 "Breaking Ground"
  wilderness_pioneer.0001.t:0 "The First Stake"
- wilderness_pioneer.0001.desc:0 "The carts are stopped, which they have not been in a long while, and the silence of that is doing something to everyone.\n\n[stake.GetName] is what the maps call this, though the maps are guessing. There is no road out and no road on. What there is: the treeline, the weather coming off it, and about four months before the ground goes hard.\n\nWhatever gets done first is the thing that decides how the winter goes. There is not time to do two of them."
+ wilderness_pioneer.0001.desc:0 "The carts are stopped, which they have not been in a long while, and the quiet is getting on everyone's nerves.\n\n[stake.GetName] is what the maps call this, though the maps are guessing. There is no road out and no road on. What there is: the treeline, the weather coming off it, and about four months before the ground goes hard.\n\nWhatever gets done first is the thing that decides how the winter goes. There is not time to do two of them."
  wilderness_pioneer.0001.a:0 "Dig in. The winter is the enemy."
  wilderness_pioneer.0001.b:0 "Every hand on the treeline. Clear it now or never."
  wilderness_pioneer.0001.c:0 "Send riders back down the road for what we lack."
@@ -105,7 +105,7 @@
  # =====================================================================================
  wilderness_pioneer.0011:0 "The Cold Coming"
  wilderness_pioneer.0011.t:0 "The Cold Coming"
- wilderness_pioneer.0011.desc:0 "It comes earlier here than it has any right to, and it comes from the direction nobody built against.\n\nThe stores were counted twice this week, which is how you know they will not do. There are #V [ROOT.Char.MakeScope.ScriptValue('pioneer_winters_left')|0]#! winters still to get through after this one, and this is the one being got through now.\n\nHold on the ground: #V [ROOT.Char.MakeScope.ScriptValue('pioneer_hold_display')|0]#!."
+ wilderness_pioneer.0011.desc:0 "It comes earlier here than it has any right to, and it comes from the side the shelters were not built to face.\n\nThe stores were counted twice this week, which is how you know they will not do. There are #V [ROOT.Char.MakeScope.ScriptValue('pioneer_winters_left')|0]#! winters still to get through after this one, and this is the one being got through now.\n\nHold on the ground: #V [ROOT.Char.MakeScope.ScriptValue('pioneer_hold_display')|0]#!."
  wilderness_pioneer.0011.a:0 "Buy it. There are trappers who will sell."
  wilderness_pioneer.0011.b:0 "Send the strongest out. There is game in there somewhere."
  wilderness_pioneer.0011.c:0 "Half rations, and everyone endures it."
@@ -119,7 +119,7 @@
  # =====================================================================================
  wilderness_pioneer.0012:0 "What Was Already Here"
  wilderness_pioneer.0012.t:0 "What Was Already Here"
- wilderness_pioneer.0012.desc:0 "The country was not empty. It was only unclaimed, which is a different word, and the difference has been coming closer to the ditch every night for a week.\n\nTwo of the outer shelters have been given up. Nobody goes past the treeline alone any more, and the men have started sleeping in their boots.\n\nHold on the ground: #V [ROOT.Char.MakeScope.ScriptValue('pioneer_hold_display')|0]#!."
+ wilderness_pioneer.0012.desc:0 "The country was unclaimed, which is not the same as empty, and whatever else lives here has been coming closer to the ditch every night for a week.\n\nTwo of the outer shelters have been given up. The men only go past the treeline in pairs now, and they have started sleeping in their boots.\n\nHold on the ground: #V [ROOT.Char.MakeScope.ScriptValue('pioneer_hold_display')|0]#!."
  wilderness_pioneer.0012.a:0 "Take the men out and finish it."
  wilderness_pioneer.0012.b:0 "Buy the problem away. Everything out here has a price."
  wilderness_pioneer.0012.c:0 "Wall up. They can have the outskirts."
@@ -140,7 +140,7 @@
 
  pioneer_promise_land_tt:0 "#bold Promise Them Land#!:\n• #P +22#! Hold, and no roll — a man will winter anywhere for a field of his own\n• #N The promise is real#!: when this place is finally a holding, they will come to collect, and what they are owed will have to come out of it"
  pioneer_pay_wages_tt:0 "#bold Pay Them#!:\n• A season's wages for a season's ditch-digging\n• #P +14#! Hold\n• Buys this year and only this year"
- pioneer_make_example_breakdown_tt:0 "#bold Make an Example#!:\n• #V [SCOPE.ScriptValue('pioneer_hold_company_chance')|0]%#! Chance It Silences the Rest (Martial, Intrigue, Dread)\n• #P Success#!: Nobody else says it (#P +18#! Hold, #P Dread#!)\n• #N Failure#!: It goes the other way (#N -16#! Hold, a follower disappears, Stress)"
+ pioneer_make_example_breakdown_tt:0 "#bold Make an Example#!:\n• #V [SCOPE.ScriptValue('pioneer_hold_company_chance')|0]%#! Chance It Silences the Rest (Martial, Intrigue, Dread)\n• #P Success#!: The grumbling stops (#P +18#! Hold, #P Dread#!)\n• #N Failure#!: It goes the other way (#N -16#! Hold, a follower disappears, Stress)"
 
  # =====================================================================================
  #  0020 — It held
@@ -157,7 +157,7 @@
  # =====================================================================================
  wilderness_pioneer.0030:0 "The Stake Fails"
  wilderness_pioneer.0030.t:0 "Nothing Held"
- wilderness_pioneer.0030.desc:0 "It is not one thing. It never is.\n\nThe stores went early, and after that everything cost more than it should have — the weather, the ground, the ones who left in the night and took a cart with them. By the thaw there were not enough hands to work what had been cleared, and clearing it again was a year nobody had.\n\nThe posts are still standing at [stake.GetName]. Somebody else will find them one day and wonder who put them there."
+ wilderness_pioneer.0030.desc:0 "It is not one thing. It never is.\n\nThe stores went early, and after that everything cost more than it should have — the weather, the ground, the ones who left in the night and took a cart with them. By the thaw there were not enough hands to work what had been cleared, and clearing it again would have taken a year the company did not have.\n\nThe posts are still standing at [stake.GetName]. Another company will find them one day and wonder who put them there."
  wilderness_pioneer.0030.a:0 "Then we move on. We are good at that."
 
  pioneer_failure_tt:0 "#N The stake is abandoned#! and [stake.GetName] goes back to the wild\n• #N Two of your followers do not leave with you#!\n• #N You are marked by it for ten years#!\n• The gold is gone; nothing bars you from trying again elsewhere"

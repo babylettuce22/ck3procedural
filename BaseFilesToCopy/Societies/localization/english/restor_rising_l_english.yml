@@ -21,12 +21,12 @@
  restor_restore_the_crown_effect_tt:0 "You become ruler of #high $restor_crown_name$#!, and $restor_society_name$ come out of hiding"
 
  restor_give_to_the_cause_decision:0 "Give to the Cause"
- restor_give_to_the_cause_decision_desc:0 "A rising needs gold long before it needs soldiers. Send some to the heir of House $restor_house_name$, quietly."
+ restor_give_to_the_cause_decision_desc:0 "A rising needs gold long before it needs soldiers. Send some to the heir of House $restor_house_name$, in secret."
  restor_give_to_the_cause_decision_tooltip:0 "Send 100 gold to the heir of House $restor_house_name$."
  restor_give_to_the_cause_decision_confirm:0 "Send the gold"
 
  restor_reward_the_faithful_decision:0 "Reward the Faithful"
- restor_reward_the_faithful_decision_desc:0 "The people who kept faith with your house through the years in the dark are still at your court and in your realm. Honour them where everyone can see it."
+ restor_reward_the_faithful_decision_desc:0 "The people who kept faith with your house through the years in the dark are still at your court and in your realm. Honour them in front of the court."
  restor_reward_the_faithful_decision_tooltip:0 "Honour every member of $restor_society_name_public$."
  restor_reward_the_faithful_decision_confirm:0 "Honour them"
  restor_reward_the_faithful_effect_tt:0 "Every member of the order thinks better of you, gains #P 25#! favour and rises in standing"
@@ -34,7 +34,7 @@
  # ---- restor.0601-0604 --------------------------------------------------------------------------
 
  restor.0601.t:0 "The Old Name"
- restor.0601.desc:0 "Word is coming back from the old lands of $restor_crown_name$. In market squares and alehouses, people have started talking about House $restor_house_name$ again, and not always quietly.\n\nIt is not an army. It is a start. A year ago nobody outside the Sworn would have said [restor_pretender.GetFirstNameNoTooltip]'s name out loud."
+ restor.0601.desc:0 "Word is coming back from the old lands of $restor_crown_name$. In market squares and alehouses, people have started talking about House $restor_house_name$ again, some of them loudly.\n\nTalk will not win a war, but it is a start. A year ago only the Sworn would have said [restor_pretender.GetFirstNameNoTooltip]'s name out loud."
  restor.0601.a:0 "Good. Keep it quiet a while longer."
  restor.0601.a.tt:0 "Support stands at #high 25#!. At #high 40#!, [restor_pretender.GetFirstNameNoTooltip] can raise the standard."
 
@@ -50,7 +50,7 @@
  restor.0603.a:0 "Soon."
 
  restor.0604.t:0 "A Crown on the Wrong Head"
- restor.0604.desc:0 "[restor_usurper.GetTitledFirstName] has had [restor_usurper.GetSheHe] crowned ruler of $restor_crown_name$.\n\nThe crown the Sworn have kept faith with for all these years sits on a stranger's head. Nobody needs to explain what that means. The heir of House $restor_house_name$ will not be crowned by creating the kingdom now. The kingdom will have to be taken."
+ restor.0604.desc:0 "[restor_usurper.GetTitledFirstName] has had [restor_usurper.GetSheHe] crowned ruler of $restor_crown_name$.\n\nThe crown the Sworn have kept faith with for all these years sits on a stranger's head. The heir of House $restor_house_name$ will not be crowned by creating the kingdom now. The kingdom will have to be taken."
  restor.0604.a:0 "Then we take it from [restor_usurper.GetHerHim]."
  restor.0604.a.tt:0 "When the standard is raised, [restor_pretender.GetFirstNameNoTooltip] will claim the crown itself."
 

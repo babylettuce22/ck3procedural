@@ -15,14 +15,14 @@
  # ---- restor.1001 -------------------------------------------------------------------------------
 
  restor.1001.t:0 "Riders on the Road"
- restor.1001.desc:0 "[restor_late.GetTitledFirstName] reaches your hall a day after everyone else, mud to the knees, and asks for the doors to be barred behind [restor_late.GetHerHim]. On the last stretch of road, [restor_late.GetSheHe] says, a rider kept the same pace behind [restor_late.GetHerHim] for an hour, never closer and never further away.\n\nIt may have been nothing. A man going the same way."
+ restor.1001.desc:0 "[restor_late.GetTitledFirstName] reaches your hall a day after the others, mud to the knees, and asks for the doors to be barred behind [restor_late.GetHerHim]. On the last stretch of road, [restor_late.GetSheHe] says, a rider kept the same pace behind [restor_late.GetHerHim] for an hour, never closer and never further away.\n\nIt may only have been a man going the same way."
  restor.1001.a:0 "Send two of my men back down the road."
  restor.1001.a.empty:0 "The Road Was Empty"
- restor.1001.a.empty.tt:0 "Your men rode as far as the ford and back, and saw nobody"
+ restor.1001.a.empty.tt:0 "Your men rode as far as the ford and back. The road was empty"
  restor.1001.a.caught:0 "The Rider Is Found"
  restor.1001.a.caught.tt:0 "Your men found the rider at an inn and kept him drinking until morning. Whatever he saw, he is no longer sure of it"
  restor.1001.a.lost:0 "The Rider Got Away"
- restor.1001.b:0 "Bar the doors. Whoever it was has seen a house and nothing more."
+ restor.1001.b:0 "Bar the doors. Whoever it was has only seen a house."
  restor.1001.c:0 "You should have come by the back roads, [restor_late.GetFirstNameNoTooltip]."
 
  # ---- restor.1002 -------------------------------------------------------------------------------
@@ -49,13 +49,13 @@
  restor.1003.a.loose.tt:0 "It was not treason, only wine and a loose tongue. But [restor_suspect.GetSheHe] said more than [restor_suspect.GetSheHe] should have, and now the Sworn know what"
  restor.1003.a.walks:0 "[restor_suspect.GetFirstNameNoTooltip] Walks Out"
  restor.1003.b:0 "Say nothing. Have [restor_suspect.GetHerHim] watched once the Gathering is over."
- restor.1003.b.tt:0 "In a month or two, your watchers will tell you what [restor_suspect.GetTitledFirstName] does when [restor_suspect.GetSheHe] thinks nobody is looking"
+ restor.1003.b.tt:0 "In a month or two, your watchers will tell you what [restor_suspect.GetTitledFirstName] does when [restor_suspect.GetSheHe] thinks [restor_suspect.GetSheHe] is alone"
  restor.1003.c:0 "I trust [restor_suspect.GetFirstNameNoTooltip] as I trust you. Drop it."
 
  # ---- restor.1004 -------------------------------------------------------------------------------
 
  restor.1004.t:0 "The Heir Among Us"
- restor.1004.desc:0 "[restor_pretender.GetTitledFirstName] has come to the Gathering in person, against the advice of everyone who knew. The Sworn keep glancing at the heir of House $restor_house_name$ across your table. Some of them have never seen [restor_pretender.GetHerHim] before.\n\nBefore the evening is out, [restor_pretender.GetSheHe] asks you quietly whether [restor_pretender.GetSheHe] might say a few words to the hall."
+ restor.1004.desc:0 "[restor_pretender.GetTitledFirstName] has come to the Gathering in person, against the advice of those who knew. The Sworn keep glancing at the heir of House $restor_house_name$ across your table. Some of them have never seen [restor_pretender.GetHerHim] before.\n\nBefore the evening is out, [restor_pretender.GetSheHe] takes you aside and asks whether [restor_pretender.GetSheHe] might say a few words to the hall."
  restor.1004.a:0 "Let the heir speak to them."
  restor.1004.b:0 "Better that fewer of them see your face, [restor_pretender.GetFirstNameNoTooltip]."
  restor.1004.c:0 "I will kneel to [restor_pretender.GetHerHim] first, so that they all see it."
@@ -63,14 +63,14 @@
  # ---- restor.1005 -------------------------------------------------------------------------------
 
  restor.1005.t:0 "A Servant at the Door"
- restor.1005.desc:0 "Your steward has caught one of the household servants crouched outside the door of the hall, while the Sworn were talking about the heir. The servant swears to have heard nothing, and was only waiting to be called with more wine.\n\nNobody believes that."
+ restor.1005.desc:0 "Your steward has caught one of the household servants crouched outside the door of the hall, while the Sworn were talking about the heir. The servant swears to have heard nothing, and was only waiting to be called with more wine.\n\nYour steward does not believe it."
  restor.1005.a:0 "Pay for the servant's silence."
  restor.1005.a.quiet:0 "The Servant Keeps Quiet"
- restor.1005.a.quiet.tt:0 "The servant takes the money, and nobody in the town hears a word"
+ restor.1005.a.quiet.tt:0 "The servant takes the money, and the story never reaches the town"
  restor.1005.a.talks:0 "The Servant Talks Anyway"
  restor.1005.b:0 "Make it clear what happens to servants who talk."
  restor.1005.b.quiet:0 "Too Frightened to Talk"
- restor.1005.b.quiet.tt:0 "The servant goes back to the kitchens white-faced, and says nothing to anyone"
+ restor.1005.b.quiet.tt:0 "The servant goes back to the kitchens white-faced, and holds their tongue"
  restor.1005.b.runs:0 "The Servant Runs"
  restor.1005.c:0 "Ask the servant what the family thought of the old kings."
  restor.1005.c.loyal:0 "An Old Loyalty"
@@ -89,7 +89,7 @@
  # ---- restor.1007 -------------------------------------------------------------------------------
 
  restor.1007.t:0 "A Letter from the Heir"
- restor.1007.desc:0 "A rider you do not know brings a letter to your gate and will give it to nobody but you. The seal is plain, but the hand is [restor_pretender.GetTitledFirstName]'s. The heir of House $restor_house_name$ knows the Sworn are meeting under your roof, and has written to all of them."
+ restor.1007.desc:0 "A rider you do not know brings a letter to your gate and will give it only to you. The seal is plain, but the hand is [restor_pretender.GetTitledFirstName]'s. The heir of House $restor_house_name$ knows the Sworn are meeting under your roof, and has written to all of them."
  restor.1007.a:0 "Read it aloud to the hall."
  restor.1007.b:0 "Read it to myself, then burn it."
  restor.1007.c:0 "Keep it. A letter in the heir's own hand is worth a great deal."
@@ -103,7 +103,7 @@
  restor.1008.a.tt:0 "[restor_newcomer.GetTitledFirstName] is sworn to $restor_society_name$"
  restor.1008.b:0 "Send [restor_newcomer.GetHerHim] home, with a warning."
  restor.1008.b.quiet:0 "[restor_newcomer.GetFirstNameNoTooltip] Keeps Quiet"
- restor.1008.b.quiet.tt:0 "[restor_newcomer.GetFirstNameNoTooltip] goes home and says nothing about the faces in your hall"
+ restor.1008.b.quiet.tt:0 "[restor_newcomer.GetFirstNameNoTooltip] goes home and keeps quiet about the faces in your hall"
  restor.1008.b.talks:0 "[restor_newcomer.GetFirstNameNoTooltip] Talks"
  restor.1008.c:0 "[restor_sponsor.GetFirstNameNoTooltip] can wait in the yard with [restor_newcomer.GetHerHim] until morning."
 
@@ -143,7 +143,7 @@
  restor.1011.b:0 "Move the meetings to the cellar, and stop the riders coming and going."
  restor.1011.c:0 "Invite the stranger to dine with us, and see who flinches."
  restor.1011.c.good:0 "A Pleasant Evening"
- restor.1011.c.good.tt:0 "The stranger eats well, hears about nothing but hunting, and leaves the next morning"
+ restor.1011.c.good.tt:0 "The stranger eats well, hears only about hunting, and leaves the next morning"
  restor.1011.c.bad:0 "The Stranger Studied Every Face"
 
  # ---- restor.1012 -------------------------------------------------------------------------------
@@ -165,7 +165,7 @@
  restor.1013.desc:0 "An old man from one of the villages of [restor_home_county.GetName] has come to your gate, and will not leave until he has seen you. The word in the villages, he says, is that the old king's people are meeting in your hall. He wants to know if it is true that the heir of House $restor_house_name$ is coming back.\n\nHe asks loudly. Your guards are listening."
  restor.1013.a:0 "Tell him yes, and tell him to tell the others."
  restor.1013.b:0 "Tell him he has been listening to fools."
- restor.1013.b.tt:0 "The old man goes home, and the villages hear nothing from you"
+ restor.1013.b.tt:0 "The old man goes home, and the villages hear no more from you"
  restor.1013.c:0 "Give him bread and a place by the fire, and no answer either way."
 
  # ---- restor.1014 -------------------------------------------------------------------------------
@@ -197,7 +197,7 @@
  # ---- restor.1022 -------------------------------------------------------------------------------
 
  restor.1022.t:0 "By the Fire"
- restor.1022.desc:0 "Late at night you find yourself by the fire with [restor_elder.GetTitledFirstName], and nobody else awake."
+ restor.1022.desc:0 "Late at night you find yourself by the fire with [restor_elder.GetTitledFirstName], and the rest of the house asleep."
  restor.1022.desc_heir:0 " The heir of House $restor_house_name$ asks how you came to be sworn, and seems to want the real answer."
  restor.1022.desc_keeper:0 " The Keeper asks how you came to be sworn, and seems to want the real answer."
  restor.1022.a:0 "Tell [restor_elder.GetHerHim] everything I have done for the cause."
@@ -228,9 +228,9 @@
  # ---- restor.1030 -------------------------------------------------------------------------------
 
  restor.1030.t:0 "The Watchers Report"
- restor.1030.desc_clean:0 "The people you set to watch [restor_suspect.GetTitledFirstName] after the Gathering have come back. For two months [restor_suspect.GetSheHe] went nowhere, met nobody, and wrote to nobody but [restor_suspect.GetHerHis] steward.\n\nWhatever [restor_suspect.GetSheHe] was doing at that inn, it was not selling the Sworn."
- restor.1030.desc_loose:0 "The people you set to watch [restor_suspect.GetTitledFirstName] after the Gathering have come back. [restor_suspect.GetSheHe|U] is no informer, but [restor_suspect.GetSheHe] drinks, and when [restor_suspect.GetSheHe] drinks [restor_suspect.GetSheHe] talks about the old kings to anyone who will listen.\n\nSomebody has to tell [restor_suspect.GetHerHim] to stop."
- restor.1030.desc_gone:0 "The people you set to watch the suspect after the Gathering have come back with nothing to watch. The one you had them follow is dead, or no longer one of the Sworn.\n\nThey return what is left of the money."
+ restor.1030.desc_clean:0 "The people you set to watch [restor_suspect.GetTitledFirstName] after the Gathering have come back. For two months [restor_suspect.GetSheHe] stayed at home, had no visitors, and wrote only to [restor_suspect.GetHerHis] steward.\n\nWhatever [restor_suspect.GetSheHe] was doing at that inn, it was not selling the Sworn."
+ restor.1030.desc_loose:0 "The people you set to watch [restor_suspect.GetTitledFirstName] after the Gathering have come back. [restor_suspect.GetSheHe|U] is no informer, but [restor_suspect.GetSheHe] drinks, and when [restor_suspect.GetSheHe] drinks [restor_suspect.GetSheHe] talks about the old kings to whoever is drinking with [restor_suspect.GetHerHim].\n\n[restor_suspect.GetSheHe|U] will have to be told to stop."
+ restor.1030.desc_gone:0 "The people you set to watch the suspect after the Gathering have come back early. The one you had them follow is dead, or no longer one of the Sworn.\n\nThey return what is left of the money."
  restor.1030.a:0 "Tell [restor_suspect.GetHerHim] to stop, and tell the Sworn why."
  restor.1030.b:0 "Good. Nobody needs to know I asked."
  restor.1030.c:0 "So be it."

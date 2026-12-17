@@ -39,7 +39,7 @@
  restor_shelter_heir_quiet_tt:0 "Nobody outside the Sworn takes any notice"
  restor_grant_heir_seat_quiet_tt:0 "The handover passes quietly"
  restor_silence_witness_choice_tt:0 "You choose how it is done: gold, threats, or an accident"
- restor_power_silenced_tt:0 "[restor_witness.GetFirstNameNoTooltip] can never expose the Sworn whose secrets [restor_witness.GetSheHe] knows, and each of them loses #P 5#! exposure. Nobody can be made to forget, only to keep quiet."
+ restor_power_silenced_tt:0 "[restor_witness.GetFirstNameNoTooltip] can never expose the Sworn whose secrets [restor_witness.GetSheHe] knows, and each of them loses #P 5#! exposure. [restor_witness.GetSheHe|U] still knows the secrets, but will not use them."
  restor_expel_grudge_tt:0 "[restor_expelled.GetFirstNameNoTooltip] may go quietly, or go to the usurper with every name [restor_expelled.GetSheHe] knows"
 
  # ---- restor.0401-0405: Carry the Heir's Letter ------------------------------------------------
@@ -50,7 +50,7 @@
  restor.0401.a.tt:0 "[restor_letter_lord.GetFirstNameNoTooltip] will listen if the Sworn offer [restor_letter_lord.GetHerHim] the oath in the next five years"
 
  restor.0402.t:0 "No Answer"
- restor.0402.desc:0 "[restor_letter_lord.GetTitledFirstName] took [restor_pretender.GetTitledFirstName]'s letter, thanked your rider, fed him, and sent him home the next morning with nothing to carry back.\n\nNobody was arrested and nothing was burned. [restor_letter_lord.GetSheHe|U] has simply not decided that House $restor_house_name$ is worth the risk. Not yet."
+ restor.0402.desc:0 "[restor_letter_lord.GetTitledFirstName] took [restor_pretender.GetTitledFirstName]'s letter, thanked your rider, fed him, and sent him home the next morning with no answer.\n\nThe letter was not burned and the rider was not arrested. [restor_letter_lord.GetSheHe|U] has simply not decided that House $restor_house_name$ is worth the risk. Not yet."
  restor.0402.a:0 "Then we will give [restor_letter_lord.GetHerHim] more reasons."
 
  restor.0403.t:0 "The Letter Is Handed Over"
@@ -71,12 +71,12 @@
  # ---- restor.0410-0412: Forge the Old Charters --------------------------------------------------
 
  restor.0410.t:0 "The Charters Hold"
- restor.0410.desc:0 "The charters are finished: a grant from the old kings of $restor_crown_name$, under the old royal seal, giving [restor_forged_title.GetNameNoTier] to House $restor_house_name$ for ever. The ink has been aged, the wax is the right colour, and two old clerks have sworn they remember the originals.\n\nNobody who has seen them doubts them. [restor_pretender.GetTitledFirstName] now has a claim on [restor_forged_title.GetNameNoTier] that [restor_forge_victim.GetTitledFirstName] cannot laugh off."
+ restor.0410.desc:0 "The charters are finished: a grant from the old kings of $restor_crown_name$, under the old royal seal, giving [restor_forged_title.GetNameNoTier] to House $restor_house_name$ for ever. The ink has been aged, the wax is the right colour, and two old clerks have sworn they remember the originals.\n\nThey would fool most clerks.[restor_pretender.GetTitledFirstName] now has a claim on [restor_forged_title.GetNameNoTier] that [restor_forge_victim.GetTitledFirstName] cannot laugh off."
  restor.0410.a:0 "Put them somewhere safe."
  restor.0410.a.tt:0 "[restor_pretender.GetFirstNameNoTooltip] has a #high pressed claim#! on [restor_forged_title.GetName]"
 
  restor.0411.t:0 "The Charters Are Doubted"
- restor.0411.desc:0 "The charters giving [restor_forged_title.GetNameNoTier] to House $restor_house_name$ have been shown around, and not everyone is convinced. [restor_forge_victim.GetTitledFirstName]'s clerks say the seal is wrong and the hand is too new.\n\nThey cannot prove it. The claim stands, but [restor_pretender.GetTitledFirstName] will have to press it before anyone fights for it."
+ restor.0411.desc:0 "The charters giving [restor_forged_title.GetNameNoTier] to House $restor_house_name$ have been shown around, and not everyone is convinced. [restor_forge_victim.GetTitledFirstName]'s clerks say the seal is wrong and the hand is too new.\n\nThey cannot prove it. The claim stands, but it will take more than a charter to win [restor_forged_title.GetNameNoTier]."
  restor.0411.a:0 "A weak claim is still a claim."
  restor.0411.a.tt:0 "[restor_pretender.GetFirstNameNoTooltip] has an #high unpressed claim#! on [restor_forged_title.GetName]"
 
@@ -91,7 +91,7 @@
  restor.0420.a:0 "Make [restor_pretender.GetHerHim] welcome."
 
  restor.0421.t:0 "Talk of a Guest"
- restor.0421.desc:0 "[restor_pretender.GetTitledFirstName] is settled at your court, but people have noticed. A guest who is never introduced, never goes hunting, and is always somewhere else when visitors come is exactly the kind of guest people talk about.\n\nThe talk has reached [restor_usurper.GetTitledFirstName]'s people. Nobody has come asking questions yet."
+ restor.0421.desc:0 "[restor_pretender.GetTitledFirstName] is settled at your court, but people have noticed. A guest who is never introduced, never goes hunting, and is always somewhere else when visitors come is exactly the kind of guest people talk about.\n\nThe talk has reached [restor_usurper.GetTitledFirstName]'s people. They have not come asking questions yet."
  restor.0421.a:0 "Let them talk. [restor_pretender.GetSheHe|U] stays."
 
  # ---- restor.0430-0432: Grant the Heir a Seat --------------------------------------------------
@@ -106,7 +106,7 @@
  restor.0431.a:0 "Now [restor_pretender.GetSheHe] can build."
 
  restor.0432.t:0 "A Grant Noticed"
- restor.0432.desc:0 "You have given [restor_granted_county.GetName] to [restor_pretender.GetTitledFirstName], and the heir of House $restor_house_name$ holds land again.\n\nIt did not go unnoticed. [restor_usurper.GetTitledFirstName]'s people want to know why you would give a county to an exile with a dangerous name. So far, nobody has given them a good answer."
+ restor.0432.desc:0 "You have given [restor_granted_county.GetName] to [restor_pretender.GetTitledFirstName], and the heir of House $restor_house_name$ holds land again.\n\nIt did not go unnoticed. [restor_usurper.GetTitledFirstName]'s people want to know why you would give a county to an exile with a dangerous name. So far, they have not had a good answer."
  restor.0432.a:0 "I'll think of one."
 
  # ---- restor.0440-0443: Silence a Witness ------------------------------------------------------
@@ -146,7 +146,7 @@
  restor.0450.b.tt:0 "Every one of the Sworn you know gains #N 10#! exposure, and [restor_expeller.GetFirstNameNoTooltip] will not forgive it"
 
  restor.0451.t:0 "Gone Quietly"
- restor.0451.desc:0 "[restor_expelled.GetTitledFirstName] has read your message and done as [restor_expelled.GetSheHe] was told. [restor_expelled.GetSheHe|U] has not written to any of the Sworn, and nobody has seen [restor_expelled.GetHerHim] near anyone who matters.\n\nPeople who go quietly sometimes stay quiet."
+ restor.0451.desc:0 "[restor_expelled.GetTitledFirstName] has read your message and done as [restor_expelled.GetSheHe] was told. [restor_expelled.GetSheHe|U] has not written to any of the Sworn, and has kept away from court.\n\nWith luck, [restor_expelled.GetSheHe] will stay quiet."
  restor.0451.a:0 "Good. Keep an eye on [restor_expelled.GetHerHim] all the same."
 
  restor.0452.t:0 "Gone to the Enemy"

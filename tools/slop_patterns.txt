@@ -1,0 +1,126 @@
+# Slop patterns for tools/slopcheck.py
+#
+# One pattern per line:   category | regex
+# Matching is case-insensitive, on loc text after scopes/$keys$/formatting are
+# replaced by a plain name ("Aldo"). \b word boundaries are your job.
+#
+# A pattern is only *counted against us* when we use it more often per word than
+# vanilla CK3 does; the report shows both rates. So it is fine to list things
+# vanilla also says now and then: the baseline sorts that out.
+#
+# Sources: the usual LLM-fiction tells (EQ-Bench Slop Score's idea of over-used
+# words, the "fiction tells" and Claude-mannerism packs people publish), written
+# from memory, not copied. Add freely.
+
+# ---- Words models reach for ----
+word | \btapestr(y|ies)\b
+word | \btestament to\b
+word | \bdelv(e|es|ed|ing)\b
+word | \bintricate(ly)?\b
+word | \bpalpable\b
+word | \bunwavering\b
+word | \bmyriad\b
+word | \bsymphony\b
+word | \bcacophony\b
+word | \bkaleidoscope\b
+word | \bethereal\b
+word | \bliminal\b
+word | \blabyrinthine\b
+word | \benigmatic\b
+word | \binexorabl[ey]\b
+word | \bindelibl[ey]\b
+word | \bineffabl[ey]\b
+word | \bvisceral\b
+word | \bprofound(ly)?\b
+word | \bnuanced?\b
+word | \bmultifaceted\b
+word | \bpivotal\b
+word | \bparamount\b
+word | \bunderscor(e|es|ed|ing)\b
+word | \bembark(s|ed|ing)?\b
+word | \bfoster(s|ed|ing)?\b
+word | \bbolster(s|ed|ing)?\b
+word | \bresonat(e|es|ed|ing)\b
+word | \breverberat(e|es|ed|ing)\b
+word | \bbittersweet\b
+word | \bnestled\b
+word | \bbustling\b
+word | \bvibrant\b
+word | \bbeacon of\b
+word | \binterplay\b
+word | \bjuxtapos
+word | \bever-(present|shifting|changing|watchful)\b
+word | \bdappled\b
+word | \betched\b
+word | \bunspoken\b
+word | \blinger(s|ed|ing)?\b
+word | \bpetrichor\b
+word | \bozone\b
+
+# ---- Stock images and gestures ----
+image | \b(the )?air (was |is |grew |hung )?(thick|heavy) with\b
+image | \bhangs? (heavy )?in the air\b|\bhung (heavy )?in the air\b
+image | \bweight of (his|her|their|its|the) (words|gaze|silence|decision|choice|crown)\b
+image | \ba (flicker|glint|hint|ghost|trace) of\b
+image | \b(eyes|gaze) (glinting|gleaming|sparkling|narrowing|hardening)\b
+image | \bglint in (his|her|their) eyes?\b
+image | \bbarely (above|more than) a whisper\b
+image | \bwhispers? of\b
+image | \bechoe?s? of\b
+image | \bshivers? (down|up) (his|her|their|your) spine\b
+image | \bbreath (he|she|they|you) (didn't|did not) know\b
+image | \bsteel(s|ed|ing) (himself|herself|themselves|yourself)\b
+image | \bjaw (tightens|tightened|clenched|set)\b
+image | \bknuckles (white|whitening)\b
+image | \bsilence (stretches|stretched|settles|settled|falls|fell)\b
+image | \ba long moment\b
+image | \bfor a (long )?(moment|heartbeat|beat)\b
+image | \bshadows? (danced|dance|lengthen|lengthened|stretched)\b
+image | \b(crackling|flickering) (fire|hearth|torch|candle)
+image | \bquiet (strength|dignity|determination|resolve|confidence|authority)\b
+image | \bgrim (determination|resolve)\b
+image | \bsomething (shifted|shifts|changed|stirred|broke) (in|between)\b
+image | \bthe (very )?fabric of\b
+image | \b(woven|weaves?|weaving) (into|through|together)\b
+image | \bdance (of|between)\b
+
+# ---- Abstract hedges and framing ----
+frame | \ba (sense|mix|mixture) of\b
+frame | \bequal parts\b
+frame | \bsomething (like|akin to|close to)\b
+frame | \bakin to\b
+frame | \bthe (kind|sort) of \w+ (that|who|which)\b
+frame | \ba (particular|certain) kind of\b
+frame | \b(serves?|served) as a reminder\b|\ba reminder that\b
+frame | \bno small (feat|thing|measure|matter)\b
+frame | \bnot (un\w+)\b
+frame | \bat the heart of\b
+frame | \bin the grand scheme\b
+frame | \b(only|merely|just) the beginning\b
+frame | \bnavigat(e|es|ed|ing) the\b
+frame | \b(political|shifting) landscape\b
+frame | \bwhich is to say\b
+frame | \bin a way that\b
+frame | \bgenuine(ly)?\b
+frame | \bquietly\b
+frame | \bsomehow\b
+frame | \bperhaps\b
+
+# ---- Sentence shapes ----
+shape | \bnot (just|only|merely|simply) [^.;!?]{1,60}?[,;—] but\b
+shape | \b(isn't|wasn't|is not|was not) [^.;!?]{1,40}?[.;—,] (it's|it is|it was|this is)\b
+shape | \b(it's|it is|it was) not [^.;!?]{1,40}? (that|which) \w+[.;,]
+shape | \bno \w+, no \w+(, (just|only)| —)\b
+shape | \band yet\b
+shape | ;
+
+# ---- Our own tics, found by the over-used-words table (2026-12-16) ----
+# "nobody" ran ~70x vanilla's rate and "somebody" ~300x: the sweeping
+# "nobody has / and nobody" cadence models fall into.
+tic | \bnobody\b
+tic | \bsomebody\b
+tic | \banyone\b
+tic | \beveryone\b
+tic | \bnothing\b
+shape | —
+shape | \s--\s

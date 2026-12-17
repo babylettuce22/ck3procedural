@@ -28,13 +28,13 @@
  restor_root_out_the_sworn_decision_desc:0 "Somewhere in your realm are people sworn to put House $restor_house_name$ back on the throne of $restor_crown_name$. Pay informers, open letters, search houses, and make them afraid. The ones who have been careless will be found first."
  restor_root_out_the_sworn_decision_tooltip:0 "Search your realm for members of $restor_society_name$."
  restor_root_out_the_sworn_decision_confirm:0 "Start the search"
- restor_root_out_the_sworn_effect_tt:0 "Every member of $restor_society_name$ in your realm gains #P 10#! exposure\nThe most exposed of them is #high named to you#!, and you choose what to do about them\nIf nobody sworn is in your realm, the search finds nothing"
+ restor_root_out_the_sworn_effect_tt:0 "Every member of $restor_society_name$ in your realm gains #P 10#! exposure\nThe most exposed of them is #high named to you#!, and you choose what to do about them\nIf none of the Sworn live in your realm, the search turns up empty"
 
  # ---- restor.0300 -------------------------------------------------------------------------------
 
  restor.0300.t:0 "People Are Asking Questions"
- restor.0300.desc:0 "Your steward says a stranger was in the kitchens last week, asking where you ride to when you go out without an escort. Two days later a merchant asked the same thing at the gate.\n\nSomebody has started to wonder about you, and [restor_usurper.GetTitledFirstName]'s people pay well for that kind of wondering. For now there is only talk. But talk is how secrets get found. If a spymaster goes looking, there is now something to find."
- restor.0300.desc_nousurper:0 "Your steward says a stranger was in the kitchens last week, asking where you ride to when you go out without an escort. Two days later a merchant asked the same thing at the gate.\n\nSomebody has started to wonder about you. For now there is only talk. But talk is how secrets get found. If a spymaster goes looking, there is now something to find."
+ restor.0300.desc:0 "Your steward says a stranger was in the kitchens last week, asking where you ride to when you go out without an escort. Two days later a merchant asked the same thing at the gate.\n\nPeople have started to wonder about you, and [restor_usurper.GetTitledFirstName]'s people pay well for that kind of wondering. For now there is only talk. But talk is how secrets get found. If a spymaster goes looking, there is now something to find."
+ restor.0300.desc_nousurper:0 "Your steward says a stranger was in the kitchens last week, asking where you ride to when you go out without an escort. Two days later a merchant asked the same thing at the gate.\n\nPeople have started to wonder about you. For now there is only talk. But talk is how secrets get found. If a spymaster goes looking, there is now something to find."
  restor.0300.a:0 "I'll keep my head down."
  restor.0300.a.tt:0 "Exposure falls a little every year on its own, faster if you are #high patient#!, #high deceitful#! or #high paranoid#!, or good at #high intrigue#!.\nAt #N 25#! you are highly suspect, and [restor_usurper.GetFirstNameNoTooltip] will be told your name."
  restor.0300.a.tt_nousurper:0 "Exposure falls a little every year on its own, faster if you are #high patient#!, #high deceitful#! or #high paranoid#!, or good at #high intrigue#!.\nAt #N 25#! you are highly suspect, and whoever rules the old kingdom's land will be told your name."
@@ -43,10 +43,10 @@
  # ---- restor.0302 -------------------------------------------------------------------------------
 
  restor.0302.t:0 "A Suspected Traitor"
- restor.0302.desc:0 "It is no longer just talk in the kitchens. People at your own table are careful what they say in front of you, and a friend has quietly warned you that your name has been written down.\n\nIt will reach [restor_usurper.GetTitledFirstName] within days. What [restor_usurper.GetSheHe] does about it is up to [restor_usurper.GetHerHim]: watch you, send for you, or wait for proof.\n\nThe Sworn have heard it too. They keep a little more distance now, and your standing among them has fallen."
- restor.0302.desc_nousurper:0 "It is no longer just talk in the kitchens. People at your own table are careful what they say in front of you, and a friend has quietly warned you that your name has been written down.\n\nNobody holds the crown of $restor_crown_name$ to act on it yet. Whoever does next will have your name waiting for them.\n\nThe Sworn have heard it too. They keep a little more distance now, and your standing among them has fallen."
+ restor.0302.desc:0 "It is no longer just talk in the kitchens. People at your own table are careful what they say in front of you, and a friend has warned you in private that your name has been written down.\n\nIt will reach [restor_usurper.GetTitledFirstName] within days. What [restor_usurper.GetSheHe] does about it is up to [restor_usurper.GetHerHim]: watch you, send for you, or wait for proof.\n\nThe Sworn have heard it too. They keep a little more distance now, and your standing among them has fallen."
+ restor.0302.desc_nousurper:0 "It is no longer just talk in the kitchens. People at your own table are careful what they say in front of you, and a friend has warned you in private that your name has been written down.\n\nThe crown of $restor_crown_name$ has no holder yet to act on it. Whoever takes it next will have your name waiting for them.\n\nThe Sworn have heard it too. They keep a little more distance now, and your standing among them has fallen."
  restor.0302.a:0 "No more letters. No more meetings."
- restor.0302.a.tt:0 "Nothing changes now, but nothing new is added either. Exposure falls a little each year on its own."
+ restor.0302.a.tt:0 "Your exposure stays where it is for now, and falls a little each year on its own."
  restor.0302.b:0 "Pay the ones who talk the most to stop. (50 gold)"
  restor.0302.c:0 "Tell the Keeper I'm out."
  restor.0302.c.tt:0 "You #N leave $restor_society_name$#!. Your exposure, your favour and any secret about the oath go with it."
@@ -56,7 +56,7 @@
  restor.0301.t:0 "Everyone Knows"
  restor.0301.desc_inside:0 "It is out. By the end of the week half the realm knows that you are sworn to $restor_society_name$ and plotting to put House $restor_house_name$ back on the throne of $restor_crown_name$.\n\nYou live under [restor_usurper.GetTitledFirstName]'s rule, and to [restor_usurper.GetHerHim] this is treason. [restor_usurper.GetSheHe|U] now has every right to throw you in prison, and [restor_usurper.GetSheHe] knows it.\n\nYou have days, not weeks, to decide what to do."
  restor.0301.desc_outside:0 "It is out. By the end of the week everyone who matters knows that you are sworn to $restor_society_name$ and plotting to put House $restor_house_name$ back on the throne of $restor_crown_name$.\n\nYou do not live under [restor_usurper.GetTitledFirstName]'s rule, so [restor_usurper.GetSheHe] cannot lawfully arrest you. But [restor_usurper.GetSheHe] knows your name now, and so does everyone who would like to please [restor_usurper.GetHerHim]."
- restor.0301.desc_nousurper:0 "It is out. By the end of the week everyone who matters knows that you are sworn to $restor_society_name$ and plotting to put House $restor_house_name$ back on the throne of $restor_crown_name$.\n\nNobody holds the old crown to punish you for it. But people will remember, and so will whoever takes it next."
+ restor.0301.desc_nousurper:0 "It is out. By the end of the week everyone who matters knows that you are sworn to $restor_society_name$ and plotting to put House $restor_house_name$ back on the throne of $restor_crown_name$.\n\nThe old crown has no holder yet to punish you for it. But people will remember, and so will whoever takes it next."
  restor.0301.a:0 "It's a lie, and I'll say so to anyone who asks."
  restor.0301.a.success:0 "Half the Court Believes You"
  restor.0301.a.failure:0 "Nobody Believes You"
@@ -79,7 +79,7 @@
  # ---- restor.0305 -------------------------------------------------------------------------------
 
  restor.0305.t:0 "Proof"
- restor.0305.desc:0 "Your spymaster lays a bundle of letters on your table. They are in [restor_found_member.GetTitledFirstName]'s hand, and they leave no doubt: [restor_found_member.GetSheHe] is sworn to $restor_society_name$ and works to put House $restor_house_name$ on the throne of $restor_crown_name$.\n\nNobody else knows yet. You can tell the world, keep this to yourself and use it, or offer [restor_found_member.GetHerHim] a way out in exchange for the names of the others."
+ restor.0305.desc:0 "Your spymaster lays a bundle of letters on your table. They are in [restor_found_member.GetTitledFirstName]'s hand, and they leave no doubt: [restor_found_member.GetSheHe] is sworn to $restor_society_name$ and works to put House $restor_house_name$ on the throne of $restor_crown_name$.\n\nOnly you and your spymaster know. You can tell the world, keep this to yourself and use it, or offer [restor_found_member.GetHerHim] a way out in exchange for the names of the others."
  restor.0305.a:0 "Show everyone what [restor_found_member.GetSheHe] is."
  restor.0305.b:0 "Keep the letters. [restor_found_member.GetSheHe|U] will do as I say from now on."
  restor.0305.b.nohook_tt:0 "You already hold something over [restor_found_member.GetFirstNameNoTooltip]. The letters go in the strongbox with it."
@@ -93,8 +93,8 @@
  restor.0306.t:0 "A Traitor Named"
  restor.0306.desc_crowned:0 "The whole realm knows it now: [restor_exposed_member.GetTitledFirstName] is sworn to $restor_society_name$, who want House $restor_house_name$ back on the throne of $restor_crown_name$. The crown they mean is the one on your head.\n\n"
  restor.0306.desc_uncrowned:0 "The whole realm knows it now: [restor_exposed_member.GetTitledFirstName] is sworn to $restor_society_name$, who want House $restor_house_name$ back on the throne of $restor_crown_name$. The old kingdom's land they mean to take back is land that answers to you, $restor_seat_name$ first of all.\n\n"
- restor.0306.desc_prisoner:0 "[restor_exposed_member.GetSheHe|U] is already in your prison. Everyone is watching to see what you do with [restor_exposed_member.GetHerHim]."
- restor.0306.desc_inside:0 "[restor_exposed_member.GetSheHe|U] lives in your realm, and plotting against you is treason. You can have [restor_exposed_member.GetHerHim] arrested. Everyone is watching to see what you do."
+ restor.0306.desc_prisoner:0 "[restor_exposed_member.GetSheHe|U] is already in your prison. The court is waiting to see what you do with [restor_exposed_member.GetHerHim]."
+ restor.0306.desc_inside:0 "[restor_exposed_member.GetSheHe|U] lives in your realm, and plotting against you is treason. You can have [restor_exposed_member.GetHerHim] arrested. The court is waiting to see what you do."
  restor.0306.desc_outside:0 "[restor_exposed_member.GetSheHe|U] lives outside your realm, where you cannot arrest [restor_exposed_member.GetHerHim]. But you can still say what [restor_exposed_member.GetSheHe] is, and what happens to [restor_exposed_member.GetHerHim] if [restor_exposed_member.GetSheHe] ever comes within reach."
  restor.0306.a:0 "Arrest [restor_exposed_member.GetHerHim]."
  restor.0306.b:0 "Declare [restor_exposed_member.GetHerHim] a traitor and an outlaw."
@@ -104,7 +104,7 @@
  restor.0306.c.forswears_tt:0 "[restor_exposed_member.GetFirstNameNoTooltip] leaves $restor_society_name$"
  restor.0306.c.keeps:0 "[restor_exposed_member.GetFirstNameNoTooltip] Stays Sworn"
  restor.0306.d:0 "Make an example of [restor_exposed_member.GetHerHim]."
- restor.0306.d.tt:0 "Your men search the houses of everyone who knew [restor_exposed_member.GetFirstNameNoTooltip]: every other member of $restor_society_name$ in your realm gains #P 5#! exposure."
+ restor.0306.d.tt:0 "Your men search the houses of [restor_exposed_member.GetFirstNameNoTooltip]'s friends: every other member of $restor_society_name$ in your realm gains #P 5#! exposure."
 
  # ---- restor.0307 -------------------------------------------------------------------------------
 
@@ -128,7 +128,7 @@
  # ---- restor.0312 -------------------------------------------------------------------------------
 
  restor.0312.t:0 "The Search"
- restor.0312.desc:0 "[restor_hunter.GetTitledFirstName] has set [restor_hunter.GetHerHis] people loose on the realm to look for $restor_society_name$. Letters are being opened on the road. A friend's house was searched two nights ago, and your own servants are being asked questions by strangers.\n\nNobody has come for you yet. You can stop everything and go quiet until it passes, but the Sworn will have to manage without you for a while."
+ restor.0312.desc:0 "[restor_hunter.GetTitledFirstName] has set [restor_hunter.GetHerHis] people loose on the realm to look for $restor_society_name$. Letters are being opened on the road. A friend's house was searched two nights ago, and your own servants are being asked questions by strangers.\n\nThey have not come for you yet. You can stop everything and go quiet until it passes, but the Sworn will have to manage without you for a while."
  restor.0312.a:0 "Go quiet. No letters, no meetings, until this is over."
  restor.0312.b:0 "Carry on. They're guessing."
 
@@ -147,7 +147,7 @@
  # ---- restor.0321 -------------------------------------------------------------------------------
 
  restor.0321.t:0 "The Old Songs"
- restor.0321.desc:0 "At a wedding feast in $restor_seat_name$, the old seat of the kings of $restor_crown_name$, the musicians played the songs of House $restor_house_name$. Nobody stopped them. By the end of the night the whole hall was singing, and someone had paid for the wine.\n\nIt was a feast, not a rising. But the people of $restor_seat_name$ have not forgotten who used to rule them."
+ restor.0321.desc:0 "At a wedding feast in $restor_seat_name$, the old seat of the kings of $restor_crown_name$, the musicians played the songs of House $restor_house_name$. The host let them play. By the end of the night the whole hall was singing, and someone had paid for the wine.\n\nIt was a feast, not a rising. But the people of $restor_seat_name$ have not forgotten who used to rule them."
  restor.0321.a:0 "Fine the hall that let them sing."
  restor.0321.a.tt:0 "The old loyalties in $restor_seat_name$ are put down, for now."
  restor.0321.b:0 "Let them sing. They're only songs."
@@ -182,8 +182,8 @@
 
  restor.0324.t:0 "A Toast at Your Table"
  restor.0324.desc:0 "The wine had gone round several times when [restor_mark.GetTitledFirstName] stood up and raised [restor_mark.GetHerHis] cup "to the true king." A few people laughed. A few people drank. Most looked at you.\n\n"
- restor.0324.desc_crowned:0 "[restor_mark.GetSheHe|U] sat down again as if [restor_mark.GetSheHe] had said nothing unusual. You wear the crown of $restor_crown_name$, so maybe [restor_mark.GetSheHe] meant you. Maybe not."
- restor.0324.desc_uncrowned:0 "[restor_mark.GetSheHe|U] sat down again as if [restor_mark.GetSheHe] had said nothing unusual. Nobody at your table wears a crown. Everyone in the hall knew which king [restor_mark.GetSheHe] meant."
+ restor.0324.desc_crowned:0 "[restor_mark.GetSheHe|U] sat down again and went on eating. You wear the crown of $restor_crown_name$, so maybe [restor_mark.GetSheHe] meant you. Maybe not."
+ restor.0324.desc_uncrowned:0 "[restor_mark.GetSheHe|U] sat down again and went on eating. There is no crowned head at your table, and the whole hall knew which king [restor_mark.GetSheHe] meant."
  restor.0324.a:0 "Ask [restor_mark.GetHerHim], in front of everyone, which king [restor_mark.GetSheHe] means."
  restor.0324.a.success:0 "[restor_mark.GetFirstNameNoTooltip] Stumbles Over the Answer"
  restor.0324.a.failure:0 "[restor_mark.GetFirstNameNoTooltip] Laughs It Off"
@@ -203,7 +203,7 @@
  # ---- restor.0331 -------------------------------------------------------------------------------
 
  restor.0331.t:0 "The Meeting Place Is Watched"
- restor.0331.desc:0 "The Sworn are meeting at the usual place next week. This morning a friend sent word that two men have been drinking in the inn across the road for three days, and never seem to get drunk.\n\nFinding a new place means messages to everyone, and the Keeper will not thank you for the trouble. Not going means letting the others down."
+ restor.0331.desc:0 "The Sworn are meeting at the usual place next week. This morning a friend sent word that two men have been drinking in the inn across the road for three days, and never seem to get drunk.\n\nFinding a new place means a round of messages, and the Keeper will not thank you for the trouble. Not going means letting the others down."
  restor.0331.a:0 "Find a new place, and tell everyone."
  restor.0331.b:0 "Go anyway. I'll use the back door."
  restor.0331.b.success:0 "The Meeting Goes Unnoticed"

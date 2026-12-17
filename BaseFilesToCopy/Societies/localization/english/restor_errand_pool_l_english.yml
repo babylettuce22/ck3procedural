@@ -39,7 +39,7 @@
  # ---- restor.1103 -------------------------------------------------------------------------------
 
  restor.1103.t:0 "The Song at the Inn"
- restor.1103.desc:0 "The inn at the edge of [restor_errand_county.GetNameNoTier] is full tonight. Late in the evening an old man by the fire starts to sing, and the room goes quiet to listen. It is a song about the last king of $restor_crown_name$ and the day his banner came down, and it has not been sung openly for years.\n\nNobody stops him. A few people are singing along under their breath."
+ restor.1103.desc:0 "The inn at the edge of [restor_errand_county.GetNameNoTier] is full tonight. Late in the evening an old man by the fire starts to sing, and the room goes quiet to listen. It is a song about the last king of $restor_crown_name$ and the day his banner came down, and it has not been sung openly for years.\n\nThe innkeeper lets him sing. A few people are singing along under their breath."
  restor.1103.a:0 "I know the words. I'll sing with him."
  restor.1103.b:0 "Pay him to sing it again, louder."
  restor.1103.b.success:0 "The Whole Room Sings"
@@ -78,7 +78,7 @@
  # ---- restor.1106 -------------------------------------------------------------------------------
 
  restor.1106.t:0 "Fellow Travellers"
- restor.1106.desc:0 "For two days you have shared the road into [restor_errand_county.GetNameNoTier] with a party of pilgrims. The oldest of them, a woman with a stick and a loud voice, tells anyone who will listen that her father saw the last king of $restor_crown_name$ crowned, and that it rained, and that nobody minded.\n\nNobody looks twice at a party of pilgrims."
+ restor.1106.desc:0 "For two days you have shared the road into [restor_errand_county.GetNameNoTier] with a party of pilgrims. The oldest of them, a woman with a stick and a loud voice, tells the whole road that her father saw the last king of $restor_crown_name$ crowned, and that it rained, and that the crowd stayed to cheer all the same.\n\nSoldiers on the road rarely look twice at pilgrims."
  restor.1106.a:0 "We'll travel with them, at their pace."
  restor.1106.b:0 "Ask her to tell it again, slowly."
  restor.1106.c:0 "Give them alms and ride on."
@@ -86,7 +86,7 @@
  # ---- restor.1107 -------------------------------------------------------------------------------
 
  restor.1107.t:0 "Letters in the Saddlebag"
- restor.1107.desc:0 "There is a patrol on the road ahead, stopping travellers and going through their bags. Nobody is being arrested. Nobody is being hurried, either."
+ restor.1107.desc:0 "There is a patrol on the road ahead, stopping travellers and going through their bags. So far they have let every traveller go, but they are taking their time over each one."
  restor.1107.desc_keeper:0 "\n\nIn your saddlebag are letters from [restor_keeper.GetTitledFirstName] to the Sworn in [restor_errand_county.GetNameNoTier], with names in them."
  restor.1107.desc_plain:0 "\n\nIn your saddlebag are letters for the Sworn in [restor_errand_county.GetNameNoTier], with names in them."
  restor.1107.a:0 "Burn them now, before we reach the patrol."
@@ -156,7 +156,7 @@
  # ---- restor.1115 -------------------------------------------------------------------------------
 
  restor.1115.t:0 "The Empty Mill"
- restor.1115.desc:0 "You were to meet one of the Sworn at the mill outside [restor_errand_county.GetNameNoTier] at dusk: a miller's son who took the oath years ago and has been the society's eyes here ever since.\n\nDusk came and went. The mill is dark. Nobody has come."
+ restor.1115.desc:0 "You were to meet one of the Sworn at the mill outside [restor_errand_county.GetNameNoTier] at dusk: a miller's son who took the oath years ago and has been the society's eyes here ever since.\n\nDusk came and went, and the mill is dark. The miller's son has not come."
  restor.1115.a:0 "We'll wait another day."
  restor.1115.a.comes:0 "He Comes at Last"
  restor.1115.a.comes.tt:0 "He was only being careful, and he has news"
@@ -173,7 +173,7 @@
  # ---- restor.1116 -------------------------------------------------------------------------------
 
  restor.1116.t:0 "A Second County"
- restor.1116.desc:0 "A boy rides in from [restor_errand_second_county.GetNameNoTier] with a message. The people there have heard that someone has come from House $restor_house_name$, and they want to know why nobody has come to them."
+ restor.1116.desc:0 "A boy rides in from [restor_errand_second_county.GetNameNoTier] with a message. The people there have heard that someone has come from House $restor_house_name$, and they want to know when someone will come to them too."
  restor.1116.a:0 "I'll go myself."
  restor.1116.b:0 "[restor_errand_companion.GetFirstNameNoTooltip], you go. Take the back roads."
  restor.1116.c:0 "Tell them to wait. Their turn will come."
@@ -184,7 +184,7 @@
  restor.1117.t:0 "The Proclamation"
  restor.1117.desc_usurper:0 "A crier in the market square of [restor_errand_county.GetNameNoTier] is reading out a proclamation from [restor_usurper.GetTitledFirstName]:"
  restor.1117.desc_lord:0 "A crier in the market square of [restor_errand_county.GetNameNoTier] is reading out a proclamation from [restor_errand_lord.GetTitledFirstName]:"
- restor.1117.desc:0 " a reward for news of anyone who speaks for House $restor_house_name$, and a rope for anyone who hides them. When he is done, he nails it to the well.\n\nThe crowd listens without a sound. Somebody near the back spits."
+ restor.1117.desc:0 " a reward for news of anyone who speaks for House $restor_house_name$, and a rope for anyone who hides them. When he is done, he nails it to the well.\n\nThe crowd listens without a sound. A man near the back spits."
  restor.1117.a:0 "Tear it down tonight."
  restor.1117.b:0 "Pay the crier to lose it."
  restor.1117.b.success:0 "The Proclamation Is Lost"
@@ -215,7 +215,7 @@
  # ---- restor.1120 -------------------------------------------------------------------------------
 
  restor.1120.t:0 "The Sergeant's Test"
- restor.1120.desc:0 "The old soldier the village sends you to fought for the people of $restor_crown_name$ when he was young, and his sons want to fight too. Before he lets them follow anyone, he wants to see whether that someone can use a sword.\n\nHe has two blunted blades and a patch of trampled grass behind his house."
+ restor.1120.desc:0 "The old soldier the village sends you to fought for the people of $restor_crown_name$ when he was young, and his sons want to fight too. Before he lets them follow you, he wants to see whether you can use a sword.\n\nHe has two blunted blades and a patch of trampled grass behind his house."
  restor.1120.a:0 "I'll fight you myself."
  restor.1120.a.success:0 "You Win the Bout"
  restor.1120.a.failure:0 "He Puts You on Your Back"
@@ -228,7 +228,7 @@
  # ---- restor.1121 -------------------------------------------------------------------------------
 
  restor.1121.t:0 "The Headman's Doubt"
- restor.1121.desc:0 "The headman of the largest village in [restor_errand_county.GetNameNoTier] has listened to all of it. Then he asks the question you hoped nobody would: what did House $restor_house_name$ ever do for his village, and what will it do if it comes back?"
+ restor.1121.desc:0 "The headman of the largest village in [restor_errand_county.GetNameNoTier] has listened to all of it. Then he asks the question you had hoped to avoid: what did House $restor_house_name$ ever do for his village, and what will it do if it comes back?"
  restor.1121.a:0 "It will take no more than the old kings took."
  restor.1121.b:0 "Here is something for your village now."
  restor.1121.c:0 "Let me tell you what the old kings did."
@@ -238,7 +238,7 @@
  # ---- restor.1122 -------------------------------------------------------------------------------
 
  restor.1122.t:0 "Names for Sale"
- restor.1122.desc:0 "A thin man sits down across from you in a tavern in [restor_errand_county.GetNameNoTier] and says, very quietly, that he knows who in the county is paid to report on strangers. For twenty gold you can have their names."
+ restor.1122.desc:0 "A thin man sits down across from you in a tavern in [restor_errand_county.GetNameNoTier] and leans close to say that he knows who in the county is paid to report on strangers. For twenty gold you can have their names."
  restor.1122.a:0 "Twenty gold. Here."
  restor.1122.a.success:0 "Good Names"
  restor.1122.a.failure:0 "The Names Are Wrong"

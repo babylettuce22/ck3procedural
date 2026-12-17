@@ -36,7 +36,7 @@
  #
  # common/modifiers/00_ruins_modifiers.txt. What a holder gets for paying at 0005.
  ruin_reprieve:0 "Held Together By Hand"
- ruin_reprieve_desc:0 "Somebody with authority decided this county was not going to be lost, and is spending accordingly. The mills are being repaired, the wages are being paid on time, and the men who would have left this spring have been given a reason not to."
+ ruin_reprieve_desc:0 "Its lord has refused to let this county empty, and is paying to keep it. The mills are being repaired, wages are paid on time, and the men who meant to leave this spring have been given a reason to stay."
 
  # ---- 0005, the last chance ----
  #
@@ -71,7 +71,7 @@
  # can be resettled). It used to be mood only and charged prestige with no choice; the prestige now
  # sits on 0005's decline option, where it shows before the click.
  gen_ruins.0010.t:0 "[gen_ruin_target.GetNameNoTier] Is Abandoned"
- gen_ruins.0010.desc:0 "The last families have left [gen_ruin_target.GetNameNoTier]. No army took it. People simply went, a few at a time, to kin elsewhere or to whatever town would take them, and nobody came to replace them.\n\n#N You no longer hold [gen_ruin_target.GetNameNoTier].#! Its [county_prosperity|E] is gone, its land has gone back to the wild, and only ruins are left standing. Nobody holds it now.\n\nIt can be settled again. Whoever colonises it will have to clear the ruins first, and may find something worth having among them."
+ gen_ruins.0010.desc:0 "The last families have left [gen_ruin_target.GetNameNoTier]. No army took it. People simply went, a few at a time, to kin elsewhere or to whatever town would take them, and no new settlers came in their place.\n\n#N You no longer hold [gen_ruin_target.GetNameNoTier].#! Its [county_prosperity|E] is gone, its land has gone back to the wild, and only ruins are left standing. It has no lord now.\n\nIt can be settled again. Whoever colonises it will have to clear the ruins first, and may find something worth having among them."
  gen_ruins.0010.a:0 "We should have done more, sooner."
 
  # ---- What the lords above are told ----
@@ -89,7 +89,7 @@
  # mechanic ruins counties for reasons a vassal often could not have fixed, and a toast that called
  # it negligence would be wrong about half the time it fired.
  gen_ruin_vassal_loss_toast:0 "A County Is Lost"
- gen_ruin_vassal_loss_toast_desc:0 "[gen_ruin_lost_county.GetName], held in your realm by [gen_ruin_lost_holder.GetTitledFirstName], has emptied. No army took it. The last families went out over a season, to kin elsewhere or to whatever town would have them, and nobody came to take their place. What is left is walls, and the road in will be gone within a generation.\n\nIt is not [gen_ruin_lost_holder.GetHerHis] any more, and it is not yours."
+ gen_ruin_vassal_loss_toast_desc:0 "[gen_ruin_lost_county.GetName], held in your realm by [gen_ruin_lost_holder.GetTitledFirstName], has emptied. No army took it. The last families went out over a season, to kin elsewhere or to whatever town would have them, and no new settlers came to take their place. What is left is walls, and the road in will be gone within a generation.\n\nIt is not [gen_ruin_lost_holder.GetHerHis] any more, and it is not yours."
 
  # ---- 9000, the debug console ----
  #
