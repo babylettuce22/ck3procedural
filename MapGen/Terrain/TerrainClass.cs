@@ -173,6 +173,7 @@ public static class TerrainClassifier
         float hills = LandPercentile(elevation, landMask, 1.0 - HillShareOfLand);
         float mountains = LandPercentile(elevation, landMask, 1.0 - MountainShareOfLand);
         float marsh = LandPercentile(climate.AnnualMm, landMask, WetlandShareOfLand);
+        double steppeRange = climate.SteppeRangeLine(landMask);
 
         Console.WriteLine($"  terrain thresholds: hills {hills:F0}, mountains {mountains:F0}, " +
                           $"wetland rainfall {marsh:F0} mm");
@@ -353,6 +354,12 @@ public static class TerrainClassifier
                 result[i] = stated
                     ? AzgaarBiome.Terrain(biome, nForest, dryness)
                     : Koppen.Terrain(zone, nForest, dryness);
+
+                // Continental grassland is steppe whatever its Koppen letter, as vanilla paints it.
+                // Deserts keep their bare cores; the polar classes never get here as grass.
+                if (!stated && result[i] is not (TerrainClass.Desert or TerrainClass.Arctic or TerrainClass.Jungle) &&
+                    climate.IsSteppeClimate(i, nForest, steppeRange))
+                    result[i] = TerrainClass.Steppe;
             }
         });
 

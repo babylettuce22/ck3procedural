@@ -104,6 +104,54 @@ public sealed class ClimateField
         return line <= 0 ? double.PositiveInfinity : Math.Max(0, annual) / line;
     }
 
+    /// <summary>
+    /// True where the climate reads as continental grassland: among the most seasonal of this
+    /// map's temperate land, a mild year, and only modest rain. Vanilla paints its steppe there
+    /// whatever Koppen calls it: under its steppe provinces the circulation model, run on Earth,
+    /// gives Dfa/b 41%, cold desert 24%, Mediterranean 17% and BSk only 14%, so BSk alone paints a
+    /// third of vanilla's steppe in the wrong places.
+    ///
+    /// The seasonal swing is ranked within the map (<paramref name="rangeLine"/>, from
+    /// <see cref="SteppeRangeLine"/>) rather than held to Earth's degrees: generated continents
+    /// are far smaller than Eurasia, and on h121 no pixel at all had Earth's steppe winters and
+    /// summers together. Fitted on vanilla's flat provinces: F1 0.36 against 0.15 for BSk alone,
+    /// 7.9% of them steppe against vanilla's 5.7%. <paramref name="fray"/> (0..1, the forest
+    /// mosaic noise) moves the rain edge so the grass breaks into forest-steppe instead of
+    /// following a contour. Only for the circulation model: band-model worlds keep their terrain.
+    /// </summary>
+    public bool IsSteppeClimate(int index, double fray, double rangeLine)
+    {
+        if (Months is null) return false;
+        var (warmer, _) = LocalDeparture(index);
+        double mean = MeanC[index] + warmer;
+        if (mean <= SteppeMeanLowC || mean >= SteppeMeanHighC) return false;
+        if (WarmC[index] - ColdC[index] <= rangeLine) return false;
+        return Dryness(index) < SteppeDryness + (0.5 - fray) * SteppeDrynessFray;
+    }
+
+    /// <summary>
+    /// The seasonal swing (warmest minus coldest month) that only the most continental
+    /// <see cref="SteppeRangeShare"/> of this map's temperate land exceeds: land neither polar
+    /// (warmest month 10 C or more) nor tropical (coldest under 18 C), with a mean of 0-20 C.
+    /// Infinite for the band model, so nothing qualifies.
+    /// </summary>
+    public double SteppeRangeLine(byte[] landMask)
+    {
+        if (Months is null) return double.PositiveInfinity;
+        var swings = new List<float>();
+        for (int i = 0; i < landMask.Length; i += 7)
+        {
+            if (landMask[i] == 0 || WarmC[i] < 10 || ColdC[i] >= 18 || MeanC[i] <= 0 || MeanC[i] >= 20) continue;
+            swings.Add(WarmC[i] - ColdC[i]);
+        }
+        if (swings.Count == 0) return double.PositiveInfinity;
+        swings.Sort();
+        return swings[(int)Math.Min(swings.Count - 1, swings.Count * (1 - SteppeRangeShare))];
+    }
+
+    private const double SteppeRangeShare = 0.2, SteppeMeanLowC = 2, SteppeMeanHighC = 15;
+    private const double SteppeDryness = 2.0, SteppeDrynessFray = 0.5;
+
     /// <summary>Degrees from the equator at which the year has a full warm and cold half.</summary>
     public const double SeasonalLatitudeDeg = 10.0;
 
