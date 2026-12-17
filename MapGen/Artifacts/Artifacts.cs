@@ -246,6 +246,11 @@ public sealed class ArtifactMap
             for (int i = 0; i < targetCount; i++)
             {
                 var artRng = new Rng((int)(cfg.Seed ^ county.Index ^ 0x3D7F ^ (i * 7177)));
+
+                // Descriptions draw from their own stream, so rewording them never moves a name,
+                // a stat or a provenance date drawn from artRng.
+                var proseRng = Rng.For(cfg.Seed, 0x7A0E, county.Index, i);
+
                 // Two ways to be legendary: being the world's fated bearer, or rolling it.
                 //
                 // The roll is scaled by standing for the same reason the fated draw is weighted.
@@ -278,7 +283,7 @@ public sealed class ArtifactMap
                 }
 
                 var look = Compose(
-                    category, rarity, culture, faith, primaryTitle, firstName, taken, artRng, forgedWeapons);
+                    category, rarity, culture, faith, primaryTitle, firstName, taken, artRng, proseRng, forgedWeapons);
 
                 // Redraw the category rather than fill a slot twice. The draw is per-artifact and
                 // knows nothing about its siblings, so a ruler with three or four pieces can roll
@@ -295,7 +300,7 @@ public sealed class ArtifactMap
                         headline: i == 0, holy: sacred.Contains(county), artRng);
 
                     look = Compose(
-                        category, rarity, culture, faith, primaryTitle, firstName, taken, artRng, forgedWeapons);
+                        category, rarity, culture, faith, primaryTitle, firstName, taken, artRng, proseRng, forgedWeapons);
                 }
 
                 // Still nowhere to put it, so this ruler simply owns less. An emperor draws four
@@ -379,6 +384,7 @@ public sealed class ArtifactMap
                 for (int c = 0; c < court.Count; c++)
                 {
                     var artRng = new Rng((int)(cfg.Seed ^ county.Index ^ 0x6C07 ^ (c * 4409)));
+                    var proseRng = Rng.For(cfg.Seed, 0x7A0E, county.Index, 100 + c);
                     var category = court[c];
 
                     // A hall's treasure is drawn at the same standing as its owner's strongbox: a
@@ -388,7 +394,7 @@ public sealed class ArtifactMap
                     var (quality, wealth) = Roll(rarity, artRng);
 
                     var look = Compose(
-                        category, rarity, culture, faith, primaryTitle, firstName, taken, artRng, forgedWeapons);
+                        category, rarity, culture, faith, primaryTitle, firstName, taken, artRng, proseRng, forgedWeapons);
 
                     // A hall has one throne. The relic sits on a pedestal, of which there are four,
                     // so only the throne can collide here — but it is checked the same way rather
@@ -801,16 +807,24 @@ public sealed class ArtifactMap
 
     private static readonly List<string> Taken =
     [
-        "It did not come into this house by inheritance, and the house it came from has not forgotten which one it is.",
-        "It changed hands in a bad year, and the family it left has counted the years since.",
-        "Its present owners did not commission it. They took it, and they display it deliberately.",
+        "It came to its present owners by force, and the family that lost it still asks for it back.",
+        "It was taken in war, and the family it was taken from still counts it as theirs.",
+        "Its present owners did not commission it. They took it, and they make a point of displaying it.",
+        "It was carried off in a raid, and its old owners have tried more than once to recover it.",
+        "It arrived as plunder, and its present owners prefer not to discuss how they came by it.",
+        "It was won in war, and its present owners still keep the list of what else was taken with it.",
     ];
 
+    // These picks are on the artifact's own stream, but a pick is one draw however long the list,
+    // so either bank can grow without moving any later draw.
     private static readonly List<string> Ancient =
     [
-        "It is older than the line that holds it, and has outlasted every hand it has passed through.",
-        "No one now living remembers it being made; the earliest owner anyone can name inherited it too.",
-        "It has been handed down long enough that the family treats holding it as a qualification for rule.",
+        "It is older than the family that now holds it.",
+        "Its maker is not remembered, and the earliest owner on record inherited it.",
+        "It has been handed down for so long that the family counts it as part of the inheritance, like the land.",
+        "It was already old when the present ruling family first owned it.",
+        "Records of it go back further than records of the family that holds it.",
+        "Its earliest owners are known only as a list of names in an old inventory.",
     ];
 
     /// <summary>The deceased head of a house this one has fallen out with, or null.</summary>
@@ -852,33 +866,36 @@ public sealed class ArtifactMap
 
     private static ArtifactLook Compose(
         ArtifactCategory category, ArtifactRarity rarity, Culture culture, Faith faith,
-        Title primaryTitle, string firstName, HashSet<string> taken, Rng rng,
+        Title primaryTitle, string firstName, HashSet<string> taken, Rng rng, Rng prose,
         IReadOnlyList<WeaponAsset>? forgedWeapons)
     {
-        bool legendary = rarity == ArtifactRarity.Illustrious;
-
         switch (category)
         {
             case ArtifactCategory.SovereignJewels:
-                return Sovereign(legendary, culture, faith, primaryTitle, firstName, taken, rng);
+                return Sovereign(rarity, culture, faith, primaryTitle, firstName, taken, rng, prose);
 
             case ArtifactCategory.MartialRelics:
-                return Martial(rarity, culture, primaryTitle, firstName, taken, rng, forgedWeapons);
+                return Martial(rarity, culture, primaryTitle, firstName, taken, rng, prose, forgedWeapons);
 
             case ArtifactCategory.SacredScriptures:
-                return Sacred(legendary, culture, faith, primaryTitle, firstName, taken, rng);
+                return Sacred(rarity, culture, faith, primaryTitle, firstName, taken, rng, prose);
 
             case ArtifactCategory.CourtRelic:
-                return CourtRelic(legendary, culture, faith, primaryTitle, firstName, taken, rng);
+                return CourtRelic(rarity, culture, faith, primaryTitle, firstName, taken, rng, prose);
 
             case ArtifactCategory.CourtThrone:
-                return CourtThrone(legendary, culture, primaryTitle, firstName, taken, rng);
+                return CourtThrone(rarity, culture, primaryTitle, firstName, taken, rng, prose);
 
             case ArtifactCategory.ScholarlyWorks:
             default:
-                return Scholarly(legendary, culture, primaryTitle, firstName, taken, rng);
+                return Scholarly(rarity, culture, primaryTitle, firstName, taken, rng, prose);
         }
     }
+
+    /// <summary>The description, and for a legendary its legend and the line that explains its
+    /// signature modifier, in that order: what it is, what is said of it, what it does.</summary>
+    private static string Describe(string body, bool legendary, Func<string> legend, string clause)
+        => legendary ? $"{body} {legend()} {clause}" : body;
 
     // ---------------------------------------------------------------------------------------
     // Court artifacts
@@ -904,9 +921,10 @@ public sealed class ArtifactMap
     private static readonly List<string> ThroneNouns = ["Throne", "Seat", "Chair", "High Seat"];
 
     private static ArtifactLook CourtRelic(
-        bool legendary, Culture culture, Faith faith, Title primaryTitle, string firstName,
-        HashSet<string> taken, Rng rng)
+        ArtifactRarity rarity, Culture culture, Faith faith, Title primaryTitle, string firstName,
+        HashSet<string> taken, Rng rng, Rng prose)
     {
+        bool legendary = rarity == ArtifactRarity.Illustrious;
         var (fields, clause) = legendary ? Signature(SacredFlourishes, SacredBase, rng) : (null, "");
         string place = primaryTitle.Name;
         string creed = faith.Name;
@@ -917,24 +935,26 @@ public sealed class ArtifactMap
             $"The Holy Remnant of {place}", $"The {creed} Offering",
         };
 
+        // Drawn before the name, as it always was, and now also read by the description: the text
+        // describes the model that actually stands on the pedestal.
+        string visual = rng.Pick(RelicVisuals);
+
+        string name = legendary
+            ? Claim(taken, LegendaryName(culture, primaryTitle, RelicNouns, false, false, taken, rng), place, firstName)
+            : Claim(taken, PickFree(bank, taken, rng), place, firstName);
+
         return new ArtifactLook(
-            "pedestal", rng.Pick(RelicVisuals), "courtrelic", "piety_positive",
-            legendary
-                ? Claim(taken, LegendaryName(culture, primaryTitle, RelicNouns, false, false, taken, rng), place, firstName)
-                : Claim(taken, PickFree(bank, taken, rng), place, firstName),
-            legendary
-                // Both written about the object rather than about where it currently sits. The
-                // earlier drafts said "in the hall at {place}", which stops being true the moment
-                // the relic changes hands — and a relic is among the likelier things to.
-                ? $"A relic of the {creed} faith whose authenticity no one has ever been permitted to question aloud. Whichever hall holds it treats its presence as the closest thing to a promise from its god. {clause}"
-                : $"A venerated {creed} relic out of {place}, displayed where petitioners can see it and be reminded whose house they are standing in.",
+            "pedestal", visual, "courtrelic", "piety_positive", name,
+            Describe(ArtifactProse.Relic(visual, rarity, creed, place, prose), legendary,
+                () => ArtifactProse.RelicLegend(creed, prose), clause),
             fields);
     }
 
     private static ArtifactLook CourtThrone(
-        bool legendary, Culture culture, Title primaryTitle, string firstName,
-        HashSet<string> taken, Rng rng)
+        ArtifactRarity rarity, Culture culture, Title primaryTitle, string firstName,
+        HashSet<string> taken, Rng rng, Rng prose)
     {
+        bool legendary = rarity == ArtifactRarity.Illustrious;
         var (fields, clause) = legendary ? Signature(SovereignFlourishes, SovereignBase, rng) : (null, "");
         string place = primaryTitle.Name;
 
@@ -949,9 +969,8 @@ public sealed class ArtifactMap
             legendary
                 ? Claim(taken, LegendaryName(culture, primaryTitle, ThroneNouns, false, false, taken, rng), place, firstName)
                 : Claim(taken, PickFree(bank, taken, rng), place, firstName),
-            legendary
-                ? $"The seat of {place}, and the argument that settles every other one. Sitting in it has decided more successions than any law written down. {clause}"
-                : $"The seat from which {place} is ruled — not comfortable, and not meant to be. Its occupant is meant to be looked at rather than rested.",
+            Describe(ArtifactProse.Throne(rarity, place, prose), legendary,
+                () => ArtifactProse.ThroneLegend(place, prose), clause),
             fields);
     }
 
@@ -1178,9 +1197,10 @@ public sealed class ArtifactMap
     /// use — the ceremony reads the artifact slot, not the artifact's name.
     /// </summary>
     private static ArtifactLook Sovereign(
-        bool legendary, Culture culture, Faith faith, Title primaryTitle, string firstName,
-        HashSet<string> taken, Rng rng)
+        ArtifactRarity rarity, Culture culture, Faith faith, Title primaryTitle, string firstName,
+        HashSet<string> taken, Rng rng, Rng prose)
     {
+        bool legendary = rarity == ArtifactRarity.Illustrious;
         var (fields, clause) = legendary ? Signature(SovereignFlourishes, SovereignBase, rng) : (null, "");
         string place = primaryTitle.Name;
 
@@ -1197,9 +1217,8 @@ public sealed class ArtifactMap
                 legendary
                     ? Claim(taken, LegendaryName(culture, primaryTitle, RegaliaNouns, false, true, taken, rng), place, firstName)
                     : Claim(taken, PickFree(bank, taken, rng), place, firstName),
-                legendary
-                    ? $"The ultimate symbol of earthly power over {place}. Those who stand before its bearer are filled with uncontrollable awe and absolute obedience. {clause}"
-                    : $"A ceremonial scepter crafted from precious metals, symbolizing de jure lordship over {place}.",
+                    Describe(ArtifactProse.Scepter(rarity, culture.Name, place, prose), legendary,
+                    () => ArtifactProse.ScepterLegend(place, prose), clause),
                 fields);
         }
 
@@ -1214,18 +1233,16 @@ public sealed class ArtifactMap
             legendary
                 ? Claim(taken, LegendaryName(culture, primaryTitle, CrownNouns, false, true, taken, rng), place, firstName)
                 : Claim(taken, PickFree(crowns, taken, rng), place, firstName),
-            legendary
-                ? $"An awe-inspiring masterpiece, rumored to have been crafted by angelic hands. It radiates an ethereal glow, asserting the divine right to rule over {place}. {clause}"
-                // "worn by {firstName}" was a present-tense claim about a man who will be dead
-                // within a generation and whose heir wears it next. Past tense keeps it true: the
-                // crown was made for him, and remains the crown of the realm either way.
-                : $"The majestic ceremonial crown of {place}, made for {firstName} to project dynastic authority.",
+            // Nothing about who wears it now: the crown belongs to the realm, and the next ruler
+            // inherits the same sentence.
+            Describe(ArtifactProse.Crown(rarity, culture.Name, place, prose), legendary,
+                () => ArtifactProse.CrownLegend(place, prose), clause),
             fields);
     }
 
     private static ArtifactLook Martial(
         ArtifactRarity rarity, Culture culture, Title primaryTitle, string firstName,
-        HashSet<string> taken, Rng rng, IReadOnlyList<WeaponAsset>? forgedWeapons)
+        HashSet<string> taken, Rng rng, Rng prose, IReadOnlyList<WeaponAsset>? forgedWeapons)
     {
         bool legendary = rarity == ArtifactRarity.Illustrious;
 
@@ -1248,9 +1265,8 @@ public sealed class ArtifactMap
                 legendary
                     ? Claim(taken, LegendaryName(culture, primaryTitle, ArmourNouns, false, true, taken, rng), place, firstName)
                     : Claim(taken, PickFree(bank, taken, rng), place, firstName),
-                legendary
-                    ? $"A legendary suit of armor that seems completely untouched by blade or arrow. It was forged in secret fires and bears the eternal protection of the {culture.Name} deities. {clause}"
-                    : $"A fine suit of protective mail designed in the traditional {culture.Name} pattern, bearing the heraldry of {place}.",
+                Describe(ArtifactProse.Armor(armorType, rarity, culture.Name, place, prose), legendary,
+                    () => ArtifactProse.ArmorLegend(culture.Name, prose), clause),
                 fields);
         }
 
@@ -1312,9 +1328,8 @@ public sealed class ArtifactMap
             legendary
                 ? Claim(taken, LegendaryName(culture, primaryTitle, blades, true, true, taken, rng), place, firstName)
                 : Claim(taken, PickFree(weaponBank, taken, rng), place, firstName),
-            legendary
-                ? $"A mythical {weaponKind} of incomparable balance and terrifying power. The weapon itself hums with the memory of a thousand battlefields. {clause}"
-                : $"A balanced steel {weaponKind} made for combat, decorated in classic {culture.Name} style.",
+            Describe(ArtifactProse.Weapon(weaponKind, rarity, culture.Name, prose), legendary,
+                () => ArtifactProse.WeaponLegend(weaponKind, culture.Name, place, prose), clause),
             fields);
     }
 
@@ -1343,9 +1358,10 @@ public sealed class ArtifactMap
     /// draw them on and drops the model on the floor.
     /// </summary>
     private static ArtifactLook Sacred(
-        bool legendary, Culture culture, Faith faith, Title primaryTitle, string firstName,
-        HashSet<string> taken, Rng rng)
+        ArtifactRarity rarity, Culture culture, Faith faith, Title primaryTitle, string firstName,
+        HashSet<string> taken, Rng rng, Rng prose)
     {
+        bool legendary = rarity == ArtifactRarity.Illustrious;
         var (fields, clause) = legendary ? Signature(SacredFlourishes, SacredBase, rng) : (null, "");
         string place = primaryTitle.Name;
         string creed = faith.Name;
@@ -1353,70 +1369,85 @@ public sealed class ArtifactMap
         // Ten forms rather than one. This category alone put fifty artifacts into a single string
         // — thirteen copies of "A Study of the Deesi Faith" in one world — because the name did not
         // vary at all once the faith was fixed.
-        var bank = new List<string>
+        //
+        // Each title carries what the book holds, so the description says what a psalter or a
+        // lectionary actually is rather than one sentence for all ten.
+        var bank = new List<(string Name, string Contents)>
             {
-                $"A Study of the {creed} Faith",
-                $"The {creed} Psalter",
-                $"Commentaries on the {creed} Rite",
-                $"The Book of Hours of {place}",
-                $"The {place} Lectionary",
-                $"The Lesser Canon of the {creed} Faith",
-                $"Homilies for the People of {place}",
-                $"The {creed} Book of Days",
-                $"An Account of the {creed} Mysteries",
-                $"The Devotional of {place}",
+                ($"A Study of the {creed} Faith", $"a scholar's explanation of {creed} teaching, written for readers new to it"),
+                ($"The {creed} Psalter", $"the {creed} hymns and psalms, arranged for daily prayer"),
+                ($"Commentaries on the {creed} Rite", $"notes on the proper order of {creed} worship, with the disputes over it"),
+                ($"The Book of Hours of {place}", $"prayers for each hour of the day, as they were said in {place}"),
+                ($"The {place} Lectionary", $"the readings for each holy day of the year, as kept in {place}"),
+                ($"The Lesser Canon of the {creed} Faith", $"the shorter {creed} writings that are read beside the scripture but not recited"),
+                ($"Homilies for the People of {place}", $"sermons preached in {place}, written down by those who heard them"),
+                ($"The {creed} Book of Days", $"the {creed} calendar of fasts and feasts, with the saints of each day"),
+                ($"An Account of the {creed} Mysteries", $"an explanation of the {creed} rites that outsiders are not shown"),
+                ($"The Devotional of {place}", $"short prayers and meditations, copied in {place}"),
             };
 
+        // Same two draws in the same order as before: visual, then name.
+        bool scroll = rng.Int(0, 1) != 0;
+
+        string picked = legendary
+            ? LegendaryName(culture, primaryTitle, ScriptureNouns, false, false, taken, rng)
+            : PickFree(bank.Select(b => b.Name).ToList(), taken, rng);
+
+        string contents = legendary
+            ? $"the {creed} scriptures in full, with the oldest commentaries on them"
+            : bank.First(b => b.Name == picked).Contents;
+
         return new ArtifactLook(
-            "journal",
-            rng.Int(0, 1) == 0 ? "pocket_book" : "artifact_scroll",
-            "sacred", "piety_positive",
-            legendary
-                ? Claim(taken, LegendaryName(culture, primaryTitle, ScriptureNouns, false, false, taken, rng), place, firstName)
-                : Claim(taken, PickFree(bank, taken, rng), place, firstName),
-            legendary
-                ? $"The pristine, original manuscript containing direct divine revelations. Its holy verses inspire unmatched devotion, and a single page is worth more than a kingdom. {clause}"
-                : $"A hand-bound volume outlining the holy customs, teachings, and heritage of {place}.",
+            "journal", scroll ? "artifact_scroll" : "pocket_book", "sacred", "piety_positive",
+            Claim(taken, picked, place, firstName),
+            Describe(ArtifactProse.Book(scroll, contents, rarity, prose), legendary,
+                () => ArtifactProse.ScriptureLegend(creed, prose), clause),
             fields);
     }
 
     /// <summary>Learning, on the same trinket slot and for the same reason as <see cref="Sacred"/>.</summary>
     private static ArtifactLook Scholarly(
-        bool legendary, Culture culture, Title primaryTitle, string firstName,
-        HashSet<string> taken, Rng rng)
+        ArtifactRarity rarity, Culture culture, Title primaryTitle, string firstName,
+        HashSet<string> taken, Rng rng, Rng prose)
     {
+        bool legendary = rarity == ArtifactRarity.Illustrious;
         var (fields, clause) = legendary ? Signature(ScholarFlourishes, ScholarBase, rng) : (null, "");
         string place = primaryTitle.Name;
 
-        var bank = new List<string>
+        var bank = new List<(string Name, string Contents)>
             {
-                $"The Chronicles of {place}",
-                $"A History of {place}",
-                $"The {place} Almanac",
-                $"On the Governance of {place}",
-                $"The Ledger of {firstName}",
-                $"The Commonplace Book of {firstName}",
-                $"A Survey of the Lands of {place}",
-                $"Notes on Law and Custom in {place}",
-                $"The {place} Herbal",
+                ($"The Chronicles of {place}", $"a year-by-year record of {place}: harvests, deaths, wars and the weather"),
+                ($"A History of {place}", $"an account of {place} from its first lords to recent times"),
+                ($"The {place} Almanac", $"tables of feast days, phases of the moon and planting seasons for {place}"),
+                ($"On the Governance of {place}", $"advice on ruling {place}, written for a young heir"),
+                ($"The Ledger of {firstName}", $"the household accounts of {firstName}, kept in a careful hand"),
+                ($"The Commonplace Book of {firstName}", $"quotations, recipes and remedies collected by {firstName}"),
+                ($"A Survey of the Lands of {place}", $"a list of every village, mill and ford in {place}, with what each one owes"),
+                ($"Notes on Law and Custom in {place}", $"the customary law of {place}, written down from the testimony of elders"),
+                ($"The {place} Herbal", $"drawings of the plants of {place}, with notes on their uses in medicine"),
                 // Not "kept at {place}". A name is baked into localisation once and never revisited,
                 // so any claim about where the thing currently IS becomes false the first time it
                 // is inherited, stolen or taken in war — and artifacts are built to move. Naming
                 // the place it came FROM stays true forever, which is also how real objects are
                 // named: the Book of Kells is not a statement about Dublin's present holdings.
-                $"The {place} Reckoning of Years",
+                ($"The {place} Reckoning of Years", $"a list of the rulers of {place} and a calendar counting the years since its founding"),
             };
 
+        bool scroll = rng.Int(0, 1) != 0;
+
+        string picked = legendary
+            ? LegendaryName(culture, primaryTitle, TomeNouns, false, false, taken, rng)
+            : PickFree(bank.Select(b => b.Name).ToList(), taken, rng);
+
+        string contents = legendary
+            ? "histories, laws, medicine and the movements of the stars, gathered from many older books"
+            : bank.First(b => b.Name == picked).Contents;
+
         return new ArtifactLook(
-            "journal",
-            rng.Int(0, 1) == 0 ? "pocket_book" : "artifact_scroll",
-            "scholar", "learning_positive",
-            legendary
-                ? Claim(taken, LegendaryName(culture, primaryTitle, TomeNouns, false, false, taken, rng), place, firstName)
-                : Claim(taken, PickFree(bank, taken, rng), place, firstName),
-            legendary
-                ? $"An exhaustive library of universal secrets, ancient lineages, and advanced geometries compiled by legendary scholars. Its pages contain the blueprints of civilization itself. {clause}"
-                : $"A compilation of local wisdom, records, and philosophical notes commissioned during the reign of {firstName}.",
+            "journal", scroll ? "artifact_scroll" : "pocket_book", "scholar", "learning_positive",
+            Claim(taken, picked, place, firstName),
+            Describe(ArtifactProse.Book(scroll, contents, rarity, prose), legendary,
+                () => ArtifactProse.ScholarLegend(prose), clause),
             fields);
     }
 
@@ -1474,11 +1505,11 @@ public sealed class ArtifactMap
             ("knight_effectiveness_mult", "0.15")),
         new("Its reputation arrives some days ahead of its bearer.",
             ("dread_baseline_add", "10")),
-        new("No one who has carried it has ever been called an indifferent soldier.",
+        new("Those who carry it are expected to command well, and mostly do.",
             ("martial", "2")),
         new("Armies holding ground they have already taken do not give it back.",
             ("controlled_province_advantage", "5"), ("same_heritage_county_advantage_add", "3")),
-        new("What its bearer takes, he keeps, and there is always more of it than expected.",
+        new("Its bearer comes home from every raid with more than was expected.",
             ("max_loot_mult", "0.5"), ("raid_speed", "0.25")),
         new("It has never in its history been carried slowly.",
             ("movement_speed", "0.10")),
@@ -1506,7 +1537,7 @@ public sealed class ArtifactMap
 
     private static readonly Flourish[] SacredFlourishes =
     [
-        new("The clergy treat its keeper as one of their own, and build cheaply for him.",
+        new("The clergy treat its keeper as one of their own, and build for them at a discount.",
             ("clergy_opinion", "15"), ("church_holding_build_gold_cost", "-0.2")),
         new("Tithes from the faithful arrive without being asked for twice.",
             ("domain_tax_same_faith_mult", "0.15")),

@@ -597,7 +597,7 @@ public sealed class StruggleMap
     private static readonly Dictionary<StruggleEnding, string> EndingTooltips = new()
     {
         [StruggleEnding.Dominance] = "End the struggle by holding the region against all comers.",
-        [StruggleEnding.StatusQuo] = "End the struggle by outlasting it. Nobody wins; the borders stand.",
+        [StruggleEnding.StatusQuo] = "End the struggle by outlasting it. No side wins, and the borders stand.",
         [StruggleEnding.Concord] = "End the struggle by making its peoples one another's kin.",
         [StruggleEnding.Foothold] = "End the struggle from outside it, by taking enough of the region "
                                   + "that the quarrel is no longer the locals' to have.",
@@ -608,15 +608,14 @@ public sealed class StruggleMap
         {
             StruggleEnding.Dominance =>
                 $"The question of who {where} belongs to has an answer, and it is you. The other "
-                + "claimants are not gone — nobody in a quarrel this old is ever quite gone — but "
-                + "they answer to your court now, and the arguing has moved indoors. What your "
+                + "claimants have not disappeared, but they answer to your court now, and the arguing has moved indoors. What your "
                 + "house does with that is its own business; the struggle is over.",
 
             StruggleEnding.StatusQuo =>
                 $"Nothing was settled. {who} still want what they always wanted, and the borders "
                 + $"still run where they ran when {(peoples > 2 ? "their grandfathers" : "both their grandfathers")} "
                 + "drew them. What changed is the arithmetic: taking one more valley now costs more "
-                + "than the valley is worth, and everybody has quietly worked that out at once.",
+                + "than the valley is worth, and every side has worked that out at about the same time.",
 
             StruggleEnding.Concord =>
                 $"A traveller through {where} would need telling that there had ever been a "
@@ -873,9 +872,9 @@ public sealed class StruggleMap
                 + "outsiders who take land here find it ungovernable.",
             StruggleMood.Ambition =>
                 "The killing has stopped and the coveting has not. Old claims are dusted off, "
-                + "quiet arrangements are made, and everyone waits to see who moves first.",
+                + "private arrangements are made, and each side waits to see who moves first.",
             StruggleMood.Accommodation =>
-                "Too much blood, too recently. Nobody trusts anybody, but the wars have grown "
+                "Too much blood has been spilled too recently for trust. But the wars have grown "
                 + "expensive enough that the borders are being respected on purpose.",
             _ =>
                 $"For now, {who} are neighbours rather than rivals. Marriages cross the old lines, "
@@ -991,17 +990,17 @@ public sealed class StruggleMap
 
     private static readonly string[] CountyNotes =
     [
-        "All of this has a name now: {PLACE} lies inside {WHAT}, and nothing here is read any other way.",
-        "{PLACE} is ground {WHAT} is fought over, whatever else it may be.",
-        "The quarrel outgrew {PLACE} generations ago. It is a corner of {WHAT} now.",
-        "Nothing that happens in {PLACE} is local any more, {WHAT} having swallowed the whole district.",
+        "{PLACE} lies within {WHAT}, and its lords are drawn into it whether they like it or not.",
+        "{PLACE} is part of the ground fought over in {WHAT}.",
+        "The local quarrels of {PLACE} have long since become part of {WHAT}.",
+        "Whatever happens in {PLACE} is now counted as part of {WHAT}.",
     ];
 
     private static readonly string[] DuchyNotes =
     [
         "Every county named above lies within {WHAT}.",
         "{PLACE} sits inside {WHAT} entire, and its lords answer for that whether they take part or not.",
-        "None of this is {PLACE}'s own business alone: the whole duchy is inside {WHAT}.",
+        "The whole of {PLACE} lies inside {WHAT}, so its quarrels are never its own alone.",
     ];
 
     private static readonly string[] KingdomNotes =

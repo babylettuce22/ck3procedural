@@ -1316,7 +1316,7 @@ public static class FrontierWriter
         var phases = new (string Key, string Name, string Desc, string Toast)[]
         {
             ("wilds_untamed", "The Untamed Wilds",
-                "Nobody has gone in. The wild is whole, and the few who reach into it win renown for the reaching.",
+                "No one has settled the wild yet. The few who lead expeditions into it win renown for trying.",
                 "The wild has the frontier again."),
             ("wilds_pioneers", "The Age of Pioneers",
                 "Colonies stand in the wild. Settlers build fast and hold what they take; the lords on the edge grow rich on what comes out, and an expedition is cheaper to raise.",

@@ -702,63 +702,88 @@ public sealed class ChronicleMap
     // ---------------------------------------------------------------------------------------
     // Prose banks. Several per event so a kingdom's worth of counties does not read as one
     // sentence repeated, and none of them naming anything the map has not already decided.
+    //
+    // Rewritten 2026-12 in vanilla's plain register. The first banks leaned on a wry aside per
+    // line ("and met no resistance worth recording", "through better lords and worse", "they came
+    // for the soil and found rather more than soil"), and with three or four lines per bank each
+    // aside appeared ninety-odd times in one world. The asides are gone and the banks are wider;
+    // every line says what happened, and nothing about a valley, a road or a harvest the map has
+    // not drawn. A pick is one draw however long the bank, so widening one moves no date.
     // ---------------------------------------------------------------------------------------
 
     private static readonly string[] SettledRich =
     [
-        "The {WHO} have worked {PLACE} since {YEAR}, and the fields have not gone fallow once.",
-        "{PLACE} was settled by the {WHO} in {YEAR}. They came for the soil and found rather more than soil.",
-        "Since {YEAR} the {WHO} have held {PLACE}, long enough that nobody alive remembers it otherwise.",
-        "The {WHO} put down roots at {PLACE} in {YEAR}, and the roots took.",
+        "The {WHO} settled {PLACE} in {YEAR}. The soil is good, and the county grew rich on it.",
+        "{PLACE} has been farmed by the {WHO} since {YEAR}, and is among the better-fed counties of the region.",
+        "The {WHO} cleared and plowed {PLACE} from {YEAR} onward. Its harvests have paid for a great deal since.",
+        "The {WHO} founded their first villages at {PLACE} in {YEAR}. Markets followed within a generation.",
+        "Since {YEAR} {PLACE} has been {WHO} land, and one of the wealthier parts of it.",
+        "{PLACE} was settled by the {WHO} in {YEAR}, and its towns are older than most of their neighbors'.",
     ];
 
     private static readonly string[] SettledPlain =
     [
         "The {WHO} came to {PLACE} in {YEAR} and stayed.",
-        "{PLACE} has been {WHO} ground since {YEAR}, without much fuss about it either way.",
-        "Settlement at {PLACE} dates to {YEAR}, when the {WHO} arrived and found no one arguing.",
+        "{PLACE} has been {WHO} land since {YEAR}.",
+        "The {WHO} settled {PLACE} in {YEAR}, and have farmed it since.",
+        "The first {WHO} villages at {PLACE} date to {YEAR}.",
+        "{PLACE} was settled by the {WHO} around {YEAR}, a few families at first and more with each generation.",
         "The {WHO} have counted {PLACE} as theirs since {YEAR}.",
     ];
 
     private static readonly string[] SettledHard =
     [
-        "The {WHO} reached {PLACE} in {YEAR}. It has never been generous to them.",
-        "{PLACE} was settled in {YEAR} by {WHO} who had run out of better options.",
-        "The {WHO} have endured {PLACE} since {YEAR}, which is the most that can be said for it.",
-        "Since {YEAR} the {WHO} have scratched a living from {PLACE}, and it has never come easily.",
+        "The {WHO} reached {PLACE} in {YEAR}. The land is poor, and the villages have stayed small.",
+        "{PLACE} was settled by the {WHO} in {YEAR}, mostly by families with nowhere better to go.",
+        "Since {YEAR} the {WHO} have farmed what they can of {PLACE}. Bad years come often there.",
+        "The {WHO} have lived at {PLACE} since {YEAR}, and have rarely had an easy harvest from it.",
+        "{PLACE} has been {WHO} land since {YEAR}, though few of their lords have wanted it.",
+        "The {WHO} settled {PLACE} in {YEAR}. Several of its villages have been abandoned and resettled since.",
     ];
 
     private static readonly string[] Frontiers =
     [
-        "{PLACE} has been a border since {YEAR}, when the {WHO} and the {OTHER} first disagreed about where it ran.",
-        "The {WHO} and the {OTHER} have both called {PLACE} theirs since {YEAR}. Neither has stopped.",
-        "In {YEAR} the {OTHER} came as far as {PLACE} and got no further. The {WHO} have not forgotten how close it was.",
-        "{PLACE} changed hands between the {WHO} and the {OTHER} more than once after {YEAR}, and the memory has outlasted the fighting.",
+        "{PLACE} has been a border since {YEAR}, when the {WHO} and the {OTHER} first fought over where it ran.",
+        "The {WHO} and the {OTHER} have both claimed {PLACE} since {YEAR}.",
+        "In {YEAR} the {OTHER} pushed as far as {PLACE} and were stopped there. The {WHO} still hold a feast on the anniversary.",
+        "{PLACE} changed hands between the {WHO} and the {OTHER} several times after {YEAR}.",
+        "Since {YEAR} the {WHO} of {PLACE} have kept a watch on the {OTHER} across the border.",
+        "The {WHO} built the first walls at {PLACE} in {YEAR}, against raids by the {OTHER}.",
     ];
 
     private static readonly string[] FaithsQuiet =
     [
         "{PLACE} has kept to {WHO} since {YEAR}.",
-        "The {WHO} faith reached {PLACE} in {YEAR} and met no resistance worth recording.",
-        "Since {YEAR} the people of {PLACE} have followed {WHO}, and have not been asked to reconsider.",
+        "The {WHO} faith reached {PLACE} in {YEAR}, and the county took it up without much trouble.",
+        "Preachers of {WHO} came to {PLACE} in {YEAR}, and within a generation the county had converted.",
+        "The first {WHO} house of worship at {PLACE} was built in {YEAR}.",
+        "Since {YEAR} the people of {PLACE} have followed {WHO}.",
+        "{PLACE} converted to {WHO} in {YEAR}, when its lord did.",
+        "{WHO} has been the faith of {PLACE} since {YEAR}.",
+        "By {YEAR} most of {PLACE} had turned to {WHO}.",
     ];
 
     private static readonly string[] FaithsContested =
     [
-        "{WHO} took {PLACE} in {YEAR}, and the {OTHER} across the valley have never accepted it.",
-        "The people of {PLACE} turned to {WHO} in {YEAR}. Their neighbours kept to {OTHER}, and say so loudly.",
-        "Since {YEAR} {PLACE} has held to {WHO} while {OTHER} is preached a day's ride away. Both sides consider this a temporary arrangement.",
+        "{WHO} took hold in {PLACE} in {YEAR}, and the {OTHER} nearby have never accepted it.",
+        "The people of {PLACE} turned to {WHO} in {YEAR}. Their neighbors kept to {OTHER}, and the two have argued since.",
+        "Since {YEAR} {PLACE} has held to {WHO}, while {OTHER} is preached a day's ride away.",
+        "{PLACE} converted to {WHO} in {YEAR}. Preachers of {OTHER} still cross into the county, and are not welcome there.",
+        "In {YEAR} {PLACE} broke with its neighbors and took up {WHO}. The {OTHER} faithful nearby call it apostasy.",
     ];
 
     private static readonly string[] Seats =
     [
         "House {WHO} has held the seat at {PLACE} since {YEAR}.",
-        "The {WHO} took {PLACE} in {YEAR} and have not been dislodged.",
-        "{PLACE} has answered to House {WHO} since {YEAR}, through better lords and worse.",
+        "The {WHO} took {PLACE} in {YEAR} and have held it since.",
+        "{PLACE} has answered to House {WHO} since {YEAR}.",
+        "Since {YEAR} the lords of {PLACE} have been of House {WHO}.",
+        "The seat at {PLACE} passed to House {WHO} in {YEAR}.",
+        "House {WHO} has ruled {PLACE} since {YEAR}.",
     ];
 
     private const string FeudLine =
-        "The feud with House {WHO} opened in {YEAR} at {PLACE}, and has never once been settled.";
+        "The feud with House {WHO} began at {PLACE} in {YEAR}, and has not been settled.";
 
     private const string RivalryLine =
         "{PLACE} and House {WHO} have been on poor terms since {YEAR}, though it has not yet come to blood.";
@@ -767,41 +792,50 @@ public sealed class ChronicleMap
         "In {YEAR} the levies of {PLACE} marched on {OTHER}. They have not come home.";
 
     private const string WarDefend =
-        "{OTHER} marched on {PLACE} in {YEAR}, and the matter is still being settled.";
+        "{OTHER} marched on {PLACE} in {YEAR}, and the war is not yet over.";
 
     private static readonly string[] Sanctities =
     [
-        "{PLACE} has been holy to {WHO} since {YEAR}, and pilgrims have worn the road smooth.",
-        "Something happened at {PLACE} in {YEAR}. {WHO} has considered the ground sacred ever since.",
+        "{PLACE} has been holy to {WHO} since {YEAR}, and pilgrims come to it every year.",
+        "A holy figure of {WHO} was buried at {PLACE} in {YEAR}, and the grave has been a shrine since.",
+        "In {YEAR} the {WHO} clergy declared a spring at {PLACE} holy.",
         "The {WHO} have counted {PLACE} among their holy places since {YEAR}.",
+        "A vision was reported at {PLACE} in {YEAR}, and {WHO} has treated the ground as sacred ever since.",
+        "A shrine of {WHO} has stood at {PLACE} since {YEAR}.",
     ];
 
     private static readonly string[] Wonders =
     [
-        "{OTHER} was raised at {PLACE} around {YEAR}, and has outlasted everyone who argued against it.",
-        "Work on {OTHER} at {PLACE} finished in {YEAR}. Nobody has built its equal since.",
-        "{PLACE} has been known for {OTHER} since {YEAR}, and for very little else.",
+        "{OTHER} was raised at {PLACE} around {YEAR}.",
+        "{OTHER} at {PLACE} was finished in {YEAR}, after most of a generation's work.",
+        "{PLACE} has been known for {OTHER} since {YEAR}.",
+        "{OTHER} was completed at {PLACE} in {YEAR}, and travelers still go out of their way to see it.",
     ];
 
+    // The year is the artifact's own creation date, not the day it arrived; these say only that.
     private static readonly string[] Relics =
     [
-        "{OTHER} came to {PLACE} in {YEAR} and has not left.",
-        "Since {YEAR} {OTHER} has been kept at {PLACE}, guarded rather more carefully than the people are.",
-        "{PLACE} has held {OTHER} since {YEAR}. Several parties would prefer it did not.",
+        "{OTHER} dates from {YEAR}, and is now kept at {PLACE}.",
+        "{OTHER}, made in {YEAR}, is the best-known treasure of {PLACE}.",
+        "{PLACE} holds {OTHER}, which dates from {YEAR}.",
+        "{OTHER} is kept at {PLACE}. It was made in {YEAR}.",
     ];
 
     private static readonly string[] RealmWhole =
     [
-        "{PLACE} gathers {OTHER} counties, and the {WHO} are at home in all of them.",
-        "{OTHER} counties answer to {PLACE}. They share a tongue and mostly share a god.",
-        "{PLACE} is {OTHER} counties of largely {WHO} ground, which has made it easier to govern than most.",
+        "{PLACE} is made up of {OTHER} counties, nearly all of them {WHO}.",
+        "{OTHER} counties answer to {PLACE}. They share a language and, for the most part, a faith.",
+        "{PLACE} covers {OTHER} counties of largely {WHO} land, which makes it easier to govern than most.",
+        "The {OTHER} counties of {PLACE} are {WHO} country, with one tongue between them.",
     ];
 
+    // Divided means more than one people OR more than one religion, so no line here may claim both.
     private static readonly string[] RealmDivided =
     [
-        "{PLACE} gathers {OTHER} counties that have never agreed on much, the {WHO} loudest among them.",
-        "{OTHER} counties answer to {PLACE}, and they do not answer to the same god or in the same tongue.",
-        "{PLACE} holds {OTHER} counties together on paper. The {WHO} are the largest party to the argument, not the only one.",
+        "{PLACE} is made up of {OTHER} counties that differ in faith or tongue, the {WHO} the largest group among them.",
+        "{OTHER} counties answer to {PLACE}, and they do not all pray or speak alike.",
+        "{PLACE} holds {OTHER} counties. The {WHO} are the largest part of it, but not all of it.",
+        "{PLACE} spans {OTHER} counties divided by faith, by tongue, or by both. Its rulers have rarely had an easy time.",
     ];
 
     /// <summary>
@@ -811,8 +845,8 @@ public sealed class ChronicleMap
     /// </summary>
     private static readonly string[] RealmRemnant =
     [
-        "Only {OTHER} answers to {PLACE}. The rest of it is ground nobody has got round to settling.",
-        "{PLACE} comes to {OTHER} and a great deal of country nobody lives in, which makes the {WHO} there easy to govern and hard to tax.",
-        "Whatever {PLACE} was drawn to be, in practice it is {OTHER}, the {WHO} who live there, and wilderness for the rest.",
+        "Only {OTHER} answers to {PLACE}. The rest of it is unsettled wilderness.",
+        "{PLACE} comes down to {OTHER} and a great deal of empty country, which makes it easy to govern and hard to tax.",
+        "Whatever {PLACE} was meant to be, in practice it is {OTHER} and the wilderness around it.",
     ];
 }

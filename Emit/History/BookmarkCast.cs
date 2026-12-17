@@ -443,7 +443,7 @@ public sealed class BookmarkCast
             pressures.Add($"{p.PossessiveCap} lands are among the richest anyone has surveyed.");
         if (GovernmentMap.Family(f.Government) == GovernmentMap.Tribal)
             pressures.Add($"{p.PossessiveCap} authority rests on the assent of the clans and on "
-                        + "nothing written down.");
+                        + "custom rather than written law.");
         if (f.Ally is { } ally)
             pressures.Add($"An alliance already stands with {ParadoxText.Loc(ally.Name)}.");
 
@@ -485,10 +485,10 @@ public sealed class BookmarkCast
             string vassals = f.Vassals == 1
                 ? $"one vassal of {p.Possessive} own"
                 : $"{f.Vassals} vassals of {p.Possessive} own";
-            return $"Answers to nobody, and rules {counties} through {vassals}.";
+            return $"Independent, and rules {counties} through {vassals}.";
         }
 
-        return $"Answers to nobody, and rules {counties} with {p.Possessive} own two hands.";
+        return $"Independent, and rules {counties} without a single vassal.";
     }
 
     private static string TheRuler(Ruler ruler, Pronouns p)

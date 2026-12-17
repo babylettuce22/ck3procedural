@@ -184,7 +184,7 @@ public static class ChronicleRuntimeWriter
         // The Ruins and Wilderness sets.
         new("gen_chr_ruined", "disaster",
             "In {year}, {other} fell to ruin. {actor} was the last to hold it.",
-            "In {year}, {other} fell to ruin, and nobody remembers who held it last."),
+            "In {year}, {other} fell to ruin. Who held it last is not recorded."),
         new("gen_chr_reprieved", "building_icon",
             "In {year}, {actor} paid dearly to keep {other} from ruin."),
         new("gen_chr_reclaimed", "builder_icon",
