@@ -319,6 +319,16 @@ internal static class Preset
             applied++;
         }
 
+        // A full record written before the circulation model existed (2026-12-16) was made with the
+        // band model. Left to the new default it would regenerate as a different world — the
+        // climate moves the rivers, and the rivers the provinces — so it keeps the model it had.
+        // A partial preset that says nothing about the climate leaves the setting alone.
+        if (!document.ContainsKey(nameof(MapConfig.ClimateMethod))
+            && document.ContainsKey(nameof(MapConfig.ConvectiveRainStrength)))
+        {
+            config.ClimateMethod = ClimateMethod.Bands;
+        }
+
         return applied;
     }
 

@@ -188,9 +188,10 @@ internal sealed class QuickPage : Panel
             .Add(QuickEra.Early, "Early medieval", "867 · tribes and young kingdoms", "quickEraEarly")
             .Add(QuickEra.High, "High medieval", "1066 · feudal realms at their height", "quickEraHigh")
             .Add(QuickEra.Late, "Late medieval", "1178 · old dynasties, rich courts", "quickEraLate");
-        _climate = new ChoiceGroup<QuickClimate>("Climate", "Which latitudes the map spans.", QuickClimate.Temperate)
+        _climate = new ChoiceGroup<QuickClimate>("Climate", "Which latitudes the map spans.", QuickClimate.Vanilla)
             .Add(QuickClimate.Northern, "Northern", "Cold north down to a warm south", "quickClimateNorthern")
             .Add(QuickClimate.Temperate, "Temperate", "Mild lands with a cold far north", "quickClimateTemperate")
+            .Add(QuickClimate.Vanilla, "Like vanilla", "Cold north to desert belt, like CK3", "quickClimateVanilla")
             .Add(QuickClimate.Warm, "Warm", "Deserts, savannas and tropics", "quickClimateWarm")
             .Add(QuickClimate.Globe, "Whole globe", "Ice at both edges, tropics between", "quickClimateGlobe");
         _density = new ChoiceGroup<QuickDensity>("Provinces", "How finely the land is divided into counties.", QuickDensity.Balanced)
@@ -1276,7 +1277,7 @@ internal sealed class QuickPage : Panel
     private static readonly Dictionary<QuickEra, string> EraNames = new()
         { [QuickEra.Early] = "Early medieval", [QuickEra.High] = "High medieval", [QuickEra.Late] = "Late medieval" };
     private static readonly Dictionary<QuickClimate, string> ClimateNames = new()
-        { [QuickClimate.Northern] = "Northern", [QuickClimate.Temperate] = "Temperate", [QuickClimate.Warm] = "Warm", [QuickClimate.Globe] = "Whole globe" };
+        { [QuickClimate.Northern] = "Northern", [QuickClimate.Temperate] = "Temperate", [QuickClimate.Vanilla] = "Like vanilla", [QuickClimate.Warm] = "Warm", [QuickClimate.Globe] = "Whole globe" };
     private static readonly Dictionary<QuickDensity, string> DensityNames = new()
         { [QuickDensity.Fewer] = "Fewer, larger counties", [QuickDensity.Balanced] = "Balanced", [QuickDensity.More] = "Many, smaller counties" };
     private static readonly Dictionary<QuickPeople, string> PeopleNames = new()

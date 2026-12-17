@@ -75,6 +75,7 @@ public static class Program
         // null means "nobody said"; --debug-images / --no-debug-images say it, and so does --out,
         // which in this path exists for no other purpose.
         bool? debugImages = null;
+        string? climateAb = null;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -252,6 +253,9 @@ public static class Program
                 case "--verify-mountain-snow":
                     return Tools.MountainSnowChecks.Run();
 
+                case "--verify-climate-circulation":
+                    return Tools.ClimateCirculationChecks.Run(i + 1 < args.Length ? args[i + 1] : null);
+
                 case "--verify-inspiration":
                     return Tools.InspirationChecks.Run();
 
@@ -408,6 +412,12 @@ public static class Program
                 // a mod's proctool.txt. Applied where it appears, so flags after it override it.
                 case "--settings" when i + 1 < args.Length:
                     AppGUI.Preset.Load(cfg, args[++i]);
+                    break;
+
+                // Developer A/B: the climate stage under each model, nothing else. See
+                // Tools.ClimateCirculationChecks.Compare.
+                case "--climate-ab" when i + 1 < args.Length:
+                    climateAb = args[++i];
                     break;
 
                 case "--seed" when i + 1 < args.Length:
@@ -1234,6 +1244,8 @@ public static class Program
 
         // --mod named the mod after its folder; a regenerated world keeps the name it was given.
         if (recordedModName is not null) options.ModName = recordedModName;
+
+        if (climateAb is not null) return Tools.ClimateCirculationChecks.Compare(options, climateAb);
 
         Console.WriteLine($"Game folder: {options.GameDir}");
 

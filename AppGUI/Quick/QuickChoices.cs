@@ -13,8 +13,12 @@ public enum QuickSize { Small, Standard, Large, Vanilla, Custom }
 /// <summary>When the game starts. Sets the World Year; advancement follows it.</summary>
 public enum QuickEra { Early, High, Late }
 
-/// <summary>Which stretch of latitude the map covers, which decides every climate band on it.</summary>
-public enum QuickClimate { Northern, Temperate, Warm, Globe }
+/// <summary>
+/// Which stretch of latitude the map covers, which decides every climate band on it. Remembered as a
+/// number in <see cref="GuiState.Quick"/>, so new members go last: Vanilla is the one that was called
+/// Temperate until 2026-12-16 (it spans vanilla's sweep, desert belt and all), and keeps its number.
+/// </summary>
+public enum QuickClimate { Northern, Vanilla, Warm, Globe, Temperate }
 
 /// <summary>How large a county is: fewer and larger, vanilla-ish, or many and small.</summary>
 public enum QuickDensity { Fewer, Balanced, More }
@@ -76,7 +80,7 @@ public sealed class QuickChoices
     public int CustomHeight { get; set; } = 3072;
 
     public QuickEra Era { get; set; } = QuickEra.High;
-    public QuickClimate Climate { get; set; } = QuickClimate.Temperate;
+    public QuickClimate Climate { get; set; } = QuickClimate.Vanilla;
     public QuickDensity Density { get; set; } = QuickDensity.Balanced;
     public QuickPeople People { get; set; } = QuickPeople.Invented;
     public QuickFantasy Fantasy { get; set; } = QuickFantasy.None;
@@ -278,10 +282,13 @@ public sealed class QuickChoices
 
     /// <summary>
     /// Equator position (fraction of the height, from the top) and the degrees of latitude the map
-    /// spans. The equator is kept inside the map, which MapConfig.Equator clamps to anyway.
+    /// spans. Past 1 the equator lies below the map, which the climate model reads as it is.
     /// <list type="bullet">
     /// <item>Northern: 90°N at the top down to the equator at the bottom edge.</item>
-    /// <item>Temperate: the generator's own default, about 72°N to 8°S.</item>
+    /// <item>Temperate: 70°N to 28°N, about Scandinavia to the African shore. No tropics and no
+    /// desert belt; a little steppe and Mediterranean along the bottom edge.</item>
+    /// <item>Vanilla: the generator's own default, about 72°N to 8°S, vanilla's sweep. Takes in
+    /// the whole subtropical desert belt, as vanilla's Sahara and Arabia.</item>
     /// <item>Warm: about 42°N to 28°S, tropics through the lower middle.</item>
     /// <item>Globe: 75°N to 75°S, cold at both edges and tropics in the middle.</item>
     /// </list>
@@ -289,6 +296,7 @@ public sealed class QuickChoices
     public (double Equator, double Span) Latitudes => Climate switch
     {
         QuickClimate.Northern => (1.0, 90),
+        QuickClimate.Temperate => (70.0 / 42.0, 42),
         QuickClimate.Warm => (0.6, 70),
         QuickClimate.Globe => (0.5, 150),
         _ => (0.9, 80),

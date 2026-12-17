@@ -196,7 +196,9 @@ public sealed class QuickInspiration
     /// one. Measured, not judged: the generator's own climate model over three maps (height.png,
     /// the Continents and Pangaea presets) at each Quick climate, and for every land pixel the best
     /// ClothingClimate fit in the theme's filtered pool, counted against the 0.30 keep line. Share of
-    /// land dressed, averaged over the maps (Northern / Temperate / Warm / Whole globe):
+    /// land dressed, averaged over the maps (Northern / Like vanilla, then called Temperate / Warm /
+    /// Whole globe). The 70-28°N Temperate added 2026-12-16 was not measured; Sub-Saharan is marked
+    /// unsuited there because the window holds no tropics at all, and the band model was what ran:
     /// <code>
     /// Anywhere            74  91  99  90      Middle Eastern      39  48  54  47
     /// Western European    53  59  50  60      Steppe              27  26   2  24
@@ -215,16 +217,16 @@ public sealed class QuickInspiration
 
     internal static readonly CultureOption[] Cultures =
     [
-        new(MapConfig.CultureLookTheme.VariedGlobal, "Anywhere", "Varied", "", [], "", QuickClimate.Temperate),
+        new(MapConfig.CultureLookTheme.VariedGlobal, "Anywhere", "Varied", "", [], "", QuickClimate.Vanilla),
         new(MapConfig.CultureLookTheme.NorthernNorse, "Norse", "Norse", "Norse",
             [QuickClimate.Warm], "hot lands", QuickClimate.Northern),
         new(MapConfig.CultureLookTheme.WesternEuropean, "Western European", "Western European", "", [], "", QuickClimate.Temperate),
-        new(MapConfig.CultureLookTheme.ByzantineGreek, "Byzantine", "Byzantine", "", [], "", QuickClimate.Temperate),
+        new(MapConfig.CultureLookTheme.ByzantineGreek, "Byzantine", "Byzantine", "", [], "", QuickClimate.Vanilla),
         new(MapConfig.CultureLookTheme.MiddleEasternMena, "Middle Eastern", "Middle Eastern", "", [], "", QuickClimate.Warm),
         new(MapConfig.CultureLookTheme.SteppeNomadic, "Steppe", "Steppe", "Steppe",
             [QuickClimate.Warm], "hot lands", QuickClimate.Northern),
         new(MapConfig.CultureLookTheme.SubSaharanAfrican, "Sub-Saharan", "Sub-Saharan", "African",
-            [QuickClimate.Northern], "cold lands", QuickClimate.Warm),
+            [QuickClimate.Northern, QuickClimate.Temperate], "cold lands", QuickClimate.Warm),
         new(MapConfig.CultureLookTheme.IndianEastAsian, "Indian & East Asian", "Indian and East Asian", "", [], "", QuickClimate.Warm),
     ];
 

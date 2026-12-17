@@ -50,8 +50,45 @@ public sealed class ClimateField
     {
         var (warmer, wetter) = LocalDeparture(index);
         return Koppen.Classify(WarmC[index] + warmer, ColdC[index] + warmer, MeanC[index] + warmer,
-            AnnualMm[index] * wetter, SummerMm[index] * wetter, WinterMm[index] * wetter, Seasonality(index));
+            AnnualMm[index] * wetter, SummerMm[index] * wetter, WinterMm[index] * wetter, Seasonality(index),
+            MonthsAt(index, wetter));
     }
+
+    /// <summary>
+    /// Where the model worked out twelve months (<see cref="Circulation"/>), the driest and wettest
+    /// single months at one pixel: the month's share of the year at this place, times the pixel's
+    /// own year. Painted ground keeps the half-year estimate in proportion to the paint, since the
+    /// brush states only the halves.
+    /// </summary>
+    private MonthlyRain? MonthsAt(int index, float wetter)
+    {
+        if (Months is not { } months) return null;
+
+        int x = index % Width, y = index / Width;
+        float gx = (x + 0.5f) * months.Width / Width - 0.5f;
+        float gy = (y + 0.5f) * months.Height / Height - 0.5f;
+        double annual = AnnualMm[index] * wetter;
+        double driest = Math.Max(0, Field.Sample(months.DriestShare, months.Width, months.Height, gx, gy)) * annual;
+        double driestSummer = Math.Max(0, Field.Sample(months.DriestSummerShare, months.Width, months.Height, gx, gy)) * annual;
+        double wettestWinter = Math.Max(0, Field.Sample(months.WettestWinterShare, months.Width, months.Height, gx, gy)) * annual;
+
+        if (Painted is not null)
+        {
+            double paint = Math.Clamp(Painted.At(x, y, Width, Height), 0f, 1f);
+            if (paint > 0)
+            {
+                double summer = SummerMm[index] * wetter, winter = WinterMm[index] * wetter;
+                driest += (Math.Min(summer, winter) / 6 - driest) * paint;
+                driestSummer += (summer / 6 - driestSummer) * paint;
+                wettestWinter += (winter / 6 - wettestWinter) * paint;
+            }
+        }
+        return new MonthlyRain(driest, driestSummer, wettestWinter);
+    }
+
+    /// <summary>The single months Koppen reads, as shares of the year, on the climate's coarse grid.
+    /// Null for the band model, which has only half-years.</summary>
+    public ClimateMonths? Months { get; init; }
 
     /// <summary>
     /// Rainfall over the Koppen arid line at one pixel: under 0.5 is desert, under 1 steppe. Carries
@@ -191,6 +228,11 @@ public readonly record struct AltitudeScale(float Sea, float Peak, double Metres
 /// <summary>Local temperature and log-rainfall departures on the climate's coarse grid.</summary>
 public sealed record ClimateTexture(float[] DeltaC, float[] LogRain, int Width, int Height);
 
+/// <summary>Single months as shares of the year's rain: the driest, the driest of the warm half and
+/// the wettest of the cold half. See <see cref="ClimateField.Months"/>.</summary>
+public sealed record ClimateMonths(float[] DriestShare, float[] DriestSummerShare, float[] WettestWinterShare,
+    int Width, int Height);
+
 public static class ClimateModel
 {
     // Zone-border texture. The noise peaks near these and is mostly within a third of them, which
@@ -238,6 +280,9 @@ public static class ClimateModel
         public required float[] January { get; init; }
         public required float[] AnnualC { get; init; }
         public required float[] SeasonalRange { get; init; }
+        /// <summary>Set by the circulation model, whose <see cref="July"/> and <see cref="January"/>
+        /// are then April-September and October-March totals already in mm. Null for the band model.</summary>
+        public required ClimateMonths? Months { get; init; }
         public required int CoarseWidth { get; init; }
         public required int CoarseHeight { get; init; }
         public required int Width { get; init; }
@@ -266,7 +311,7 @@ public static class ClimateModel
 
         var field = Assemble(b.Config, b.PixelKm, b.CoarseKm, b.LandMask, b.CoarseWater, b.July, b.January, b.AnnualC,
             b.SeasonalRange, b.CoarseWidth, b.CoarseHeight, b.Width, b.Height, b.Imported, b.Framing, b.Texture,
-            targets, b.Altitude);
+            targets, b.Altitude, b.Months);
 
         if (!report) return field;
 
@@ -309,6 +354,7 @@ public static class ClimateModel
 
         int blur = (int)Math.Round(cfg.Scaled(ReliefBlurPixels));
         var relief = provinceElevation;
+        var settled = provinceElevation;
 
         if (blur >= 1 || altitude.Exponent != 1)
         {
@@ -317,7 +363,7 @@ public static class ClimateModel
             {
                 for (int i = y * pw, end = i + pw; i < end; i++) flattened[i] = altitude.Settle(provinceElevation[i]);
             });
-            relief = flattened;
+            relief = settled = flattened;
             // Running sum: at this radius the exact-order Blur was 80% of the whole climate stage.
             if (blur >= 1) relief = Field.BlurRunning(flattened, pw, ph, blur, 2);
         }
@@ -335,21 +381,35 @@ public static class ClimateModel
         var framing = azgaar is null ? null : AzgaarClimate.ReadFraming(azgaar);
 
         var latitude = Latitudes(cfg, ch, framing);
-        var continentality = Continentality(water, cw, ch, cfg);
-        var drift = TemperatureDrift(cw, ch, cfg, rng);
-
-        var (annualC, seasonalRange) = Temperature(cfg, latitude, kilometres, continentality, drift, cw, ch);
-
-        // The export's climate, where there is one. Temperature is taken before the rainfall sweeps
-        // rather than after, so the circulation runs on Azgaar's temperatures and the seasonal split
-        // it produces belongs to the same world the totals will come from.
         var imported = azgaar is null || !cfg.AzgaarUseClimate ? null : AzgaarClimate.Sample(azgaar, cw, ch);
-        if (imported is not null) AzgaarClimate.ApplyTemperature(annualC, imported);
 
-        var july = Precipitation(cfg, latitude, kilometres, water, continentality, annualC, seasonalRange,
-            cw, ch, ItczShiftDeg, rng);
-        var january = Precipitation(cfg, latitude, kilometres, water, continentality, annualC, seasonalRange,
-            cw, ch, -ItczShiftDeg, rng);
+        float[] annualC, seasonalRange, july, january;
+        ClimateMonths? months = null;
+
+        // An export's own climate is anchored on the band model's seasons, which is what
+        // AzgaarClimate was written against; the circulation runs everywhere else.
+        if (cfg.ClimateMethod == ClimateMethod.Circulation && imported is null)
+        {
+            (annualC, seasonalRange, july, january, months) = RunCirculation(cfg, settled, sea, metresPerUnit,
+                landMask, pw, ph, kilometres, latitude, cw, ch, framing);
+        }
+        else
+        {
+            var continentality = Continentality(water, cw, ch, cfg);
+            var drift = TemperatureDrift(cw, ch, cfg, rng);
+
+            (annualC, seasonalRange) = Temperature(cfg, latitude, kilometres, continentality, drift, cw, ch);
+
+            // The export's climate, where there is one. Temperature is taken before the rainfall sweeps
+            // rather than after, so the circulation runs on Azgaar's temperatures and the seasonal split
+            // it produces belongs to the same world the totals will come from.
+            if (imported is not null) AzgaarClimate.ApplyTemperature(annualC, imported);
+
+            july = Precipitation(cfg, latitude, kilometres, water, continentality, annualC, seasonalRange,
+                cw, ch, ItczShiftDeg, rng);
+            january = Precipitation(cfg, latitude, kilometres, water, continentality, annualC, seasonalRange,
+                cw, ch, -ItczShiftDeg, rng);
+        }
 
         if (imported is not null)
         {
@@ -380,6 +440,7 @@ public static class ClimateModel
             January = january,
             AnnualC = annualC,
             SeasonalRange = seasonalRange,
+            Months = months,
             CoarseWidth = cw,
             CoarseHeight = ch,
             Width = pw,
@@ -391,6 +452,77 @@ public static class ClimateModel
             Framing = framing,
             PrepareMs = sw.ElapsedMilliseconds,
         };
+    }
+
+    /// <summary>
+    /// The circulation model on its half-degree grid, brought onto this one. Temperature is worked
+    /// out again here from the circulation's continentality and sea anomaly, so the finer relief
+    /// still cools what it should; rain arrives as two half-year totals in mm plus the single months
+    /// Koppen reads, all smooth at this scale already.
+    /// </summary>
+    /// <param name="settled">Heightmap values on the climate's altitude scale, before the relief blur:
+    /// the circulation's cells average their own relief, as the prototype's did.</param>
+    private static (float[] Mean, float[] Range, float[] AprSep, float[] OctMar, ClimateMonths Months) RunCirculation(
+        MapConfig cfg, float[] settled, float sea, double metresPerUnit, byte[] landMask, int pw, int ph,
+        float[] coarseKm, float[] coarseLatitude, int cw, int ch, AzgaarClimate.Framing? framing)
+    {
+        var (gw, gh) = Circulation.GridFor(framing?.Span ?? cfg.MapLatitudeSpan, pw, ph);
+
+        var mapKm = Resample(settled, pw, ph, gw, gh, v => (float)(Math.Max(0, v - sea) * metresPerUnit / 1000.0));
+        var mapLand = ResampleMask(landMask, pw, ph, gw, gh);
+        var mapLatitude = Latitudes(cfg, gh, framing);
+
+        // The whole globe, pole to pole, with open sea wherever the map does not reach. The model's
+        // top and bottom rows are walls (no air or current crosses them, blurs hold the edge row),
+        // which is harmless near a pole and wrong anywhere else: framed on 70-28N, real Earth kept
+        // its class on only 56% of the window's land and its Mediterranean went from 6% to 16%.
+        // Padded with sea to the poles, 85% kept it, and the rest is real (no Africa south of it).
+        // So a place's climate depends on the land around it, not on where the map was cut.
+        double step = (mapLatitude[0] - mapLatitude[^1]) / Math.Max(1, gh - 1);
+        if (gh < 2) step = Circulation.CellDegrees;
+        int padTop = Math.Max(0, (int)Math.Floor((90 - (mapLatitude[0] + step / 2)) / step));
+        int padBottom = Math.Max(0, (int)Math.Floor(((mapLatitude[^1] - step / 2) + 90) / step));
+        int fullRows = padTop + gh + padBottom;
+
+        var latitude = new float[fullRows];
+        for (int y = 0; y < fullRows; y++)
+            latitude[y] = (float)Math.Clamp(mapLatitude[0] - (y - padTop) * step, -90, 90);
+        var land = new byte[gw * fullRows];
+        var km = new float[gw * fullRows];
+        Array.Copy(mapLand, 0, land, padTop * gw, mapLand.Length);
+        Array.Copy(mapKm, 0, km, padTop * gw, mapKm.Length);
+
+        var settings = new Circulation.Settings(
+            cfg.EquatorTemperatureC, cfg.PoleTemperatureC, cfg.SeasonalRangeC,
+            ReachCells: Math.Max(1, cfg.ContinentalityPixels) / VanillaPixelsPerCell(gw),
+            RainoutPerCell: RainoutPerCell(cfg, gw),
+            Orographic: cfg.OrographicRainStrength,
+            Convective: cfg.ConvectiveRainStrength * Circulation.ConvectiveShare,
+            MedianRainfallMm: cfg.MedianRainfallMm);
+        var r = Circulation.Run(gw, fullRows, latitude, land, km, settings);
+
+        // Back to the map's own rows, then onto the finer grid.
+        float[] Up(float[] f, float min, float max)
+        {
+            var band = new float[gw * gh];
+            Array.Copy(f, padTop * gw, band, 0, band.Length);
+            var up = Field.Upsample(band, gw, gh, cw, ch);
+            for (int i = 0; i < up.Length; i++) up[i] = Math.Clamp(up[i], min, max);
+            return up;
+        }
+
+        var cont = Up(r.Continentality, 0, 1);
+        var anomaly = Up(r.AnomalyC, float.MinValue, float.MaxValue);
+        var (mean, range) = Circulation.Temperature(settings, coarseLatitude, cw, ch, coarseKm,
+            Array.ConvertAll(cont, v => (double)v), Array.ConvertAll(anomaly, v => (double)v));
+
+        var months = new ClimateMonths(Up(r.DriestShare, 0, 1), Up(r.DriestSummerShare, 0, 1),
+            Up(r.WettestWinterShare, 0, 1), cw, ch);
+
+        Console.WriteLine($"    climate: circulation model on a {gw}x{fullRows} half-degree globe, the map's {gh} rows " +
+                          $"in it ({r.Milliseconds} ms)");
+        return (Array.ConvertAll(mean, v => (float)v), Array.ConvertAll(range, v => (float)v),
+            Up(r.AprSepMm, 0, float.MaxValue), Up(r.OctMarMm, 0, float.MaxValue), months);
     }
 
     private static ClimateTexture BuildTexture(int width, int height, int fieldWidth, Rng rng)
@@ -722,15 +854,17 @@ public static class ClimateModel
         byte[] landMask, byte[] coarseWater, float[] julyRain, float[] januaryRain, float[] annualC,
         float[] seasonalRange, int cw, int ch, int pw, int ph, bool imported,
         AzgaarClimate.Framing? framing, ClimateTexture? texture, ClimatePaintTargets? paint = null,
-        AltitudeScale altitude = default)
+        AltitudeScale altitude = default, ClimateMonths? months = null)
     {
         // The blur is there to take the grain off our own advection sweeps, which resolve rainfall
         // cell by cell and come out noisy. An imported field has no such grain — it arrives off a
         // lattice several times coarser than this grid and is already smooth by the time it is
         // interpolated onto it — so the same blur only flattens the extremes it was never meant to
         // touch, dragging deserts wetter and rainforests drier than the export says. A light pass
-        // still hides the interpolation seams.
-        int rainBlur = imported ? 1 : 4;
+        // still hides the interpolation seams. The circulation model's rain is the same: smoothed on
+        // its own coarser grid, as the prototype it was tuned in did, before it arrives here.
+        bool circulation = months is not null;
+        int rainBlur = imported || circulation ? 1 : 4;
         int tempBlur = imported ? 1 : 3;
 
         var meanUp = Field.Upsample(Field.Blur(annualC, cw, ch, tempBlur, 3), cw, ch, pw, ph);
@@ -787,9 +921,11 @@ public static class ClimateModel
             }
         });
 
+        // The circulation's rain is in mm already, remapped onto the target spread there.
         var sample = new List<float>();
-        for (int i = 0; i < annual.Length; i += 7)
-            if (landMask[i] != 0) sample.Add(annual[i]);
+        if (!circulation)
+            for (int i = 0; i < annual.Length; i += 7)
+                if (landMask[i] != 0) sample.Add(annual[i]);
 
         if (sample.Count > 0)
         {
@@ -840,6 +976,7 @@ public static class ClimateModel
         {
             Painted = paint is null ? null : new ClimatePaintInfluence(paint.Width, paint.Height, paint.Weight),
             Texture = texture,
+            Months = months,
             Width = pw,
             Height = ph,
             MeanC = mean,
@@ -879,7 +1016,9 @@ public static class ClimateModel
         double equator = framing?.EquatorFraction ?? cfg.EquatorPosition;
 
         Console.WriteLine($"  climate: map spans {north:F0}° to {south:F0}° latitude " +
-                          $"({span:F0}° tall, equator at {equator * 100:F0}% down)" +
+                          $"({span:F0}° tall, " +
+                          (equator > 1 ? "equator below the map)" : equator < 0 ? "equator above the map)"
+                              : $"equator at {equator * 100:F0}% down)") +
                           (framing is null ? "" : " — from the export, not the configuration"));
         Console.WriteLine($"    land temperature p10 {Percentile(temperatures, 0.1):F0}°C / " +
                           $"median {Percentile(temperatures, 0.5):F0}°C / " +
@@ -890,6 +1029,30 @@ public static class ClimateModel
 
         static float Percentile(List<float> sorted, double q)
             => sorted[Math.Clamp((int)(sorted.Count * q), 0, sorted.Count - 1)];
+    }
+
+    private static float[] Resample(float[] source, int sw, int sh, int dw, int dh, Func<float, float> map)
+    {
+        var result = new float[dw * dh];
+
+        Parallel.For(0, dh, y =>
+        {
+            int y0 = (int)((long)y * sh / dh), y1 = Math.Max(y0 + 1, (int)((long)(y + 1) * sh / dh));
+
+            for (int x = 0; x < dw; x++)
+            {
+                int x0 = (int)((long)x * sw / dw), x1 = Math.Max(x0 + 1, (int)((long)(x + 1) * sw / dw));
+
+                double sum = 0;
+                int n = 0;
+                for (int j = y0; j < y1 && j < sh; j++)
+                    for (int i = x0; i < x1 && i < sw; i++) { sum += map(source[j * sw + i]); n++; }
+
+                result[y * dw + x] = n == 0 ? 0 : (float)(sum / n);
+            }
+        });
+
+        return result;
     }
 
     private static float[] Resample(float[] source, int sw, int sh, int dw, int dh)

@@ -31,10 +31,10 @@ internal sealed class InspirationDialog : ChromeForm
     private const int Columns = 3;
 
     private static readonly Dictionary<QuickClimate, string> ClimateNames = new()
-        { [QuickClimate.Northern] = "Northern", [QuickClimate.Temperate] = "Temperate", [QuickClimate.Warm] = "Warm", [QuickClimate.Globe] = "Whole globe" };
+        { [QuickClimate.Northern] = "Northern", [QuickClimate.Temperate] = "Temperate", [QuickClimate.Vanilla] = "Like vanilla", [QuickClimate.Warm] = "Warm", [QuickClimate.Globe] = "Whole globe" };
 
     private static readonly Dictionary<QuickClimate, string> MapOf = new()
-        { [QuickClimate.Northern] = "a northern map", [QuickClimate.Temperate] = "a temperate map", [QuickClimate.Warm] = "a warm map", [QuickClimate.Globe] = "a whole-globe map" };
+        { [QuickClimate.Northern] = "a northern map", [QuickClimate.Temperate] = "a temperate map", [QuickClimate.Vanilla] = "a vanilla-like map", [QuickClimate.Warm] = "a warm map", [QuickClimate.Globe] = "a whole-globe map" };
 
     private readonly QuickInspiration _inspiration;
     private readonly QuickClimate _startClimate;

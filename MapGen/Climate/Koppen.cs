@@ -66,6 +66,10 @@ public enum KoppenClass : byte
 ///     warmest month alone, which agrees with the month-counting rule everywhere except a narrow
 ///     band of highly continental coast.
 /// </summary>
+/// <summary>The three single months Koppen reads, in mm: the driest of the year, the driest of the
+/// warm half and the wettest of the cold half.</summary>
+public readonly record struct MonthlyRain(double DriestMm, double DriestSummerMm, double WettestWinterMm);
+
 public static class Koppen
 {
     /// <summary>
@@ -83,8 +87,11 @@ public static class Koppen
     /// </summary>
     /// <param name="seasonality">1 where the year has a warm and a cold half, falling to 0 at the
     /// equator, where it has neither; see <see cref="ClimateField.Seasonality"/>.</param>
+    /// <param name="months">The year's real driest and wettest months where the model has them
+    /// (<see cref="Circulation"/>); without, they are estimated as a sixth of a half-year.</param>
     public static KoppenClass Classify(double warmestC, double coldestC, double meanC,
-            double annualMm, double summerMm, double winterMm, double seasonality = 1)
+            double annualMm, double summerMm, double winterMm, double seasonality = 1,
+            MonthlyRain? months = null)
     {
         // The tropical test below wants the driest season whichever half it falls in, so it reads
         // the two as they are; only the tests that ask which half is the *warm* one are faded.
@@ -112,7 +119,7 @@ public static class Koppen
         // --- 3. A: Tropical. Every month at or above 18°C.
         if (coldestC >= 18.0)
         {
-            double driestMonth = driestHalfMm / 6.0;
+            double driestMonth = months?.DriestMm ?? driestHalfMm / 6.0;
             if (driestMonth >= 60.0)
                 return KoppenClass.TropicalRainforest;
 
@@ -132,8 +139,8 @@ public static class Koppen
         }
 
         // --- 5. C: Temperate ---
-        double driestSummerMonth = summerMm / 6.0;
-        double wettestWinterMonth = winterMm / 6.0;
+        double driestSummerMonth = months?.DriestSummerMm ?? summerMm / 6.0;
+        double wettestWinterMonth = months?.WettestWinterMm ?? winterMm / 6.0;
 
         if (driestSummerMonth < 40.0 && wettestWinterMonth >= 3.0 * driestSummerMonth)
             return KoppenClass.Mediterranean;

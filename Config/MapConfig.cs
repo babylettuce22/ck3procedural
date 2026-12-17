@@ -140,6 +140,16 @@ public enum MountainSnowMode : byte
     Manual,
 }
 
+/// <summary>How the climate model finds its winds and rain. See <see cref="MapConfig.ClimateMethod"/>.</summary>
+public enum ClimateMethod : byte
+{
+    /// <summary>Winds from a pressure field the land itself shapes, ocean currents, rain carried to
+    /// rest along those winds (<see cref="MapGen.Circulation"/>).</summary>
+    Circulation,
+    /// <summary>The earlier model: fixed wind belts by latitude, swept across the map.</summary>
+    Bands,
+}
+
 /// <summary>What the automatic impassability cut ranks ground by when picking walls.</summary>
 public enum ImpassableRanking : byte
 {
@@ -3076,7 +3086,7 @@ public sealed class MapConfig : CustomTypeDescriptor
     /// a symmetric world with tropics through the middle and cold at both edges.
     /// </summary>
     [Category("8 Climate")]
-    [Description("Where the equator sits, as a fraction of map height. Slides every climate band up or down together. 0.9 (ck2rpg's) puts it near the bottom edge so the map is mostly one hemisphere; 0.5 centres it and gives cold at both edges.")]
+    [Description("Where the equator sits, as a fraction of map height. Slides every climate band up or down together. 0.9 (ck2rpg's) puts it near the bottom edge so the map is mostly one hemisphere; 0.5 centres it and gives cold at both edges. Past 1 the equator lies below the map, for a map that is all one temperate hemisphere (the Quick Temperate choice uses 1.67 with 42 degrees: 70°N to 28°N).")]
     public double EquatorPosition { get; set; } = 0.9;
 
     /// <summary>
@@ -3084,6 +3094,19 @@ public sealed class MapConfig : CustomTypeDescriptor
     /// <see cref="EquatorPosition"/> this is the entire mapping from pixels to latitude, and
     /// therefore the only control over how many climate zones the map crosses.
     /// </summary>
+    /// <summary>
+    /// Which climate model runs. Circulation works the winds out from a pressure field that the
+    /// continents shape (summer heat lows, winter highs, monsoons), derives ocean currents and
+    /// upwelling from those winds, and carries rain along them; Bands is the older model, with wind
+    /// belts fixed by latitude. On real Earth's relief Circulation matches the observed Koppen map on
+    /// 45% of land against 31% (measured with the prototype and the C# port, 2026-12-16).
+    /// </summary>
+    [AdvancedSetting]
+    [Category("8 Climate")]
+    [DisplayName("Climate Model")]
+    [Description("How winds and rain are worked out. Circulation (the default) lets the continents shape the winds - heat lows in summer, cold highs in winter, monsoons - and gives the seas currents and cold upwelling coasts, so climates follow the geography rather than lines of latitude. Bands is the older model, with wind belts fixed by latitude.")]
+    public ClimateMethod ClimateMethod { get; set; } = ClimateMethod.Circulation;
+
     [AdvancedSetting]
     [Category("8 Climate")]
     [Description("How many degrees of latitude the map covers from top edge to bottom edge. With the equator position this is the whole mapping from pixels to latitude, so it decides how many climate zones the map crosses. 80 degrees with the equator near the bottom is roughly the sweep of vanilla's map.")]
@@ -3127,7 +3150,7 @@ public sealed class MapConfig : CustomTypeDescriptor
     /// </summary>
     [AdvancedSetting]
     [Category("8 Climate")]
-    [Description("Warmth and cold that latitude cannot explain, in Celsius - what ocean currents do on Earth, where Norway and Labrador share a latitude and not a climate. 0 makes every isotherm a parallel, which is half of what makes a climate map look ruled.")]
+    [Description("Warmth and cold that latitude cannot explain, in Celsius - what ocean currents do on Earth, where Norway and Labrador share a latitude and not a climate. 0 makes every isotherm a parallel, which is half of what makes a climate map look ruled. Only used by the Bands climate model: Circulation works the currents out from the winds instead.")]
     public double TemperatureDriftC { get; set; } = 4;
 
     /// <summary>
@@ -3159,7 +3182,7 @@ public sealed class MapConfig : CustomTypeDescriptor
     /// heavily right-skewed and the mean sits far above ordinary ground.
     /// </summary>
     [Category("8 Climate")]
-    [Description("Yearly rainfall on the middle of the map's land, in millimetres - Earth's is around 650. The circulation model has no units of its own, so this is what puts it on a scale Koppen can test. It scales without flattening the spread, so a dry world stays dry relative to itself.")]
+    [Description("Yearly rainfall on the middle of the map's land, in millimetres - Earth's is around 650. The model has no units of its own, so this is what puts it on a scale Koppen can test. With the Circulation model the land's rainfall is spread like Earth's (the model decides where is wetter, Earth's spread how much) and this scales the whole spread; with Bands it scales the model's own spread.")]
     public double MedianRainfallMm { get; set; } = 600;
 
     /// <summary>
@@ -3193,7 +3216,7 @@ public sealed class MapConfig : CustomTypeDescriptor
     /// </summary>
     [AdvancedSetting]
     [Category("8 Climate")]
-    [Description("How strongly the rising and sinking branches of the circulation drive rainfall. This is what puts the wet belt on the equator and the great deserts at 30 degrees. Low spreads the rain evenly and gives broad drylands with few true deserts; high gives soaked tropics and parched desert latitudes. 5 is closest to Earth, and past about 10 little more changes.")]
+    [Description("How strongly the rising and sinking branches of the circulation drive rainfall. This is what puts the wet belt on the equator and the great deserts at 30 degrees. Low spreads the rain evenly and gives broad drylands with few true deserts; high gives soaked tropics and parched desert latitudes. 5 is closest to Earth, and past about 10 little more changes. The Circulation climate model uses 40% of this figure, which is where it matches Earth best.")]
     public double ConvectiveRainStrength { get; set; } = 5;
 
 
