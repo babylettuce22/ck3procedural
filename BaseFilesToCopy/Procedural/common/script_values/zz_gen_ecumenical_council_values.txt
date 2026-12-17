@@ -30,7 +30,8 @@
 #  - the activity's can_start (activity_ecumenical_council): root is the would-be host;
 #  - pam_ecumenical_council_has_quorum_trigger (via ecumenical_council_min_clerical_region_guests,
 #    holders - 1) in the activity's is_valid: scope:host is set, and root is the activity, so
-#    scope:host is asked first and root only when there is no scope:host;
+#    scope:host is asked first and root only when there is no scope:host. The guests value is
+#    overridden too, at the end of this file: see there for why;
 #  - tooltips: the English ones are re-pointed at the player in zz_gen_ecumenical_council_l_english.yml;
 #    other languages pass EmptyScope and read vanilla's 5.
 # Same key as vanilla's (pam_values.txt), so this file overrides it; zz_ sorts after pam_values.txt in
@@ -93,4 +94,72 @@ ecumenical_council_min_clerical_region_holders = {
 		}
 		max = 5
 	}
+}
+
+# The same quorum as the GUESTS a see-holding host needs: the holders value above, minus one (the host
+# counts himself). Vanilla defines this in pam_values.txt as `value =
+# ecumenical_council_min_clerical_region_holders` minus 1, but that reference is bound to vanilla's own
+# holders value (5) when the file loads, so the override above never reaches it. Measured 2026-12-17
+# (1.21.2, probe ck3run/probes/council_watch): with only the holders override, the value above read 2
+# for a three-see faith and this one still read 4, so every council collapsed for want of quorum the
+# moment its first phase began, with all three archbishops at the table. Written out in full, it read 1
+# and a council ran to its end.
+ecumenical_council_min_clerical_region_guests = {
+	value = 5
+	if = {
+		limit = {
+			exists = scope:host
+			scope:host.faith ?= { has_doctrine = gen_settled_doctrine }
+		}
+		multiply = 0
+		scope:host.faith = {
+			every_faith_ruler = {
+				limit = { pam_is_clerical_region_holder_trigger = yes }
+				add = 1
+			}
+		}
+		if = {
+			limit = { scope:host = { pam_is_clerical_region_holder_trigger = yes } }
+			subtract = 1
+			divide = 2
+			ceiling = yes
+			add = 1
+			min = 2
+		}
+		else = {
+			divide = 2
+			ceiling = yes
+			min = 1
+		}
+		max = 5
+	}
+	else_if = {
+		limit = {
+			NOT = { exists = scope:host }
+			exists = root.faith
+			root.faith = { has_doctrine = gen_settled_doctrine }
+		}
+		multiply = 0
+		root.faith = {
+			every_faith_ruler = {
+				limit = { pam_is_clerical_region_holder_trigger = yes }
+				add = 1
+			}
+		}
+		if = {
+			limit = { root = { pam_is_clerical_region_holder_trigger = yes } }
+			subtract = 1
+			divide = 2
+			ceiling = yes
+			add = 1
+			min = 2
+		}
+		else = {
+			divide = 2
+			ceiling = yes
+			min = 1
+		}
+		max = 5
+	}
+	subtract = 1
 }
