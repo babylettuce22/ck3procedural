@@ -31,7 +31,7 @@
  activity_stake_wilderness_predicted_cost:0 "Nothing in coin up front. The price is four winters and whoever does not come out of them."
  activity_stake_wilderness_conclusion_desc:0 "Either there is something here now, or there is not."
  TRAVEL_NAME_FOR_activity_stake_wilderness:0 "The Road Out"
- activity_stake_wilderness_desc:0 "There is no lord in this country and no road to it. That is the whole of its appeal.\n\nA company can be fed on the move indefinitely and owns nothing at the end of it. Stopping is the only thing that changes that — and stopping is the one thing this company has never done. Four winters, near enough, before there is anything here worth the name of a holding: the men will have to be held together, the ground will have to be cleared of whatever is on it, and if it goes wrong, there is no lord to send to for help.\n\nAfter that it is land, and it is [ROOT.Char.GetSheHe]rs."
+ activity_stake_wilderness_desc:0 "There is no lord in this country and no road to it. That is the whole of its appeal.\n\nA company can be fed on the move indefinitely and owns nothing at the end of it. Stopping is the only thing that changes that — and stopping is the one thing this company has never done. Four winters, near enough, before there is anything here worth the name of a holding: the company will have to be held together, the ground will have to be cleared of whatever is on it, and if it goes wrong, there is no lord to send to for help.\n\nAfter that it is land, and it is yours."
  activity_stake_wilderness_province_desc:0 "Unclaimed country. No lord holds it, no road reaches it, and whatever is already living here was not consulted."
 
  stake_wilderness_intent:0 "Hold the Ground"
@@ -138,7 +138,7 @@
  wilderness_pioneer.0013.b:0 "Pay them. Silver is a language they still speak."
  wilderness_pioneer.0013.c:0 "Make an example of the loudest."
 
- pioneer_promise_land_tt:0 "#bold Promise Them Land#!:\n• #P +22#! Hold, and no roll — a man will winter anywhere for a field of his own\n• #N The promise is real#!: when this place is finally a holding, they will come to collect, and what they are owed will have to come out of it"
+ pioneer_promise_land_tt:0 "#bold Promise Them Land#!:\n• #P +22#! Hold, and no roll — people will winter anywhere for a field of their own\n• #N The promise is real#!: when this place is finally a holding, they will come to collect, and what they are owed will have to come out of it"
  pioneer_pay_wages_tt:0 "#bold Pay Them#!:\n• A season's wages for a season's ditch-digging\n• #P +14#! Hold\n• Buys this year and only this year"
  pioneer_make_example_breakdown_tt:0 "#bold Make an Example#!:\n• #V [SCOPE.ScriptValue('pioneer_hold_company_chance')|0]%#! Chance It Silences the Rest (Martial, Intrigue, Dread)\n• #P Success#!: The grumbling stops (#P +18#! Hold, #P Dread#!)\n• #N Failure#!: It goes the other way (#N -16#! Hold, a follower disappears, Stress)"
 
@@ -147,7 +147,7 @@
  # =====================================================================================
  wilderness_pioneer.0020:0 "The Stake Holds"
  wilderness_pioneer.0020.t:0 "The Stake Holds"
- wilderness_pioneer.0020.desc:0 "There is a roof on the hall, such as it is, and a road going down to it that a cart can use in the wet.\n\nWhat there is not, any more, is a company. There is a village with a palisade round it, and people in it who came here to be somewhere rather than to be paid, and two children who were born inside the ditch and have never seen a road with an inn on it.\n\n[stake.GetName] is a holding. It is a poor one, and the men who cleared it are owed more than it is worth, and it is yours in a way nothing has been before."
+ wilderness_pioneer.0020.desc:0 "There is a roof on the hall, such as it is, and a road going down to it that a cart can use in the wet.\n\nWhat there is not, any more, is a company. There is a village with a palisade round it, and people in it who came here to be somewhere rather than to be paid, and two children who were born inside the ditch and have never seen a road with an inn on it.\n\n[stake.GetName] is a holding. It is a poor one, and the people who cleared it are owed more than it is worth, and it is yours in a way nothing has been before."
  wilderness_pioneer.0020.a:0 "Then we stop here."
 
  pioneer_success_tt:0 "#P [stake.GetName] becomes your colony#!, and you become its lord\n• #N The company is dissolved#! — your followers become your court\n• Your camp is broken up for what it is worth\n• A colony is not yet a county: clear what is left in the way, raise it, and have it promoted"

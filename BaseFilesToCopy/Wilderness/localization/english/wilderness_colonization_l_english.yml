@@ -83,7 +83,7 @@
 
  # --- Holdings -----------------------------------------------------------------------------
  wilderness_holding:0 "Wilderness"
- wilderness_holding_desc:0 "Unsettled land. Somebody could live here, given years and money and a tolerance for what already does."
+ wilderness_holding_desc:0 "Unsettled land. People could live here, given years, money, and a tolerance for what lives here already."
 
  settlement_holding:0 "Colony"
  settlement_holding_desc:0 "A foothold rather than a holding — a palisade, a few families, and a great deal still to do."
@@ -113,12 +113,12 @@
  building_beast_dens:0 "Beast Dens"
  building_beast_dens_desc:0 "Wolves, bear, or worse. The herds thin every winter and the shepherds will not go out alone."
  building_beast_dens_cleared:0 "Clear the Dens"
- building_beast_dens_cleared_desc:0 "Hunt them out, or drive them far enough that they become somebody else's trouble."
+ building_beast_dens_cleared_desc:0 "Hunt them out, or drive them far enough that they become another lord's trouble."
  building_type_beast_dens:0 "Beasts"
  building_type_beast_dens_desc:0 "Something with teeth has the run of this county."
 
  building_bandit_camps:0 "Bandit Camps"
- building_bandit_camps_desc:0 "Somebody was already here, and they have no use for a tax collector."
+ building_bandit_camps_desc:0 "Outlaws got here first, and they have no use for a tax collector."
  building_bandit_camps_cleared:0 "Break the Camps"
  building_bandit_camps_cleared_desc:0 "Root them out of the hills. Some will hang; some will take the coin and enlist."
  building_type_bandit_camps:0 "Bandits"
@@ -146,7 +146,7 @@
  building_type_scree_slopes_desc:0 "Rock and rubble where level ground should be."
 
  building_killing_cold:0 "Killing Cold"
- building_killing_cold_desc:0 "The winters here take people. Not a hardship — a cause of death."
+ building_killing_cold_desc:0 "The winters here kill people every year."
  building_killing_cold_cleared:0 "Build Against the Winter"
  building_killing_cold_cleared_desc:0 "Deep stores, banked walls, and fuel enough to last. The cold does not leave; you simply stop losing to it."
  building_type_killing_cold:0 "Killing Cold"
@@ -158,7 +158,7 @@
  # because it is a spawn state and an upgrade at once. It is named for the work, since a player who
  # sees it in the build menu is being offered the job rather than told what is standing.
  building_ruins_large:0 "Ruins"
- building_ruins_large_desc:0 "Somebody built here once, and built well. Walls still standing above head height, a gate that no longer opens onto anything, and no story of what became of them."
+ building_ruins_large_desc:0 "This place was built well, long ago. The walls still stand above head height and a gate opens onto nothing, but the builders left no story of what became of them."
  building_ruins_small:0 "Pull Down the Walls"
  building_ruins_small_desc:0 "Bring down what is still standing and cart the good stone away. It does not make the place yours, but it stops being a place people avoid at dusk."
  building_ruins_cleared:0 "Clear the Foundations"
@@ -166,7 +166,7 @@
  building_type_ruins_large:0 "Ruins"
  building_type_ruins_large_desc:0 "The remains of a settlement that failed here before yours, still largely standing."
  building_type_ruins_small:0 "Old Foundations"
- building_type_ruins_small_desc:0 "Little left above ground. Enough to know somebody tried, not enough to say who."
+ building_type_ruins_small_desc:0 "Little is left above ground: enough to show that people once lived here, not enough to say who."
 
  # --- The colony ---------------------------------------------------------------------------
  building_settlement_01:0 "Colony"
@@ -182,13 +182,13 @@
  settling_expedition_underway:0 "Settlers on the Road"
  settling_expedition_underway_desc:0 "A party has gone out to this country. Whether anything comes of it will not be known for a year or two."
  block_settlement_ability:0 "Unsettlable"
- block_settlement_ability_desc:0 "Nobody will live here. Not for money, not for land, not for anything."
+ block_settlement_ability_desc:0 "Settlers refuse to live here, whatever they are offered."
 
  # --- Decision -----------------------------------------------------------------------------
  settle_the_wilderness_decision:0 "Settle the Wilderness"
  settle_the_wilderness_decision_tooltip:0 "Send settlers into the empty country on our borders."
  settle_the_wilderness_decision_confirm:0 "Send Them Out"
- settle_the_wilderness_decision_desc:0 "There is land beyond our borders that no lord holds and no map names.\n\nSettling it is not a conquest. It is an expense — men who must be fed through a first winter, a palisade against whatever already lives there, and years before any of it shows in the ledger. What it buys is a county that did not exist before.\n\nThe steward has a place in mind."
+ settle_the_wilderness_decision_desc:0 "There is land beyond our borders that no lord holds and no map names.\n\nSettling it is an expense rather than a conquest: settlers who must be fed through a first winter, a palisade against whatever already lives there, and years before any of it shows in the ledger. What it buys is a county that did not exist before.\n\nThe steward has a place in mind."
 
  # --- Interactions -------------------------------------------------------------------------
  claim_wilderness_interaction:0 "Claim the Land"
@@ -227,7 +227,7 @@
 
  colonize_expedition_odds_tt:0 "#V [expedition_leader.GetShortUIName]#! leads the expedition: #V [SCOPE.ScriptValue('colony_settling_chance')|0]%#! chance the colony takes, before the road"
  colonize_expedition_soldier_tt:0 "#V [expedition_soldier.GetShortUIName]#! leads the expedition: #V [SCOPE.ScriptValue('colony_settling_chance')|0]%#! chance the colony takes, before the road. If the colony holds, one obstacle will already have been dealt with"
- colonize_expedition_none_tt:0 "Nobody leads the expedition: #V 45%#! chance the colony takes, before the road. Poorer odds, but no one of ours is out there when it goes wrong"
+ colonize_expedition_none_tt:0 "Send no leader: #V 45%#! chance the colony takes, before the road. Poorer odds, but none of our people are out there if it goes wrong"
 
  # --- Word from the road ---------------------------------------------------------------------
  # Three months out, one of these arrives. Each asks for a different thing: money, a decision
@@ -262,13 +262,13 @@
  # no character to name — see the pronoun note above for why the phrasing works around it rather
  # than inventing a "he".
  wilderness_colonization.0017.t:0 "The [expedition_leader.GetWomanMan|U] We Sent"
- wilderness_colonization.0017.desc:0 "The rider is careful about how to put it, which tells us most of it.\n\n[expedition_leader.GetFirstName] is not sleeping. [expedition_leader.GetSheHe|U] has been overruling men who know the country better than [expedition_leader.GetSheHe] does, and twice now has been wrong in front of everybody. Nobody has said the word yet. They are all thinking about who would be in charge if [expedition_leader.GetSheHe] were not."
+ wilderness_colonization.0017.desc:0 "The rider is careful about how to put it, which tells us most of it.\n\n[expedition_leader.GetFirstName] is not sleeping. [expedition_leader.GetSheHe|U] has been overruling men who know the country better than [expedition_leader.GetSheHe] does, and twice now has been wrong in front of the whole column. Nobody has said the word yet. They are all thinking about who would be in charge if [expedition_leader.GetSheHe] were not."
  wilderness_colonization.0017.a:0 "[expedition_leader.GetSheHe|U] has our authority. Say so, loudly."
  wilderness_colonization.0017.b:0 "Put [expedition_soldier.GetFirstName] over [expedition_leader.GetHerHim]."
  wilderness_colonization.0017.c:0 "They can sort it out among themselves."
 
  wilderness_colonization.0017.t.nobody:0 "Somebody Has Been Deciding"
- wilderness_colonization.0017.desc.nobody:0 "There is no name at the top of the message, which is most of the news.\n\nSomebody out there has been deciding things — where to ford, what to leave on the road, who eats when the carts run light — and has mostly been deciding right. Nobody appointed that. The column has started saying so, and the ones saying it loudest are the ones who have been overruled.\n\nThey are three months out and arguing about who is in charge of the argument."
+ wilderness_colonization.0017.desc.nobody:0 "There is no name at the top of the message, which is most of the news.\n\nOne of the settlers has been deciding things (where to ford, what to leave on the road, who eats when the carts run light) and has mostly been deciding right. No one appointed them. The column has started saying so, and the ones saying it loudest are the ones who have been overruled.\n\nThey are three months out and arguing about who is in charge of the argument."
  wilderness_colonization.0017.a.nobody:0 "Whoever has been leading them leads them. Say so, loudly."
  wilderness_colonization.0017.b.nobody:0 "Send [expedition_soldier.GetFirstName] after them to take command."
  wilderness_colonization.0017.c.nobody:0 "It is their road. Let them settle it."
@@ -285,7 +285,7 @@
  # --- Option C Tooltip ---
  colonize_self_rule_breakdown_tt:0 "#bold Abstain from the Dispute#!:\n• #V [SCOPE.ScriptValue('colony_self_rule_chance')|0]%#! Chance of Sensible Resolution\n• #P Success#!: Grassroots consensus emerges (#P +6#! Fortune)\n• #N Failure#!: Brawls and wagon desertions on the trail (#N -14#! Fortune)"
  wilderness_colonization.0018.t:0 "They Want to Turn Back"
- wilderness_colonization.0018.desc:0 "It has stopped being a journey and become a thing they are enduring, and some of them have started counting the days back rather than forward.\n\nWhat they want is to know what they get. Not wages — land. Their own, held of us and not worked for somebody else, which is the only thing that was ever going to move people this far from anywhere.\n\nWe can promise that. It is not ours to promise until there is a colony to cut it out of."
+ wilderness_colonization.0018.desc:0 "It has stopped being a journey and become a thing they are enduring, and some of them have started counting the days back rather than forward.\n\nWhat they want is to know what they get. Not wages — land. Their own, held of us and not worked for another lord, which is the only thing that was ever going to move people this far from anywhere.\n\nWe can promise that. It is not ours to promise until there is a colony to cut it out of."
  wilderness_colonization.0018.a:0 "Promise them land of their own."
  wilderness_colonization.0018.b:0 "They knew what they were signing for."
 
@@ -318,7 +318,7 @@
  wilderness_colonization.0012.t:0 "Word from the Colony"
  wilderness_colonization.0012.desc:0 "A rider from [colony.GetName], 7 months on.\n\nThey lost people — the rider is matter-of-fact about it, and does not give a number unless asked. But there are roofs, there is a palisade, and there was enough put by to get through the second winter without sending to us for it.\n\nIt is a place now. A poor one, but a place."
 
-wilderness_colonization.0012.desc.self:0 "After days and days of ragged, rough terrain, sleepless nights behind the palisade have finally yielded fruit.\n\n[colony.GetName] is no longer just carts in the snow—there are solid hearths, cleared perimeter ditches, and fields ready for the spring planting. We have carved a county out of the wild with our own hands.\n\nIt is a place now. Our place."
+wilderness_colonization.0012.desc.self:0 "Months of hard country and sleepless nights behind the palisade have finally paid off.\n\n[colony.GetName] is no longer just carts in the snow. There are solid hearths, cleared perimeter ditches, and fields ready for the spring planting. We have carved a county out of the wild with our own hands.\n\nIt is a place now. Our place."
 
 wilderness_colonization.0029.t:0 "The Starving Winter"
  wilderness_colonization.0029.desc:0 "The blizzard has sealed the passes behind us, and the last grain barrel was scraped clean three days ago.\n\nThe expedition to [colony.GetName] has collapsed. Settlers are burning wagon spokes just to stay alive through the night, and frozen cattle lie half-buried in the snowdrifts.\n\nWithout an immediate, brutal decision, this road will be our grave."
@@ -427,7 +427,7 @@ wilderness_colonization.0029.t:0 "The Starving Winter"
  colony_government:0 "Colonial"
  colony_government_adjective:0 "Colonial"
  colony_government_realm:0 "Settlement"
- colony_government_desc:0 "The open frontier; full of potential, but a developing colony will only be able to muster few men, and all capital produced goes directly into the colony; their liege will only receive few levies, and no taxes."
+ colony_government_desc:0 "The open frontier. A young colony can raise only a few soldiers, and everything it produces goes back into the colony, so its liege receives few levies and no taxes."
  colony_opinion_of_liege_desc:0 "The Lord Who Sent Me Out"
 
  colony_vassal:0 "Settlers' Terms"
@@ -453,7 +453,7 @@ wilderness_colonization.0029.t:0 "The Starving Winter"
  overseeing_yield_prestige_3:0 "Founder of a People"
  overseeing_yield_prestige_3_desc:0 "Songs are already sung of the chief who lived among the first settlers."
  settlement_overseen:0 "The Lord Is Here"
- settlement_overseen_desc:0 "Their lord sleeps within the palisade. Disputes are settled the same week, the work is inspected by whoever is paying for it, and nobody is waiting on a rider."
+ settlement_overseen_desc:0 "Their lord sleeps within the palisade. Disputes are settled the same week, the work is inspected by whoever is paying for it, and no dispute waits on a rider."
 
  # --- Opinion ------------------------------------------------------------------------------
  colonist_raised_up_opinion:0 "Raised Me From Nothing"
@@ -468,7 +468,7 @@ wilderness_colonization.0029.t:0 "The Starving Winter"
 
  wilderness_colonization.0022.t:0 "The Charter Read Aloud"
  wilderness_colonization.0022.desc.founder:0 "The whole of [finished_colony.GetName] has turned out, because the whole of [finished_colony.GetName] fits in the square it built. The charter is read from the granary steps — the bounds, the rights, the county's name entered in the rolls like any other — and the words are ordinary, which is precisely the wonder of it. Ordinary words, for a place that was howling treeline when the first stake went in.\n\nThe old hands stand at the front. They were there for the first winter, and they are looking at [ROOT.Char.GetFirstName], because so were we."
- wilderness_colonization.0022.desc.latecomer:0 "The charter is read from the granary steps and [finished_colony.GetName] enters the rolls a county like any other. It is a fine day, honestly earned — the last stretch of the work was ours, and it was real work.\n\nBut the first stake was not ours, and the crowd's older faces know under whose it went in. We finished this place. Somebody else founded it, and no reading of any charter changes which of those the fireside stories will keep."
+ wilderness_colonization.0022.desc.latecomer:0 "The charter is read from the granary steps and [finished_colony.GetName] enters the rolls a county like any other. It is a fine day, honestly earned — the last stretch of the work was ours, and it was real work.\n\nBut the first stake was not ours, and the crowd's older faces know under whose it went in. We finished this place. Another hand founded it, and no reading of any charter changes which of those the fireside stories will keep."
  wilderness_colonization.0022.a:0 "Let them call me Founder."
  wilderness_colonization.0022.b:0 "No titles. The place is the monument."
  wilderness_colonization.0022.c:0 "Finished is finished. Enter it in the rolls."
@@ -498,7 +498,7 @@ wilderness_colonization.0029.t:0 "The Starving Winter"
 
  # --- Granting a colony away -----------------------------------------------------------------
  wilderness_colonization.0015.t:0 "A [colonist.GetWomanMan|U] With Nothing"
- wilderness_colonization.0015.desc:0 "[colonist.GetTitledFirstName] came to us with unlanded, and with no foreseen prospects of any. [colonist.GetSheHe|U] now has a chance to forge [colonist.GetHerHis] own land in my name.\n\nIt shall start with no more than tents and mere pallisades, and [colonist.GetSheHe] knows perfectly well; [colonist.GetSheHe] knelt anyway.\n\nWhat [colonist.GetSheHe] has that our other vassals do not is a reason for the place to succeed. [colonist.GetSheHe|U] has nowhere else to go that [colonist.GetSheHe] may call [colonist.GetHerHis] own."
+ wilderness_colonization.0015.desc:0 "[colonist.GetTitledFirstName] came to us landless, with no prospect of land. Now [colonist.GetSheHe] has the chance to carve out a holding of [colonist.GetHerHis] own in our name.\n\nIt will start with tents and a palisade, and [colonist.GetSheHe] knows it. [colonist.GetSheHe|U] knelt anyway.\n\nWhat [colonist.GetSheHe] has that our other vassals lack is a reason for the place to succeed: there is nowhere else [colonist.GetSheHe] can call [colonist.GetHerHis] own."
  wilderness_colonization.0015.a:0 "Let [colonist.GetHerHim] make something of it."
 
 wilderness_colonization.0010.d:0 "I will lead the column myself. No one else has more at stake."
@@ -516,7 +516,7 @@ wilderness_colonization.0010.d:0 "I will lead the column myself. No one else has
  wilderness_colonization.0020.b:0 "It is finished now. We will take it back."
 
  wilderness_colonization.0021.t:0 "[colonist.GetSheHe|U] Does Not Send Word"
- wilderness_colonization.0021.desc:0 "The infrastructure, housing, and main hall at [finished_colony.GetName] have all finished construction. We know this because a merchant told us, not because [colonist.GetTitledFirstName] did.\n\n[colonist.GetSheHe|U] has not renewed [colonist.GetHerHis] oath, and does not intend to. [colonist.GetHerHis|U] answer, when it came, was courteous and short: [colonist.GetSheHe] was given empty country and a charter, and what stands there now [colonist.GetSheHe] and [colonist.GetHerHis] neighbours built. [colonist.GetSheHe|U] does not see what part of it is ours.\n\nIt is a long way off. Everyone who has heard is waiting to see whether that matters to us."
+ wilderness_colonization.0021.desc:0 "The houses and the main hall at [finished_colony.GetName] are finished. We know this because a merchant told us, not because [colonist.GetTitledFirstName] did.\n\n[colonist.GetSheHe|U] has not renewed [colonist.GetHerHis] oath, and does not intend to. [colonist.GetHerHis|U] answer, when it came, was courteous and short: [colonist.GetSheHe] was given empty country and a charter, and what stands there now [colonist.GetSheHe] and [colonist.GetHerHis] neighbours built. [colonist.GetSheHe|U] does not see what part of it is ours.\n\nIt is a long way off. Everyone who has heard is waiting to see whether that matters to us."
  wilderness_colonization.0021.a:0 "Let [colonist.GetHerHim] have it. It was never worth anything to us."
  wilderness_colonization.0021.b:0 "The land is ours. We will remember that."
 
@@ -545,7 +545,7 @@ wilderness_colonization.0051.t:0 "A Plea from the Palisade"
  colonize_aid_funded_tt:0 "#P The gold goes to [petitioning_colonist.GetShortUIName], who begins the works on [struggling_colony.GetName]. They finish in the usual time.#!"
  colonize_aid_hook_tt:0 "#P You pay for the works on [struggling_colony.GetName] and gain a Hook on [petitioning_colonist.GetShortUIName]. The works finish in the usual time.#!"
  colonize_aid_refused_tt:0 "#N [petitioning_colonist.GetShortUIName] is denied funds, leaving the obstacle in place.#!"
- colonize_aid_cannot_afford_tt:0 "[petitioning_colonist.GetShortUIName] understands. The works wait for the colony's own coin, and nobody is offended."
+ colonize_aid_cannot_afford_tt:0 "[petitioning_colonist.GetShortUIName] understands. The works wait for the colony's own coin, and no offense is taken."
  
  # --- The overseeing activity -----------------------------------------------------------------
  # Replaces oversee_colony_interaction, which could not hold a lord anywhere — see the note at the
@@ -889,7 +889,7 @@ OVERSEE_COLONY_ACTIVITY_STATUS:0 "You are dwelling among the settlers, directing
  ###################################################
 
  wilderness_colonization.0070.t: "Banners on the Tree Line"
- wilderness_colonization.0070.desc: "The wall is half-raised and the first fields barely stubble when the riders come in shouting: [attacker.GetTitledFirstName] has raised [attacker.GetHerHis] banners against us, and the demand behind them is simple — everything. Every felled trunk, every drained acre, every grave already behind the palisade, claimed by someone who watched other hands do the work.\n\nThe men look to walls that are not finished and a storehouse that is not full. There is another way wars like this end, and everyone in the yard knows it: a colony that kneels is a colony that stands."
+ wilderness_colonization.0070.desc: "The wall is half-raised and the first fields barely stubble when the riders come in shouting: [attacker.GetTitledFirstName] has raised [attacker.GetHerHis] banners against us, and the demand behind them is simple — everything. Every felled trunk, every drained acre, every grave already behind the palisade, claimed by someone who watched other hands do the work.\n\nThe settlers look to walls that are not finished and a storehouse that is not full. There is another way wars like this end, and everyone in the yard knows it: a colony that kneels is a colony that stands."
  wilderness_colonization.0070.a: "Send an envoy. Better a bent knee than a burnt palisade."
  wilderness_colonization.0070.c: "Offer the knee — and [attacker.GetHerHis] god with it."
  wilderness_colonization.0070.b: "We did not carve this out of the wild to hand it over."
@@ -908,7 +908,7 @@ OVERSEE_COLONY_ACTIVITY_STATUS:0 "You are dwelling among the settlers, directing
  wilderness_colonization.0072.a: "The colony endures."
 
  wilderness_colonization.0073.t: "No Quarter for the Kneeling"
- wilderness_colonization.0073.desc: "The offer comes back refused — the seal broken, nothing written beneath it. [attacker.GetTitledFirstName] does not want fealty, or taxes, or a practiced hand on the place. [attacker.GetSheHe] wants the ground itself, cleared and drained and paid for in other men's years.\n\nSo it will be war after all, against walls we raised ourselves. Let [attacker.GetHerHim] learn what those cost."
+ wilderness_colonization.0073.desc: "The offer comes back refused — the seal broken, nothing written beneath it. [attacker.GetTitledFirstName] does not want fealty, or taxes, or a practiced hand on the place. [attacker.GetSheHe] wants the ground itself, cleared and drained and paid for in other people's years.\n\nSo it will be war after all, against walls we raised ourselves. Let [attacker.GetHerHim] learn what those cost."
  wilderness_colonization.0073.a: "Then we fight."
 
  # The grace truce a fresh independent colonist gets with every bordering realm, and what the new
