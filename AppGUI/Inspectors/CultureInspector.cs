@@ -17,6 +17,7 @@ public sealed class CultureInspector : InspectorForm
 {
     private readonly Button _heritage = Theme.MakeButton("Heritage…", 90);
     private readonly Button _rerollWords = Theme.MakeButton("Reroll words", 100);
+    private readonly Button _regiments = Theme.MakeButton("Regiments…", 92);
 
     public CultureInspector(WorldEdits edits) : base(edits, "Culture", new Size(400, 520))
     {
@@ -24,8 +25,22 @@ public sealed class CultureInspector : InspectorForm
         // — so this reports rather than navigates.
         _heritage.Click += (_, _) => ShowHeritage();
         _rerollWords.Click += (_, _) => RerollWords();
+        _regiments.Click += (_, _) => ShowRegiments();
         AddAction(_heritage);
         AddAction(_rerollWords);
+        AddAction(_regiments);
+    }
+
+    /// <summary>An opened mod's regiments this culture recruits: its elite, if it earned one, then its heritage's.</summary>
+    private void ShowRegiments()
+    {
+        if (Loaded is not { } view || LoadedOne is not { } culture) return;
+        var regiments = view.World.RegimentsOf(culture.Key);
+        if (regiments.Count == 1) { GoTo(regiments[0]); return; }
+        var menu = new ContextMenuStrip();
+        foreach (var regiment in regiments)
+            menu.Items.Add($"{regiment.Name} ({(view.World.IsEliteRegiment(regiment.Key) ? "elite" : "heritage")})", null, (_, _) => GoTo(regiment));
+        menu.Show(_regiments, new Point(0, _regiments.Height));
     }
 
     /// <summary>
@@ -66,6 +81,10 @@ public sealed class CultureInspector : InspectorForm
         // heritage object with its sibling cultures is not read back.
         _heritage.Enabled = Loaded is null && Selection.Count == 1;
         _rerollWords.Enabled = Edits.IsLoaded && Selection.OfType<Culture>().Any();
+        // Only an opened mod has its regiments as things to inspect; hidden otherwise, rather
+        // than greyed out for a reason the generator's window has no way to show.
+        _regiments.Visible = Loaded is not null;
+        _regiments.Enabled = Loaded is { } view && LoadedOne is { } one && view.World.RegimentsOf(one.Key).Count > 0;
     }
 
     /// <summary>

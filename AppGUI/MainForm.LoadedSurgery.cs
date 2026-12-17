@@ -211,6 +211,46 @@ public sealed partial class MainForm
                 SelectLoadedView("Counties");
             }
 
+            // A realm stroke across the middle of the Realms view for the biggest realm's ruler:
+            // one change, every county crossed theirs, nothing new for Check world, then undone.
+            if (loaded.Available("Realms") && loaded.PaintChoices(LoadedWorldView.HolderField) is { Count: > 0 } rulers)
+            {
+                string brushRuler = rulers[0].Key;
+                _paintOn = true;
+                _paintValue[LoadedWorldView.HolderField] = brushRuler;
+                SelectLoadedView("Realms");
+                Application.DoEvents();
+                check(_legendBar.Controls["loadedPaintValue"] is ComboBox { SelectedItem: PaintChoice { Key: var shownKey } } && shownKey == brushRuler,
+                    "The Realms view has a brushRuler brush");
+                if (_rendered.TryGetValue("Realms", out var shown))
+                {
+                    int width = shown.Width, height = shown.Height;
+                    _paintFrom = null; _paintLast = null; _painted = 0;
+                    loaded.PendingRuler = brushRuler;
+                    for (int x = width / 5; x < width * 4 / 5; x += 8) PaintTo(new PointF(x, height * 0.45f));
+                    var crossed = loaded.PendingRealm.ToList();
+                    _realmAnswer = true;
+                    EndRealmStroke();
+                    _realmAnswer = null;
+                    Application.DoEvents();
+                    var after = _loadedWorld!.World;
+                    check(crossed.Count > 0 && !ReferenceEquals(_loadedWorld, loaded) && crossed.All(c => after.Holders.GetValueOrDefault(c) == brushRuler) && loaded.PendingRealm.Count == 0,
+                        $"A realm stroke gives the {crossed.Count} counties it crossed to {after.Characters.GetValueOrDefault(brushRuler)?.Name ?? brushRuler} in one change");
+                    var fresh = WorldChecks.New(loaded.ProblemsAtOpen, WorldChecks.Run(after)).Where(p => p.Serious).ToList();
+                    foreach (var problem in fresh.Take(10)) Console.WriteLine($"    new: {problem.Name}: {problem.Message}");
+                    check(fresh.Count == 0, $"A realm stroke leaves no new serious problem ({fresh.Count})");
+                    using (var shot = new Bitmap(Width, Height))
+                    {
+                        DrawToBitmap(shot, new Rectangle(0, 0, Width, Height));
+                        shot.Save(Path.Combine(directory, "editor-paint-realms.png"), System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    StepLoaded(redo: false);
+                    check(ReferenceEquals(_loadedWorld, loaded), "One undo takes the whole realm stroke back");
+                }
+                _paintOn = false;
+                SelectLoadedView("Counties");
+            }
+
             using var ask = new AskDialog("New title", "A duchy, kingdom or empire. It starts empty.", "Add",
             [
                 new AskField("Name:", "Testmark"), new AskField("Rank:", "k", [("d", "Duchy"), ("k", "Kingdom"), ("e", "Empire")]),

@@ -22,6 +22,9 @@ public static class WorldChecks
 {
     private const string Ranks = "bcdkeh";
 
+    /// <summary>How far past its strength allowance a generated regiment may be before Check world says so.</summary>
+    private const double RegimentHeadroom = 1.15;
+
     public static List<WorldProblem> Run(LoadedWorld world)
     {
         var problems = new List<WorldProblem>();
@@ -164,6 +167,34 @@ public static class WorldChecks
             if (county.Length == 0) continue;
             if (!world.Titles.ContainsKey(county) || county[0] != 'c')
                 Serious(site, $"stands in {county}, which is not a county in this world");
+        }
+
+        // --- Regiments: within the generator's own limits, and a picture the game has -----------
+        //
+        // Notes, not problems: a regiment stronger than vanilla loads fine, it only unbalances
+        // the game. The generator's own output can sit a little past the strength allowance (an
+        // elite has to beat its heritage regiment, and rounding), so that line has headroom.
+
+        var vocabulary = MapGen.VanillaVocabulary.Current;
+        foreach (var regiment in world.Regiments.Values.Where(r => LoadedWorld.IsGeneratedRegiment(r.Key)))
+        {
+            if (string.IsNullOrWhiteSpace(regiment.Name)) Serious(regiment, "has an empty name");
+            if (world.Standing(regiment) is { } standing)
+            {
+                foreach (string stat in standing.OverCeiling)
+                    Note(regiment, $"has {stat}; the generator stops at {LoadedWorld.Percent(MapGen.Retinues.StatCeiling)} of that");
+                if (standing.Ratio > standing.Allowance * RegimentHeadroom)
+                    Note(regiment, $"is {LoadedWorld.Percent(standing.Ratio)} as strong as the vanilla {standing.Type} average; the generator gives a regiment like it {LoadedWorld.Percent(standing.Allowance)}");
+            }
+            if (vocabulary is not null)
+            {
+                string picture = regiment.Value("Illustration").Trim();
+                if (picture.Length > 0 && !vocabulary.MaaIllustrations.Values.Any(v => v.Contains(picture)))
+                    Serious(regiment, $"has the picture {picture}, which no vanilla regiment uses; its unit card would show empty");
+                string icon = regiment.Value("Icon").Trim();
+                if (icon.Length > 0 && vocabulary.MaaIcons.Count > 0 && !vocabulary.MaaIcons.Contains(icon))
+                    Serious(regiment, $"has the icon {icon}, which the game lacks in one of its icon folders; its unit card would show empty");
+            }
         }
 
         return problems;

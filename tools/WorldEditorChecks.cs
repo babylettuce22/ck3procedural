@@ -48,6 +48,7 @@ internal static class WorldEditorChecks
 
             DeJureMoves(mod, Path.Combine(root, "moves"));
             VanillaTitleNames(mod, Path.Combine(root, "vanilla-titles"));
+            Regiments(mod, Path.Combine(root, "regiments"));
 
             var original = Snapshot(mod);
             var world = LoadedWorld.Open(mod);
@@ -146,7 +147,8 @@ internal static class WorldEditorChecks
             Check(world.Provinces[1].Value("culture") == "gen_culture_1" && view.CultureOf(county)?.Key == "gen_culture_1", "County culture writes the province");
 
             // The brush: the same edit, reached from a pixel of the map.
-            Check(AppGUI.LoadedWorldView.PaintField("Cultures") == "culture" && AppGUI.LoadedWorldView.PaintField("Realms") is null
+            Check(AppGUI.LoadedWorldView.PaintField("Cultures") == "culture" && AppGUI.LoadedWorldView.PaintField("Counties") is null
+                  && AppGUI.LoadedWorldView.PaintField("Realms") == AppGUI.LoadedWorldView.HolderField
                   && view.PaintChoices("culture").Select(c => c.Key).Order().SequenceEqual(["gen_culture_0", "gen_culture_1"]),
                 "The Cultures view paints with the mod's cultures");
             Check(view.CountyAt(new Point(0, 0)) == county && view.CountyAt(new Point(5, 0)) is null, "A map pixel resolves to its county");
@@ -308,6 +310,25 @@ internal static class WorldEditorChecks
                 Console.WriteLine($"  {actual.Characters.Count:N0} characters, {actual.Provinces.Count:N0} province histories, "
                     + $"{actual.Entries.Count(e => e.Kind == "Culture"):N0} cultures, {actual.Entries.Count(e => e.Kind == "Faith"):N0} faiths, "
                     + $"{actual.Holders.Count:N0} held titles; start {actual.StartDate} of {string.Join(", ", actual.StartDates)}.");
+                // The regiments, against the game's own roster as the window reads it on open.
+                if (MapGen.VanillaVocabulary.Current is null && GameLocator.FindGameDir() is { } gameDir && GameLocator.IsGameDir(gameDir))
+                    MapGen.VanillaVocabulary.Read(gameDir);
+                var own = actual.Regiments.Values.Where(r => LoadedWorld.IsGeneratedRegiment(r.Key)).ToList();
+                if (own.Count > 0)
+                {
+                    Check(own.All(r => actual.RegimentCultures(r.Key).Count > 0), "Every generated regiment is some culture's");
+                    Check(own.All(r => r.Field("Illustration") is not null ^ r.Field("Icon") is not null), "Every generated regiment has one picture");
+                    if (MapGen.VanillaVocabulary.Current is not null)
+                    {
+                        Check(own.All(r => actual.Standing(r) is not null), "Every generated regiment measures against a vanilla type");
+                        Check(own.All(r => (r.Field("Illustration") ?? r.Field("Icon"))!.Options!() is { Count: > 0 } choices
+                                           && choices.Any(c => c.Key == (r.Value("Illustration") + r.Value("Icon")).Trim())),
+                            "Every generated regiment's picture dropdown offers choices, its own among them");
+                    }
+                    var standings = own.Select(r => actual.Standing(r)).OfType<LoadedWorld.RegimentStanding>().ToList();
+                    Console.WriteLine($"  {own.Count} generated regiments ({own.Count(r => actual.IsEliteRegiment(r.Key))} elite); "
+                        + (standings.Count > 0 ? $"strength {standings.Min(s => s.Ratio):P0}–{standings.Max(s => s.Ratio):P0} of their vanilla averages" : "no vanilla roster read"));
+                }
                 var actualView = new AppGUI.LoadedWorldView(actual);
                 Check(actualView.Realm is not null, "Existing world has a realm graph");
                 var counties = MapGen.Titles.Flatten(actualView.Roots).Where(t => t.Tier == "c").ToList();
@@ -470,6 +491,88 @@ internal static class WorldEditorChecks
     /// duchy, a duchy (with a county moved into it) to another kingdom, values edited inside a
     /// moved block, and every way back — reset, revert, and a second save.
     /// </summary>
+    /// <summary>
+    /// Generated men-at-arms, as RetinueWriter and InnovationWriter write them: a heritage
+    /// regiment found by its pillar, an elite found through its innovation's potential, edits to
+    /// name, flavour, a stat and a cost landing in the files (the elite's innovation following its
+    /// name), values the fields refuse, and the edits recorded for a regenerate.
+    /// </summary>
+    private static void Regiments(string fixture, string mod)
+    {
+        foreach (string file in Directory.GetFiles(fixture, "*", SearchOption.AllDirectories))
+        {
+            string copy = Path.Combine(mod, Path.GetRelativePath(fixture, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.Copy(file, copy);
+        }
+        void Write(string file, string text) => File.WriteAllText(Path.Combine(mod, file), text, new UTF8Encoding(true));
+        string cultures = Path.Combine(mod, "common", "culture", "cultures", "00_generated_cultures.txt");
+        File.WriteAllText(cultures, File.ReadAllText(cultures).Replace("gen_culture_0 = { color", "gen_culture_0 = { heritage = heritage_gen_0 color")
+            .Replace("gen_culture_1 = { color", "gen_culture_1 = { heritage = heritage_gen_0 color"), new UTF8Encoding(true));
+        Directory.CreateDirectory(Path.Combine(mod, "common", "men_at_arms_types"));
+        Directory.CreateDirectory(Path.Combine(mod, "common", "culture", "innovations"));
+        Write("common/men_at_arms_types/00_generated_maa_types.txt",
+            "# Sofra — Skirmishers (heritage)\r\ngen_maa_h0 = {\r\n\ttype = skirmishers\r\n\r\n\tdamage = 14\r\n\ttoughness = 10\r\n\tpursuit = 10\r\n\tscreen = 20\r\n\r\n"
+            + "\tterrain_bonus = {\r\n\t\tforest = { damage = 6 }\r\n\t}\r\n\r\n\tcan_recruit = {\r\n\t\tculture = {\r\n\t\t\thas_cultural_pillar = heritage_gen_0\r\n\t\t}\r\n\t}\r\n\r\n"
+            + "\tbuy_cost = { gold = 35 }\r\n\tlow_maintenance_cost = { gold = 0.3 }\r\n\thigh_maintenance_cost = { gold = 1.2 }\r\n\tprovision_cost = 9\r\n\r\n\tstack = 100\r\n\tai_quality = { value = 20 }\r\n"
+            + "\tillustration = {\r\n\t\treference = skirmishers\r\n\t}\r\n}\r\n\r\n"
+            + "# Rihol — Lancers, Old Culture (elite)\r\ngen_maa_c0 = {\r\n\ttype = heavy_cavalry\r\n\r\n\tdamage = 118\r\n\ttoughness = 47\r\n\tpursuit = 18\r\n\tscreen = 5\r\n\r\n"
+            + "\tbuy_cost = { gold = 90 }\r\n\tlow_maintenance_cost = { gold = 1.48 }\r\n\thigh_maintenance_cost = { gold = 3.7 }\r\n\tprovision_cost = 21\r\n\r\n\tstack = 50\r\n\tai_quality = { value = 100 }\r\n\ticon = heavy_cavalry\r\n}\r\n");
+        Write("common/culture/innovations/00_generated_innovations.txt",
+            "innovation_gen_maa_c0 = {\r\n\tculture_era = culture_era_high_medieval\r\n\tgroup = culture_group_military\r\n\r\n\tpotential = {\r\n\t\tOR = {\r\n\t\t\tthis = culture:gen_culture_0\r\n"
+            + "\t\t\tany_parent_culture_or_above = { this = culture:gen_culture_0 }\r\n\t\t}\r\n\t}\r\n\r\n\tunlock_maa = gen_maa_c0\r\n}\r\n");
+        Write("localization/english/gen_maa_l_english.yml",
+            "l_english:\r\n gen_maa_h0:0 \"Sofra\"\r\n gen_maa_h0_flavor:0 \"#F They know the deep forest as their own.#!\"\r\n gen_maa_c0:0 \"Rihol\"\r\n gen_maa_c0_flavor:0 \"#F Armoured horse.#!\"\r\n");
+        Write("localization/english/gen_innovations_l_english.yml",
+            "l_english:\r\n innovation_gen_maa_c0:0 \"Rihol\"\r\n innovation_gen_maa_c0_desc:0 \"#F Armoured horse.#!\"\r\n heritage_gen_0_name:0 \"Yugi\"\r\n");
+
+        var world = LoadedWorld.Open(mod);
+        var carry = new AppGUI.LoadedEditCarry(world);
+        Check(world.Regiments.Count == 2 && world.Regiments.Values.All(r => r.Kind == "Regiment"), "Regiments are read as their own kind");
+        var levy = world.Regiments["gen_maa_h0"];
+        var elite = world.Regiments["gen_maa_c0"];
+        Check(!world.IsEliteRegiment(levy.Key) && world.IsEliteRegiment(elite.Key), "Heritage and elite told apart by their gates");
+        Check(world.RegimentCultures(levy.Key).Order().SequenceEqual(["gen_culture_0", "gen_culture_1"]), "A heritage regiment is every culture of its heritage's");
+        Check(world.RegimentCultures(elite.Key).SequenceEqual(["gen_culture_0"]), "An elite is its innovation's culture's");
+        Check(world.RegimentsOf("gen_culture_0").Select(r => r.Key).SequenceEqual(["gen_maa_c0", "gen_maa_h0"]), "A culture's regiments, elite first");
+        Check(levy.Value("Recruited by").Contains("Yugi") && elite.Value("Recruited by").Contains("Rihol"), "Recruited-by names the heritage or the innovation");
+        Check(levy.Name == "Sofra" && levy.Value("Flavour") == "They know the deep forest as their own.", "Name, and flavour without its markup");
+        Check(levy.Value("Damage") == "14" && levy.Value("Buy cost") == "35" && levy.Value("Upkeep at peace") == "0.3", "Stats and costs read");
+        Check(levy.Field("Illustration") is not null && levy.Field("Icon") is null && elite.Field("Icon") is not null && elite.Field("Illustration") is null,
+            "Illustration or icon, whichever the regiment has");
+        Check(levy.Field("Illustration")!.Options is not null && elite.Field("Icon")!.Options is not null
+              && levy.Field("Stack")!.Options!().Select(o => o.Key).SequenceEqual(["100", "50"]),
+            "Picture and stack are dropdowns");
+        Check(levy.Field("Type")!.Write is null && levy.Field("Terrain")!.Read().Contains("forest"), "Type and terrain are shown, not edited");
+
+        Reject(() => Set(levy, "Damage", "-3"), "A negative stat is refused");
+        Reject(() => Set(levy, "Upkeep at peace", "0,4"), "A decimal comma is refused");
+        Reject(() => Set(levy, "Buy cost", "35.5"), "A fractional buy cost is refused");
+        Reject(() => Set(levy, "Illustration", "bad name!"), "A picture name with punctuation is refused");
+        Reject(() => Set(levy, "Flavour", "Two\nlines"), "A line break in the flavour is refused");
+
+        Set(levy, "Damage", "18");
+        Set(levy, "Upkeep at peace", "0.45");
+        Set(levy, "Flavour", "They know every road.");
+        Set(elite, "Name", "Iron Rihol");
+        Check(world.Save() > 0, "Regiment edits save");
+        string types = File.ReadAllText(Path.Combine(mod, "common", "men_at_arms_types", "00_generated_maa_types.txt"));
+        string loc = File.ReadAllText(Path.Combine(mod, "localization", "english", "gen_maa_l_english.yml"));
+        string innovations = File.ReadAllText(Path.Combine(mod, "localization", "english", "gen_innovations_l_english.yml"));
+        Check(types.Contains("\tdamage = 18\r\n") && types.Contains("low_maintenance_cost = { gold = 0.45 }") && types.Contains("# Sofra — Skirmishers (heritage)"),
+            "Stat and cost written in place, comments kept");
+        Check(loc.Contains("gen_maa_h0_flavor:0 \"#F They know every road.#!\"") && loc.Contains("gen_maa_c0:0 \"Iron Rihol\""), "Flavour keeps its markup; name written");
+        Check(innovations.Contains("innovation_gen_maa_c0:0 \"Iron Rihol\"") && innovations.Contains("innovation_gen_maa_c0_desc:0 \"#F Armoured horse.#!\""),
+            "The elite's innovation follows its name, and keeps its description");
+
+        var overlay = carry.Collect().Overlay;
+        Check(overlay.Regiments.TryGetValue("gen_maa_h0", out var levyEdit) && levyEdit.Generated == "Sofra" && levyEdit.Damage == 18
+              && levyEdit.LowMaintenance == 0.45 && levyEdit.Flavor == "They know every road." && levyEdit.Name is null && levyEdit.Toughness is null,
+            "Heritage edits recorded for a regenerate, touched fields only");
+        Check(overlay.Regiments.TryGetValue("gen_maa_c0", out var eliteEdit) && eliteEdit.Generated == "Rihol" && eliteEdit.Name == "Iron Rihol",
+            "Elite rename recorded under its generated name");
+    }
+
     private static void DeJureMoves(string fixture, string mod)
     {
         foreach (string file in Directory.GetFiles(fixture, "*", SearchOption.AllDirectories))

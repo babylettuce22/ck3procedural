@@ -332,11 +332,15 @@ public sealed class LoadedWorldView
 
     /// <summary>The province field a view paints, or null for a view that is not painted on.</summary>
     public static string? PaintField(string view)
-        => view switch { "Cultures" => "culture", "Faiths" => "religion", "Holdings" => "holding", _ => null };
+        => view switch { "Cultures" => "culture", "Faiths" => "religion", "Holdings" => "holding", "Realms" => HolderField, _ => null };
+
+    /// <summary>The Realms view's brush: not a province field but who holds the county (Core.WorldSurgery.Grant).</summary>
+    public const string HolderField = "holder";
 
     /// <summary>What a view's brush can be loaded with: the same choices the province's own dropdown offers.</summary>
     public IReadOnlyList<(string Key, string Label)> PaintChoices(string field)
     {
+        if (field == HolderField) return RulerChoices();
         var choices = World.Provinces.Values.Select(p => p.Field(field)?.Options).FirstOrDefault(o => o is not null)?.Invoke() ?? [];
         if (field != "holding") return choices;
         // Wilderness is not a holding painted barony by barony but a whole county changing hands
@@ -354,6 +358,32 @@ public sealed class LoadedWorldView
     /// </summary>
     public HashSet<string> PendingWild { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Counties a realm stroke has crossed and not yet given to <see cref="PendingRuler"/>: drawn in
+    /// that ruler's realm colour while the stroke is under way, granted in one change when it ends.
+    /// </summary>
+    public HashSet<string> PendingRealm { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The character the realm stroke under way gives its counties to.</summary>
+    public string? PendingRuler { get; set; }
+
+    /// <summary>
+    /// Everyone the realm brush can paint for: each character with a county of their own, wilderness
+    /// and ruins holders aside, labelled by their highest title, biggest realms first.
+    /// </summary>
+    private IReadOnlyList<(string Key, string Label)> RulerChoices()
+    {
+        if (Realm is not { } realm) return [];
+        return [.. _seatByCharacter
+            .Where(p => p.Key is not (Core.WorldSurgery.WildernessHolder or Core.WorldSurgery.RuinsHolder) && !IsWild(p.Value))
+            .Select(p => (p.Key, Seat: p.Value, Primary: realm.Primary(p.Value)))
+            .OrderByDescending(r => realm.RealmSize(r.Seat)).ThenByDescending(r => Emit.HistoryWriter.Rank(r.Primary)).ThenBy(r => r.Primary.Name, StringComparer.CurrentCulture)
+            .Select(r => (r.Key, $"{r.Primary.Name} · {World.Characters.GetValueOrDefault(r.Key)?.Name ?? r.Key}"))];
+    }
+
+    /// <summary>Who holds the county at a pixel, for picking the realm brush up off the map.</summary>
+    public string? HolderAt(Point pixel) => CountyAt(pixel) is { } county ? World.Holders.GetValueOrDefault(county.Key) : null;
+
     /// <summary>What stands in a barony at the start date, as its province history has it; empty when it has none.</summary>
     public string HoldingOf(Title barony) => World.Provinces.GetValueOrDefault(barony.ProvinceId)?.Value("holding") ?? "";
 
@@ -365,7 +395,8 @@ public sealed class LoadedWorldView
 
     /// <summary>What a pixel already wears for a painted field (its barony's province), for picking the brush up off the map.</summary>
     public string? PaintedAt(string field, Point pixel)
-        => BaronyAt(pixel) is { } barony && World.Provinces.GetValueOrDefault(barony.ProvinceId)?.Field(field)?.Read().Trim() is { Length: > 0 } value
+        => field == HolderField ? HolderAt(pixel)
+        : BaronyAt(pixel) is { } barony && World.Provinces.GetValueOrDefault(barony.ProvinceId)?.Field(field)?.Read().Trim() is { Length: > 0 } value
             ? value : null;
 
     /// <summary>The county a pixel of a rendered view falls in, or null over water and wasteland.</summary>
@@ -425,6 +456,17 @@ public sealed class LoadedWorldView
 
     public Bitmap Render(string mode) => PreviewRenderer.ToBitmap(RenderImage(mode));
 
+    /// <summary>The Realms view mid-stroke: the counties crossed so far already in the brush realm's colour.</summary>
+    private PreviewRenderer.Image RenderRealmsPainting(RealmGraph realm, Title brushSeat)
+    {
+        // The same counties RenderRealms seeds its palette from, so no realm changes hue mid-stroke.
+        var palette = new RealmPalette(realm, MapGen.Titles.Flatten(_provinces.Titles).Where(t => t.Tier == "c"));
+        var brush = palette.Colour(realm.PathFromTop(brushSeat)[0]);
+        return PreviewRenderer.RenderByCounty(_provinces, county => PendingRealm.Contains(county.Key)
+            ? brush
+            : palette.Colour(realm.PathFromTop(realm.SeatOfCounty(county))[0]));
+    }
+
     /// <summary>A view as an image rather than a bitmap, which is what the 3D view drapes.</summary>
     public PreviewRenderer.Image RenderImage(string mode) => mode switch
     {
@@ -434,7 +476,9 @@ public sealed class LoadedWorldView
         "Duchies" => PreviewRenderer.RenderTitles(_provinces, "d"),
         "Kingdoms" => PreviewRenderer.RenderTitles(_provinces, "k"),
         "Empires" => PreviewRenderer.RenderTitles(_provinces, "e"),
-        "Realms" => PreviewRenderer.RenderRealms(_provinces, Realm),
+        "Realms" => PendingRealm.Count > 0 && Realm is { } realm && PendingRuler is not null && _seatByCharacter.GetValueOrDefault(PendingRuler) is { } brushSeat
+            ? RenderRealmsPainting(realm, brushSeat)
+            : PreviewRenderer.RenderRealms(_provinces, Realm),
         "Dynasties" => PreviewRenderer.RenderByCounty(_provinces, c => DynastyAt(c) is { } dynasty ? PreviewRenderer.DynastyColour(dynasty.Key) : null),
         "Development" => PreviewRenderer.RenderByCounty(_provinces, c => PreviewRenderer.DevelopmentColour(DevelopmentOf(c))),
         // A vanilla culture or faith has no entry in the mod to carry a colour, so it gets a stable

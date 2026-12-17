@@ -122,7 +122,8 @@ public sealed partial class MainForm
         var oldFocus = _focusFrame;
         _focusFrame = null;
         Bitmap? bitmap;
-        if (mode.Name == "Realms" && _realmFocus.Count > 0 && Realm is not null)
+        // Painting draws the plain realms view: a stroke redraws it county by county, unfocused.
+        if (mode.Name == "Realms" && _realmFocus.Count > 0 && Realm is not null && Brush is null)
         {
             using (new WaitCursorFor(this)) bitmap = _loadedWorld.RenderRealmsFocused(_realmFocus[^1]);
             _focusFrame = bitmap;
@@ -501,6 +502,21 @@ public sealed partial class MainForm
                     inspector.Hide();
                 }
             }
+
+            // A regiment, and the culture window it is reached from (its Regiments… button).
+            var world = loaded.World;
+            if (world.Regiments.Values.OrderBy(r => world.IsEliteRegiment(r.Key) ? 0 : 1)
+                    .FirstOrDefault(r => LoadedWorld.IsGeneratedRegiment(r.Key)) is { } regiment)
+            {
+                Inspect(regiment);
+                InspectorShot("editor-regiment-inspector");
+                if (world.RegimentCultures(regiment.Key).FirstOrDefault() is { } key
+                    && world.Entries.FirstOrDefault(e => e.Kind == "Culture" && e.Key == key) is { } culture)
+                {
+                    Inspect(culture);
+                    InspectorShot("editor-culture-inspector");
+                }
+            }
         }
         finally
         {
@@ -516,6 +532,16 @@ public sealed partial class MainForm
             using var bitmap = new Bitmap(Width, Height);
             DrawToBitmap(bitmap, new Rectangle(0, 0, Width, Height));
             bitmap.Save(Path.Combine(directory, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+        }
+
+        void InspectorShot(string name)
+        {
+            Application.DoEvents();
+            if (_inspectors.Values.FirstOrDefault(i => i.Visible) is not { } inspector) return;
+            using var bitmap = new Bitmap(inspector.Width, inspector.Height);
+            inspector.DrawToBitmap(bitmap, new Rectangle(0, 0, inspector.Width, inspector.Height));
+            bitmap.Save(Path.Combine(directory, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+            inspector.Hide();
         }
     }
 }

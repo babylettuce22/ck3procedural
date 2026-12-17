@@ -296,6 +296,51 @@ internal static class WorldSurgeryChecks
                 }
             }
 
+            // --- The realm brush: counties given to a ruler ------------------------------------------
+            {
+                static int Tier(string key) => key[0] switch { 'h' => 5, 'e' => 4, 'k' => 3, 'd' => 2, 'c' => 1, _ => 0 };
+                var tame = world.Holders.Where(h => world.Characters.ContainsKey(h.Value) && h.Value != WorldSurgery.WildernessHolder && h.Value != WorldSurgery.RuinsHolder
+                                                    && world.Governments.GetValueOrDefault(h.Key) != LoadedWorld.WildernessGovernment && !world.IsLandless(h.Key))
+                    .GroupBy(h => h.Value).ToDictionary(g => g.Key, g => g.Select(h => h.Key).ToList());
+                string PrimaryOf(string who) => tame[who].OrderByDescending(Tier).First();
+                string? LiegeOf(string who) => world.Lieges.GetValueOrDefault(PrimaryOf(who));
+                var counted = tame.Where(r => r.Value.Any(t => t[0] == 'c')).Select(r => r.Key).ToList();
+                var tops = counted.Where(r => LiegeOf(r) is null).OrderByDescending(r => Tier(PrimaryOf(r))).ToList();
+
+                // A vassal's county in another realm, given to an independent ruler.
+                if (tops.Count >= 1 && counted.FirstOrDefault(r => LiegeOf(r) is { } l && world.Holders.GetValueOrDefault(l) != tops[0] && tame[r].Count(t => t[0] == 'c') >= 2) is { } vassal)
+                {
+                    string given = tame[vassal].First(t => t[0] == 'c');
+                    s = new WorldSurgery(world);
+                    Check(s.Grant([given], tops[0]) == 1 && s.Stranded.Count == 0, "The realm brush gives a vassal's county to another realm's ruler");
+                    var taken = s.Apply("Realm brush");
+                    Check(taken.Holders[given] == tops[0] && taken.Lieges.GetValueOrDefault(given) is null && Serious(taken) == 0,
+                        $"It is held directly, under no liege, and the world check is quiet" + Problems(taken));
+                }
+
+                // A count whose liege's whole demesne is painted to them takes the liege's titles too, and answers to no one they now hold.
+                var subject = counted.Where(r => LiegeOf(r) is { } l && world.Holders.GetValueOrDefault(l) is { } above && tame.ContainsKey(above)
+                                                 && tame[above].Count(t => t[0] == 'c') is > 0 and <= 6)
+                    .OrderBy(r => Tier(PrimaryOf(r))).FirstOrDefault();
+                if (subject is not null)
+                {
+                    string liege = world.Holders[LiegeOf(subject)!];
+                    var demesne = tame[liege].Where(t => t[0] == 'c').ToList();
+                    s = new WorldSurgery(world);
+                    s.Grant(demesne, subject);
+                    Check(s.Stranded.Contains(liege), $"Painting away all {demesne.Count} of a liege's counties strands them with their higher titles");
+                    s.HandOver(liege, subject);
+                    var crowned = s.Apply("Realm brush: conquest");
+                    var heldNow = crowned.Holders.Where(h => h.Value == subject).Select(h => h.Key).ToList();
+                    string top = heldNow.OrderByDescending(Tier).First();
+                    Check(tame[liege].All(t => crowned.Holders.GetValueOrDefault(t) == subject) && !crowned.Holders.ContainsValue(liege)
+                          && (crowned.Lieges.GetValueOrDefault(top) is not { } over || crowned.Holders.GetValueOrDefault(over) != subject && Tier(over) > Tier(top))
+                          && Serious(crowned) == 0,
+                        $"Handed over, the count holds all {tame[liege].Count} of their liege's titles, is nobody's vassal of their own, and the world check is quiet" + Problems(crowned));
+                }
+                else Console.WriteLine("  (no count under a small enough liege for the conquest case)");
+            }
+
             // --- Undo across a restructure, then save and reopen -----------------------------------
             Check(world.Earlier is { } before && before.Later == world && !before.Entries.Any(e => e.Key == newCulture), "Undo across a restructure is the world before it");
             int files = world.Save(Path.Combine(root, "backups"));

@@ -730,8 +730,14 @@ public static class Retinues
     /// <see cref="Best"/> so that the question "would this doctrine actually be an upgrade" is
     /// answered with the number <see cref="Compose"/> will really use.
     /// </summary>
+    /// <summary>An elite regiment's power budget against its archetype's vanilla average; a heritage regiment's is 1.</summary>
+    public const double EliteBudget = 1.2;
+
+    /// <summary>How far past the strongest vanilla regiment of its archetype any one stat may go.</summary>
+    public const double StatCeiling = 1.15;
+
     private static double Budget(VanillaVocabulary.MaaArchetype archetype, bool elite)
-        => archetype.Power * (elite ? 1.2 : 1.0);
+        => archetype.Power * (elite ? EliteBudget : 1.0);
 
     /// <summary>
     /// Turns a doctrine and a people into an actual regiment: the stat line, the price, the
@@ -1007,7 +1013,7 @@ public static class Retinues
     /// in the game, and the strongest thing vanilla ships is a defensible place to stop.
     /// </summary>
     private static int Clamp(double value, int vanillaMax)
-        => (int)Math.Round(Math.Clamp(value, 0, Math.Max(1, vanillaMax * 1.15)));
+        => (int)Math.Round(Math.Clamp(value, 0, Math.Max(1, vanillaMax * StatCeiling)));
 
     private static void Report(RetinueMap map, int earned, int settledCultures)
     {

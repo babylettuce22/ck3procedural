@@ -75,10 +75,14 @@ public sealed class EditOverlay
     /// <summary>The handles on a dynasty's or house's arms that were changed, by its key.</summary>
     public Dictionary<string, CoatPartEdit> CoatParts { get; set; } = [];
 
+    /// <summary>A generated men-at-arms regiment's touched fields, by its key (gen_maa_h3, gen_maa_c12).</summary>
+    public Dictionary<string, RegimentEdit> Regiments { get; set; } = [];
+
     [JsonIgnore]
     public int Count => Titles.Count + Cultures.Count + Faiths.Count + Religions.Count
                       + Rulers.Count + Governments.Count + Dynasties.Count + Houses.Count
-                      + Provinces.Count + Coats.Count + HolySites.Count + CoatParts.Count;
+                      + Provinces.Count + Coats.Count + HolySites.Count + CoatParts.Count
+                      + Regiments.Count;
 
     /// <summary>
     /// Adds every entry of <paramref name="other"/> this overlay has nothing under the same key
@@ -104,6 +108,7 @@ public sealed class EditOverlay
         Add(Coats, other.Coats);
         Add(HolySites, other.HolySites);
         Add(CoatParts, other.CoatParts);
+        Add(Regiments, other.Regiments);
     }
 
     private static readonly JsonSerializerOptions Json = new()
@@ -138,6 +143,30 @@ public sealed class EditOverlay
 public sealed record EditMiss(string Kind, string Key, string What, string Why)
 {
     public override string ToString() => $"{Kind} {Key}{(What.Length > 0 ? $" ({What})" : "")}: {Why}";
+}
+
+/// <summary>
+/// A regiment's touched fields. Its key is a position in the roster (the third heritage, the
+/// twelfth culture), so a reshuffled world can put another regiment under it: the generated name
+/// rides along as the guard, as a culture's does. Flavour is kept without its <c>#F … #!</c> markup.
+/// </summary>
+public sealed class RegimentEdit
+{
+    public required string Generated { get; set; }
+    public string? Name { get; set; }
+    public string? Flavor { get; set; }
+    public int? Damage { get; set; }
+    public int? Toughness { get; set; }
+    public int? Pursuit { get; set; }
+    public int? Screen { get; set; }
+    public double? SiegeValue { get; set; }
+    public int? Stack { get; set; }
+    public int? BuyCost { get; set; }
+    public double? LowMaintenance { get; set; }
+    public double? HighMaintenance { get; set; }
+    public int? ProvisionCost { get; set; }
+    public string? Illustration { get; set; }
+    public string? Icon { get; set; }
 }
 
 /// <summary>A title's touched fields. The key already names the generated title, so no guard.</summary>

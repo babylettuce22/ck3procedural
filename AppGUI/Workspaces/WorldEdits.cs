@@ -353,6 +353,55 @@ public sealed class WorldEdits
     }
 
     /// <summary>
+    /// A regiment's editable leaves, and its elite innovation's name and description, which
+    /// follow the regiment's while they still say the same (see <see cref="EditRegiment"/>).
+    /// </summary>
+    private sealed record RegimentSnapshot(Regiment Target, string Name, string Flavor,
+        int Damage, int Toughness, int Pursuit, int Screen, double SiegeValue, int Stack,
+        int BuyCost, double LowMaintenance, double HighMaintenance, int ProvisionCost,
+        string? Illustration, string? Icon, string? UnlockName, string? UnlockDescription) : ISnapshot
+    {
+        public static RegimentSnapshot Of(Regiment r) => new(r, r.Name, r.Flavor, r.Damage, r.Toughness, r.Pursuit, r.Screen,
+            r.SiegeValue, r.Stack, r.BuyCost, r.LowMaintenance, r.HighMaintenance, r.ProvisionCost, r.Illustration, r.Icon,
+            r.Unlock?.Name, r.Unlock?.Description);
+
+        public bool Differs() => this != Of(Target);
+
+        public void Restore()
+        {
+            Target.Name = Name; Target.Flavor = Flavor;
+            Target.Damage = Damage; Target.Toughness = Toughness; Target.Pursuit = Pursuit; Target.Screen = Screen;
+            Target.SiegeValue = SiegeValue; Target.Stack = Stack;
+            Target.BuyCost = BuyCost; Target.LowMaintenance = LowMaintenance; Target.HighMaintenance = HighMaintenance;
+            Target.ProvisionCost = ProvisionCost; Target.Illustration = Illustration; Target.Icon = Icon;
+            if (Target.Unlock is { } unlock) { unlock.Name = UnlockName!; unlock.Description = UnlockDescription!; }
+        }
+
+        public void Capture(EditOverlay into)
+        {
+            var r = Target;
+            into.Regiments[r.Key] = new RegimentEdit
+            {
+                Generated = Name,
+                Name = r.Name != Name ? r.Name : null,
+                Flavor = r.Flavor != Flavor ? Core.LoadedWorld.StripFlavour(r.Flavor) : null,
+                Damage = r.Damage != Damage ? r.Damage : null,
+                Toughness = r.Toughness != Toughness ? r.Toughness : null,
+                Pursuit = r.Pursuit != Pursuit ? r.Pursuit : null,
+                Screen = r.Screen != Screen ? r.Screen : null,
+                SiegeValue = r.SiegeValue != SiegeValue ? r.SiegeValue : null,
+                Stack = r.Stack != Stack ? r.Stack : null,
+                BuyCost = r.BuyCost != BuyCost ? r.BuyCost : null,
+                LowMaintenance = r.LowMaintenance != LowMaintenance ? r.LowMaintenance : null,
+                HighMaintenance = r.HighMaintenance != HighMaintenance ? r.HighMaintenance : null,
+                ProvisionCost = r.ProvisionCost != ProvisionCost ? r.ProvisionCost : null,
+                Illustration = r.Illustration != Illustration ? r.Illustration : null,
+                Icon = r.Icon != Icon ? r.Icon : null,
+            };
+        }
+    }
+
+    /// <summary>
     /// The profile is held whole rather than field by field: it is an immutable record, so every
     /// edit to it is a <c>with</c> that leaves the generated one untouched, and restoring is handing
     /// it back.
@@ -1045,6 +1094,22 @@ public sealed class WorldEdits
     public void EditCultureWords(Culture culture, Action<Culture> change)
         => Apply(culture, () => Snapshot(culture), () => change(culture), WorldAspect.TitleWords);
 
+    /// <summary>
+    /// A generated regiment's name, flavour, stats, costs or picture. An elite's innovation was
+    /// named and described after it, and follows while it still says what the regiment said.
+    /// </summary>
+    public void EditRegiment(Regiment regiment, Action<Regiment> change)
+        => Apply(regiment, () => RegimentSnapshot.Of(regiment), () =>
+        {
+            string name = regiment.Name, flavor = regiment.Flavor;
+            change(regiment);
+            if (regiment.Unlock is { } unlock)
+            {
+                if (unlock.Name == name) unlock.Name = regiment.Name;
+                if (unlock.Description == flavor) unlock.Description = regiment.Flavor;
+            }
+        }, WorldAspect.Regiments);
+
     private static TitleSnapshot Snapshot(Title t)
         => new(t, t.Name, t.Color, t.Form, t.Holder, t.HolderFemale, t.Seat, t.Parent, t.Parent?.Children.IndexOf(t) ?? 0);
 
@@ -1382,6 +1447,38 @@ public sealed class WorldEdits
             foreach (var (key, government) in overlay.Governments)
                 Miss("government", key, government, "this world's realms could not be read", o => o.Governments[key] = government);
 
+        // A regiment's key is its place in the roster, so the generated name is the guard. An
+        // illustration or icon edit only lands on a regiment that uses that kind of picture: the
+        // game takes one or the other, never both.
+        var regiments = _written.Retinues?.Regiments.ToDictionary(r => r.Key) ?? [];
+        foreach (var (key, edit) in overlay.Regiments)
+        {
+            void No(string why) => Miss("regiment", key, $"\"{edit.Generated}\"", why, o => o.Regiments[key] = edit);
+            if (!regiments.TryGetValue(key, out var regiment) || regiment.Name != edit.Generated)
+            {
+                No(_written.Retinues is null ? "this world has generated regiments turned off" : Why(regiments.GetValueOrDefault(key)?.Name, edit.Generated));
+                continue;
+            }
+            if (!Try(() => EditRegiment(regiment, r =>
+            {
+                if (edit.Name is { } name) r.Name = name;
+                if (edit.Flavor is { } flavor) r.Flavor = r.Flavor.StartsWith("#F ", StringComparison.Ordinal) ? $"#F {flavor}#!" : flavor;
+                if (edit.Damage is { } damage) r.Damage = damage;
+                if (edit.Toughness is { } toughness) r.Toughness = toughness;
+                if (edit.Pursuit is { } pursuit) r.Pursuit = pursuit;
+                if (edit.Screen is { } screen) r.Screen = screen;
+                if (edit.SiegeValue is { } siege) r.SiegeValue = siege;
+                if (edit.Stack is { } stack) r.Stack = stack;
+                if (edit.BuyCost is { } buy) r.BuyCost = buy;
+                if (edit.LowMaintenance is { } low) r.LowMaintenance = low;
+                if (edit.HighMaintenance is { } high) r.HighMaintenance = high;
+                if (edit.ProvisionCost is { } provision) r.ProvisionCost = provision;
+                if (edit.Illustration is { } picture && r.Illustration is not null) r.Illustration = picture;
+                if (edit.Icon is { } icon && r.Illustration is null) r.Icon = icon;
+            }))) { No(Refused); continue; }
+            applied++;
+        }
+
         return (applied, missed);
 
         // Counted, listed with its reason, and kept: see Unmatched.
@@ -1483,6 +1580,7 @@ public sealed class WorldEdits
         DevelopmentKey or ProvinceKey => WorldAspect.Governments,
         DynastyDef or DynastyHouseDef => WorldAspect.Dynasties,
         CoatKey => WorldAspect.Coats,
+        Regiment => WorldAspect.Regiments,
         _ => WorldAspect.None,
     };
 }

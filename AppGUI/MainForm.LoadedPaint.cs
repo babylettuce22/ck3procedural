@@ -25,7 +25,12 @@ public sealed partial class MainForm
 
     private void WireLoadedPaint()
     {
-        _viewer.StrokeBegan += p => { _paintFrom = null; _paintLast = null; _painted = 0; PaintTo(p); };
+        _viewer.StrokeBegan += p =>
+        {
+            _paintFrom = null; _paintLast = null; _painted = 0;
+            if (_loadedWorld is { } world) world.PendingRuler = Brush is (LoadedWorldView.HolderField, var ruler) ? ruler : null;
+            PaintTo(p);
+        };
         _viewer.StrokeMoved += PaintTo;
         _viewer.StrokeEnded += () =>
         {
@@ -33,6 +38,7 @@ public sealed partial class MainForm
             _paintFrom = null;
             if (painted == 0 || _loadedWorld is null) return;
             if (_loadedWorld.PendingWild.Count > 0) { EndWildStroke(); return; }
+            if (_loadedWorld.PendingRealm.Count > 0) { EndRealmStroke(); return; }
             // Everything an edit refreshes: the pending bar, the inspectors, the other views.
             string what = (_legendBar.Controls["loadedPaintValue"] as ComboBox)?.SelectedItem is PaintChoice choice ? choice.Label : "";
             if (what.IndexOf("  [", StringComparison.Ordinal) is > 0 and var cut) what = what[..cut];
@@ -121,7 +127,11 @@ public sealed partial class MainForm
 
         var hint = new Label
         {
-            Text = _paintOn
+            Text = field == LoadedWorldView.HolderField
+                ? _paintOn
+                    ? "Drag across counties to give them to this ruler · right-click picks up a county's holder · middle button pans"
+                    : "Turn on to paint counties into a ruler's realm"
+                : _paintOn
                 ? field == "holding"
                     ? "Drag across baronies · right-click picks one up · a county's first barony is its capital · Wilderness takes whole counties · middle button pans"
                     : $"Drag across counties to give them this {(field == "culture" ? "culture" : "faith")} · right-click picks one up · middle button pans"
@@ -173,6 +183,14 @@ public sealed partial class MainForm
             bool wild = value == LoadedWorldView.WildBrush;
             if ((wild ? loaded.CountyAt(pixel) : loaded.PaintTarget(field, pixel)) is not { } county || ReferenceEquals(county, _paintLast)) continue;
             _paintLast = county;
+            if (field == LoadedWorldView.HolderField)
+            {
+                // Gathered like wilderness: the stroke is one change when it ends (EndRealmStroke).
+                if (loaded.World.Holders.GetValueOrDefault(county.Key) == value || !loaded.PendingRealm.Add(county.Key)) continue;
+                _painted++;
+                changed = true;
+                continue;
+            }
             if (wild)
             {
                 // Gathered, not written: the stroke becomes one change when it ends (EndWildStroke).
@@ -264,6 +282,67 @@ public sealed partial class MainForm
             }))
         {
             // Refused: the stroke's grey is taken off again.
+            _rendered.Remove(_view, out var old);
+            old?.Dispose();
+            SelectLoadedView(_view);
+        }
+    }
+
+    /// <summary>The verification tool's answer to whether a ruler painted out of their last county hands their titles over, in place of asking.</summary>
+    private bool? _realmAnswer;
+
+    /// <summary>
+    /// The end of a realm stroke: every county it crossed given to the brush's ruler in one
+    /// structural change (holders, lieges, a wild county settled), which is one undo step.
+    /// </summary>
+    private void EndRealmStroke()
+    {
+        if (_loadedWorld is not { } loaded || loaded.PendingRuler is not { } ruler) return;
+        var counties = loaded.PendingRealm.ToList();
+        loaded.PendingRealm.Clear();
+        loaded.PendingRuler = null;
+        var world = loaded.World;
+        string who = world.Characters.GetValueOrDefault(ruler)?.Name ?? ruler;
+        string label = $"Gave {(counties.Count == 1 ? world.Titles.GetValueOrDefault(counties[0])?.Name ?? "1 county" : $"{counties.Count} counties")} to {who}";
+
+        // Rulers the stroke leaves with a duchy or a kingdom and no county: the game will not start
+        // them like that ("should hold at least one landed title"), so their titles are offered to
+        // the brush's ruler, as a conquest would take them.
+        var stranded = new List<string>();
+        try
+        {
+            var probe = new Core.WorldSurgery(world);
+            probe.Grant(counties, ruler);
+            stranded = [.. probe.Stranded];
+        }
+        catch (ArgumentException) { }   // the real run below says why
+        bool handOver = false;
+        if (stranded.Count > 0)
+        {
+            string names = string.Join(", ", stranded.Take(4).Select(r => world.Characters.GetValueOrDefault(r)?.Name ?? r)) + (stranded.Count > 4 ? $" and {stranded.Count - 4} more" : "");
+            var give = new TaskDialogButton($"Give their titles to {who}");
+            var keep = new TaskDialogButton("Leave them");
+            var page = new TaskDialogPage
+            {
+                Caption = "Realms",
+                Heading = stranded.Count == 1 ? $"{names} loses their last county" : $"{stranded.Count} rulers lose their last county",
+                Text = (stranded.Count == 1 ? "" : names + ".\n\n")
+                       + $"Their higher titles have no land under them now, and CK3 won't start a ruler who holds no county or barony. "
+                       + $"Give those titles to {who}, and their vassals come too. Leave them, and Check world will flag it until they get land again.\n\nUndo brings everything back.",
+                Icon = TaskDialogIcon.Information,
+                Buttons = { give, keep },
+                DefaultButton = give,
+            };
+            handOver = _realmAnswer ?? TaskDialog.ShowDialog(this, page) == give;
+        }
+
+        if (!RunSurgery(label, s =>
+            {
+                s.Grant(counties, ruler);
+                if (handOver) foreach (string lost in stranded) s.HandOver(lost, ruler);
+            }))
+        {
+            // Refused: the stroke's colour is taken off again.
             _rendered.Remove(_view, out var old);
             old?.Dispose();
             SelectLoadedView(_view);

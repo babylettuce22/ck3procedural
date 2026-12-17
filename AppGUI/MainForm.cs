@@ -4540,6 +4540,7 @@ public sealed partial class MainForm : ChromeForm
                 "Culture" => typeof(MapGen.Culture),
                 "Faith" or "Religion" => typeof(MapGen.Faith),
                 "Character" => typeof(MapGen.Ruler),
+                "Regiment" => typeof(RegimentInspector),
                 _ => typeof(MapGen.Title),
             };
         }
@@ -4552,6 +4553,7 @@ public sealed partial class MainForm : ChromeForm
                 nameof(MapGen.Culture) => new CultureInspector(_edits),
                 nameof(MapGen.Faith) => new FaithInspector(_edits),
                 nameof(MapGen.Ruler) => new RulerInspector(_edits),
+                nameof(RegimentInspector) => new RegimentInspector(_edits),
                 _ => new TitleInspector(_edits),
             };
 

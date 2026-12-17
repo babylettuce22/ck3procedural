@@ -56,6 +56,12 @@ public enum WorldAspect
 
     /// <summary>Dynasty and house arms — common/coat_of_arms.</summary>
     Coats = 512,
+
+    /// <summary>
+    /// The generated men-at-arms — their types file and loc — and the innovations that unlock the
+    /// elites, whose names and descriptions follow their regiments'.
+    /// </summary>
+    Regiments = 1024,
 }
 
 /// <summary>
@@ -144,6 +150,13 @@ public static class WorldOverwrite
 
         if (aspects.HasFlag(WorldAspect.Dynasties)) yield return "gen_dynasties_l_english.yml";
         if (aspects.HasFlag(WorldAspect.Coats)) yield return "00_generated_coas.txt";
+        if (aspects.HasFlag(WorldAspect.Regiments))
+        {
+            yield return "00_generated_maa_types.txt";
+            yield return "gen_maa_l_english.yml";
+            yield return "00_generated_innovations.txt";
+            yield return "gen_innovations_l_english.yml";
+        }
     }
 
     /// <summary>
@@ -288,6 +301,14 @@ public static class WorldOverwrite
         {
             if (aspects.HasFlag(WorldAspect.Dynasties)) HistoryWriter.WriteDynastyLocalisation(modDir, families, written.Calendar);
             if (aspects.HasFlag(WorldAspect.Coats)) CoatOfArmsWriter.WriteAll(modDir, families, result.Config.Seed, written.Coats, written.Cultures, written.Faiths);
+        }
+
+        // The roster whole, as the write made it with the edits laid over; nothing in it is drawn
+        // again. The innovations go with it for the elites' names and descriptions.
+        if (aspects.HasFlag(WorldAspect.Regiments) && written.Retinues is { } retinues)
+        {
+            RetinueWriter.WriteAll(modDir, retinues);
+            InnovationWriter.WriteAll(modDir, retinues.Innovations);
         }
     }
 

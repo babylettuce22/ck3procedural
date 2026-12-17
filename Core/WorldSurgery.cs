@@ -279,6 +279,9 @@ public sealed class WorldSurgery(LoadedWorld world)
     /// <summary>Titles whose holder this change has set, and to whom (null: nobody).</summary>
     private readonly Dictionary<string, string?> _granted = new(StringComparer.Ordinal);
 
+    /// <summary>Titles whose liege this change has set, and to which title (null: none).</summary>
+    private readonly Dictionary<string, string?> _lieged = new(StringComparer.Ordinal);
+
     /// <summary>Refuses a parent who was not yet born, or was a small child, when their child was.</summary>
     private void OldEnough(string parent, string childBirth, string childName)
     {
@@ -683,7 +686,7 @@ public sealed class WorldSurgery(LoadedWorld world)
             _granted[county] = WildernessHolder;
             SetHistory(county, "holder", WildernessHolder);
             SetHistory(county, "government", LoadedWorld.WildernessGovernment);
-            if (world.Lieges.ContainsKey(county)) SetHistory(county, "liege", "0");
+            if (world.Lieges.ContainsKey(county)) { _lieged[county] = null; SetHistory(county, "liege", "0"); }
             // After the lines above, which may insert beside one of the lines this takes out.
             ClearTitleHistory(county);
 
@@ -710,7 +713,7 @@ public sealed class WorldSurgery(LoadedWorld world)
         return changed;
     }
 
-    /// <summary>The rulers <see cref="MakeWild"/> left holding nothing at all.</summary>
+    /// <summary>The rulers <see cref="MakeWild"/> left holding nothing at all, or <see cref="Grant"/> left with titles but no county.</summary>
     public IReadOnlyList<string> Stranded { get; private set; } = [];
 
     /// <summary>
@@ -909,8 +912,91 @@ public sealed class WorldSurgery(LoadedWorld world)
             for (string? up = liege; up is not null; up = world.Lieges.GetValueOrDefault(up))
                 if (up == title) throw new ArgumentException("That would make a circle of lieges.");
         }
+        _lieged[title] = liege;
         SetHistory(title, "liege", liege ?? "0");
     }
+
+    // --- Moving land between realms ----------------------------------------------------------------
+
+    /// <summary>
+    /// Gives counties to <paramref name="ruler"/>, as the realm brush paints them: each held
+    /// directly, a wild one settled on the way (<see cref="SetHolder"/>), and the ruler's titles
+    /// all answering to one liege afterwards (<see cref="AlignLieges"/>). A county the ruler holds
+    /// already is skipped. Rulers left with titles but no county are in <see cref="Stranded"/>,
+    /// and rulers left with nothing at all are named in <see cref="Notes"/>. Returns how many counties changed hands.
+    /// </summary>
+    public int Grant(IEnumerable<string> counties, string ruler)
+    {
+        if (!world.Characters.ContainsKey(ruler) && !_made.Contains(ruler)) throw new ArgumentException($"There is no character {ruler} in this world.");
+        if (ruler is WildernessHolder or RuinsHolder) throw new ArgumentException("Wilderness is painted on the Holdings view.");
+        int changed = 0;
+        var dispossessed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string county in counties.Distinct())
+        {
+            if (county[0] != 'c' || !world.Titles.ContainsKey(county) || Holder(county) == ruler) continue;
+            if (Holder(county) is { } was && was != "0" && was != WildernessHolder && was != RuinsHolder) dispossessed.Add(was);
+            SetHolder(county, ruler);
+            changed++;
+        }
+        if (changed == 0) return 0;
+        AlignLieges(ruler);
+
+        Stranded = [.. dispossessed.Where(r => HeldBy(r) is { Count: > 0 } held && held.All(t => t[0] is not ('c' or 'b')))];
+        var landless = dispossessed.Where(r => HeldBy(r).Count == 0).Select(Who).ToList();
+        if (landless.Count > 0)
+            Notes.Add($"{string.Join(", ", landless.Take(4))}{(landless.Count > 4 ? $" and {landless.Count - 4} more" : "")} {(landless.Count == 1 ? "holds" : "hold")} nothing now, and start the game as landless people.");
+        return changed;
+    }
+
+    /// <summary>
+    /// Every title <paramref name="from"/> still holds, given to <paramref name="to"/>: what a ruler
+    /// whose last county was painted away leaves behind. Their vassals answer to the new holder,
+    /// since the titles they answer to are now theirs.
+    /// </summary>
+    public void HandOver(string from, string to)
+    {
+        var titles = HeldBy(from).OrderByDescending(TierRank).ToList();
+        foreach (string title in titles) SetHolder(title, to);
+        AlignLieges(to);
+        if (titles.Count > 0)
+            Notes.Add($"{Who(to)} takes {string.Join(", ", titles.Take(3).Select(t => world.Titles.GetValueOrDefault(t)?.Name ?? t))}{(titles.Count > 3 ? $" and {titles.Count - 3} more" : "")} from {Who(from)}.");
+    }
+
+    /// <summary>
+    /// Makes every title <paramref name="ruler"/> holds answer to the same liege: the one their
+    /// primary (highest) title answers to, which is the only one CK3 reads. A liege they now hold
+    /// themselves, or one that does not outrank their primary (a count who took a kingdom from
+    /// their duke), gives way to that title's own liege, up the line, so no one ends up their own
+    /// vassal. Titles that came with a liege line from their last holder get the new one.
+    /// </summary>
+    private void AlignLieges(string ruler)
+    {
+        var held = HeldBy(ruler).Where(t => t[0] != 'b').ToList();
+        if (held.Count == 0) return;
+        string primary = held.OrderByDescending(TierRank).First();
+        string? liege = LiegeOf(primary);
+        for (int guard = 0; liege is not null && (Holder(liege) == ruler || TierRank(liege) <= TierRank(primary)) && guard < 64; guard++)
+            liege = LiegeOf(liege);
+        if (liege is not null && (Holder(liege) == ruler || TierRank(liege) <= TierRank(primary))) liege = null;
+        foreach (string title in held)
+        {
+            if (LiegeOf(title) == liege) continue;
+            _lieged[title] = liege;
+            SetHistory(title, "liege", liege ?? "0");
+        }
+    }
+
+    /// <summary>Who holds a title at the start date once this change is made; null when nobody does.</summary>
+    private string? Holder(string title)
+        => _granted.TryGetValue(title, out string? granted) ? granted : world.Holders.GetValueOrDefault(title) is { } held && held != "0" ? held : null;
+
+    /// <summary>The title a title answers to at the start date once this change is made; null when none.</summary>
+    private string? LiegeOf(string title)
+        => _lieged.TryGetValue(title, out string? set) ? set : world.Lieges.GetValueOrDefault(title);
+
+    private static int TierRank(string key) => key[0] switch { 'h' => 5, 'e' => 4, 'k' => 3, 'd' => 2, 'c' => 1, _ => 0 };
+
+    private string Who(string character) => world.Characters.GetValueOrDefault(character)?.Name ?? character;
 
     /// <summary>Sets one line of a title's history as it stands at the start date, adding the block or the date when there is none.</summary>
     private void SetHistory(string title, string key, string value)

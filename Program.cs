@@ -198,6 +198,8 @@ public static class Program
                 {
                     try
                     {
+                        // As the window does on open: the regiment checks measure against it.
+                        if (GameLocator.IsGameDir(options.GameDir)) MapGen.VanillaVocabulary.Read(options.GameDir);
                         var problems = WorldChecks.Run(LoadedWorld.Open(args[i + 1], startDate: StartDateArg(args)));
                         foreach (var problem in problems.OrderByDescending(p => p.Serious))
                             Console.WriteLine($"{(problem.Serious ? "PROBLEM" : "note   ")} {problem}");

@@ -76,6 +76,11 @@ public sealed partial class MainForm
         _tips.SetToolTip(people, "Everyone in the world's history: family trees, marriages, traits, and who holds which title.");
         actions.Controls.Add(people);
 
+        var regiments = Theme.MakeButton("Regiments ▾", 104);
+        regiments.Click += (_, _) => BuildRegimentMenu().Show(regiments, new Point(0, regiments.Height));
+        _tips.SetToolTip(regiments, "The world's own men-at-arms: names, stats, costs and pictures, and how each compares with vanilla.");
+        actions.Controls.Add(regiments);
+
         var add = Theme.MakeButton("Add or remove ▾", 126);
         var addMenu = BuildLoadedAddMenu();
         add.Click += (_, _) => addMenu.Show(add, new Point(0, add.Height));
@@ -245,5 +250,37 @@ public sealed partial class MainForm
             Console.WriteLine($"  {(problem.Serious ? "problem" : "note")}: {problem}");
         _status.Text = found.Count == 0 ? "World check: nothing wrong" : $"World check: {serious} problem(s), {notes} note(s) — see the log";
         if (found.Count > 0) SetLogOpen(true);
+    }
+
+    /// <summary>
+    /// The world's own regiments, elite and heritage apart, each named with who recruits it.
+    /// Built when opened: a restructure swaps the world under the button. Vanilla's roster is
+    /// left out; it is the game's, and read-only here.
+    /// </summary>
+    internal ContextMenuStrip BuildRegimentMenu()
+    {
+        var menu = new ContextMenuStrip();
+        if (_loadedWorld is not { } view) return menu;
+        var world = view.World;
+        var own = world.Regiments.Values.Where(r => LoadedWorld.IsGeneratedRegiment(r.Key)).ToList();
+        if (own.Count == 0)
+        {
+            menu.Items.Add(new ToolStripMenuItem("This world has no generated regiments") { Enabled = false });
+            return menu;
+        }
+        foreach (bool elite in new[] { true, false })
+        {
+            var group = new ToolStripMenuItem(elite ? "Elite" : "Heritage");
+            foreach (var regiment in own.Where(r => world.IsEliteRegiment(r.Key) == elite).OrderBy(r => r.Name, StringComparer.CurrentCulture))
+            {
+                var cultures = world.RegimentCultures(regiment.Key)
+                    .Select(k => world.Entries.FirstOrDefault(e => e.Kind == "Culture" && e.Key == k)?.Name ?? k).ToList();
+                string who = cultures.Count switch { 0 => "", 1 => " — " + cultures[0], _ => $" — {cultures[0]} and {cultures.Count - 1} more" };
+                var target = regiment;
+                group.DropDownItems.Add(regiment.Name + who, null, (_, _) => Inspect(target));
+            }
+            if (group.DropDownItems.Count > 0) menu.Items.Add(group);
+        }
+        return menu;
     }
 }

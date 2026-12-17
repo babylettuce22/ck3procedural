@@ -333,6 +333,38 @@ public sealed class LoadedEditCarry
                     break;
                 }
 
+                case "Regiment" when LoadedWorld.IsGeneratedRegiment(entry.Key):
+                {
+                    RegimentEdit Edit() => overlay.Regiments.TryGetValue(entry.Key, out var e) ? e
+                        : overlay.Regiments[entry.Key] = new RegimentEdit { Generated = OpenedName(entry) };
+                    foreach (var field in changed)
+                    {
+                        string value = field.Read().Trim();
+                        bool whole = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n);
+                        bool number = double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double d);
+                        switch (field.Name)
+                        {
+                            case "Name": Edit().Name = value; break;
+                            case "Flavour": Edit().Flavor = value; break;
+                            case "Damage" when whole: Edit().Damage = n; break;
+                            case "Toughness" when whole: Edit().Toughness = n; break;
+                            case "Pursuit" when whole: Edit().Pursuit = n; break;
+                            case "Screen" when whole: Edit().Screen = n; break;
+                            case "Siege value" when number: Edit().SiegeValue = d; break;
+                            case "Stack" when whole: Edit().Stack = n; break;
+                            case "Buy cost" when whole: Edit().BuyCost = n; break;
+                            case "Upkeep at peace" when number: Edit().LowMaintenance = d; break;
+                            case "Upkeep raised" when number: Edit().HighMaintenance = d; break;
+                            case "Provision cost" when whole: Edit().ProvisionCost = n; break;
+                            case "Illustration": Edit().Illustration = value; break;
+                            case "Icon": Edit().Icon = value; break;
+                            default: Leave(field); continue;
+                        }
+                        carried++;
+                    }
+                    break;
+                }
+
                 default:
                     foreach (var field in changed) Leave(field);
                     break;
