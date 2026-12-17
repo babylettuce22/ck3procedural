@@ -164,6 +164,10 @@ public static class DockWriter
     {
         var culture = CultureInfo.InvariantCulture;
         var sb = new StringBuilder(4096);
+        // Vanilla defines temp_layer only in test_objects.txt, which the mod's replace_path on
+        // map_object_data drops. Without this block the game rejects every dock ("invalid layer")
+        // and draws none. Same values as vanilla's.
+        sb.Append("layer={\n\tname=\"temp_layer\"\n\tfade_in=0\n\tfade_out=11\n\tcategory=\"\"\n\tmasks=\"\"\n\tvisibility_tags=\"\"\n}\n");
         foreach (var (model, docks) in placed)
         {
             // As vanilla's docks.txt: drawn in the under-water pass, not clamped to the water, on
