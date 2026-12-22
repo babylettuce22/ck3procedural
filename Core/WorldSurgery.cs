@@ -635,8 +635,8 @@ public sealed partial class WorldSurgery(LoadedWorld world)
         // The game refuses a ruler with no county or barony ("should hold at least one landed
         // title"): they start with the title and nothing else, as a broken realm.
         if (character is not null && title[0] != 'c'
-            && !world.Holders.Any(h => h.Value == character && h.Key[0] is 'c' or 'b' && _granted.GetValueOrDefault(h.Key, character) == character)
-            && !_granted.Any(g => g.Value == character && g.Key[0] == 'c'))
+            && !world.Holders.Any(h => h.Value == character && world.IsLand(h.Key) && _granted.GetValueOrDefault(h.Key, character) == character)
+            && !_granted.Any(g => g.Value == character && world.IsLand(g.Key)))
         {
             string who = world.Characters.GetValueOrDefault(character)?.Name ?? character;
             throw new ArgumentException($"{who} holds no county, and a ruler needs land of their own. Grant them a county first, then {world.Titles.GetValueOrDefault(title)?.Name ?? title}.");
@@ -704,9 +704,9 @@ public sealed partial class WorldSurgery(LoadedWorld world)
 
         // Who has nothing left: every county they held is in this stroke or given away before it.
         foreach (string ruler in dispossessed)
-            if (!world.Holders.Any(h => h.Value == ruler && h.Key[0] is 'c' or 'b' && _granted.GetValueOrDefault(h.Key, ruler) == ruler))
+            if (!world.Holders.Any(h => h.Value == ruler && world.IsLand(h.Key) && _granted.GetValueOrDefault(h.Key, ruler) == ruler))
             {
-                var held = world.Holders.Where(h => h.Value == ruler && h.Key[0] is not ('c' or 'b')).Select(h => world.Titles.GetValueOrDefault(h.Key)?.Name ?? h.Key).ToList();
+                var held = world.Holders.Where(h => h.Value == ruler && !world.IsLand(h.Key) && !world.IsLandless(h.Key)).Select(h => world.Titles.GetValueOrDefault(h.Key)?.Name ?? h.Key).ToList();
                 if (held.Count > 0)
                     Notes.Add($"{world.Characters.GetValueOrDefault(ruler)?.Name ?? ruler} is left with {string.Join(", ", held.Take(3))} and no county; grant them a county or take the title, or the game starts them landless.");
             }
@@ -941,7 +941,7 @@ public sealed partial class WorldSurgery(LoadedWorld world)
         if (changed == 0) return 0;
         AlignLieges(ruler);
 
-        Stranded = [.. dispossessed.Where(r => HeldBy(r) is { Count: > 0 } held && held.All(t => t[0] is not ('c' or 'b')))];
+        Stranded = [.. dispossessed.Where(r => HeldBy(r) is var held && !held.Any(world.IsLand) && !held.All(world.IsLandless))];
         var landless = dispossessed.Where(r => HeldBy(r).Count == 0).Select(Who).ToList();
         if (landless.Count > 0)
             Notes.Add($"{string.Join(", ", landless.Take(4))}{(landless.Count > 4 ? $" and {landless.Count - 4} more" : "")} {(landless.Count == 1 ? "holds" : "hold")} nothing now, and start the game as landless people.");
@@ -951,11 +951,12 @@ public sealed partial class WorldSurgery(LoadedWorld world)
     /// <summary>
     /// Every title <paramref name="from"/> still holds, given to <paramref name="to"/>: what a ruler
     /// whose last county was painted away leaves behind. Their vassals answer to the new holder,
-    /// since the titles they answer to are now theirs.
+    /// since the titles they answer to are now theirs. A landless title (their noble family's, a
+    /// holy order's) stays with them: it is not part of the realm.
     /// </summary>
     public void HandOver(string from, string to)
     {
-        var titles = HeldBy(from).OrderByDescending(TierRank).ToList();
+        var titles = HeldBy(from).Where(t => !world.IsLandless(t)).OrderByDescending(TierRank).ToList();
         foreach (string title in titles) SetHolder(title, to);
         AlignLieges(to);
         if (titles.Count > 0)

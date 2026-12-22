@@ -59,7 +59,7 @@ public static class WorldChecks
         // title") and starts them with the bare title: a king of nothing.
         foreach (var held in world.Holders.Where(h => h.Value != "0").GroupBy(h => h.Value))
             // Landless titles (holy orders, mercenaries, noble families, merchants) are meant to be held without land.
-            if (world.Characters.TryGetValue(held.Key, out var ruler) && !held.Any(h => h.Key[0] is 'c' or 'b')
+            if (world.Characters.TryGetValue(held.Key, out var ruler) && !held.Any(h => world.IsLand(h.Key))
                 && !held.All(h => world.IsLandless(h.Key)))
                 Serious(ruler, $"holds {string.Join(", ", held.Select(h => world.Titles.GetValueOrDefault(h.Key)?.Name ?? h.Key).Take(3))} but no county, and a ruler needs land of their own");
 

@@ -68,6 +68,12 @@ public sealed partial class LoadedWorld
            || Titles.TryGetValue(key, out var title) && key[0] == 'c' && title.Parent is null
               && !(_parents ??= Titles.Values.Select(t => t.Parent).OfType<WorldEntry>().ToHashSet()).Contains(title);
 
+    /// <summary>
+    /// Whether holding this title gives a ruler land: a barony, or a county that is not a landless
+    /// one. A celestial or administrative ruler's noble-family title is county tier and gives none.
+    /// </summary>
+    public bool IsLand(string key) => key[0] == 'b' || key[0] == 'c' && !IsLandless(key);
+
     // Root counties cannot be moved (only titles with a de jure liege can), so this does not go stale.
     private HashSet<WorldEntry>? _parents;
     public Dictionary<int, WorldEntry> Baronies { get; } = [];

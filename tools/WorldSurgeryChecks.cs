@@ -73,7 +73,7 @@ internal static class WorldSurgeryChecks
                     var crowned = brush.Apply("Realm brush: conquest");
                     var heldNow = crowned.Holders.Where(h => h.Value == subject).Select(h => h.Key).ToList();
                     string top = heldNow.OrderByDescending(Tier).First();
-                    Check(tame[liege].All(t => crowned.Holders.GetValueOrDefault(t) == subject) && !crowned.Holders.ContainsValue(liege)
+                    Check(tame[liege].All(t => crowned.Holders.GetValueOrDefault(t) == subject) && crowned.Holders.Where(h => h.Value == liege).All(h => crowned.IsLandless(h.Key))
                           && (crowned.Lieges.GetValueOrDefault(top) is not { } over || crowned.Holders.GetValueOrDefault(over) != subject && Tier(over) > Tier(top))
                           && Serious(crowned) == 0,
                         $"Handed over, the count holds all {tame[liege].Count} of their liege's titles, is nobody's vassal of their own, and the world check is quiet" + Problems(crowned));
@@ -90,7 +90,7 @@ internal static class WorldSurgeryChecks
             string wasHolder = opened.Holders[duchy];
             string county = opened.Titles.Keys.First(k => k[0] == 'c');
             // Two counties to give away, from someone who keeps a third: a ruler needs land.
-            var spare = opened.Holders.Where(h => h.Key[0] == 'c').GroupBy(h => h.Value).First(g => g.Count() >= 3).Select(h => h.Key).ToList();
+            var spare = opened.Holders.Where(h => h.Key[0] == 'c' && opened.IsLand(h.Key)).GroupBy(h => h.Value).First(g => g.Count() >= 3).Select(h => h.Key).ToList();
 
             // --- A dynasty, two people, and a title to hold ---------------------------------------
             var s = new WorldSurgery(opened);
@@ -264,7 +264,7 @@ internal static class WorldSurgeryChecks
             if (WorldSurgery.HasWilderness(world))
             {
                 // A county whose ruler keeps others, and a ruler whose only county it is.
-                var rulers = world.Holders.Where(h => h.Key[0] == 'c' && world.Governments.GetValueOrDefault(h.Key) != LoadedWorld.WildernessGovernment
+                var rulers = world.Holders.Where(h => h.Key[0] == 'c' && world.IsLand(h.Key) && world.Governments.GetValueOrDefault(h.Key) != LoadedWorld.WildernessGovernment
                                                       && world.Characters.ContainsKey(h.Value)).GroupBy(h => h.Value).ToList();
                 var many = rulers.First(g => g.Count() >= 3);
                 string tame = many.First().Key, owner = many.Key;
@@ -301,10 +301,12 @@ internal static class WorldSurgeryChecks
                 }
 
                 // A sized town made wild: no settlement size or districts left to draw buildings from.
+                // Its holder keeps other land, or the world check rightly names them.
                 string provincesText = world.Text(WorldSurgery.ProvincesFile) ?? "";
                 var sized = Regex.Matches(provincesText, @"(?ms)^(\d+) = \{(?:(?!^\d+ = \{).)*?province_size").Select(m => int.Parse(m.Groups[1].Value)).ToHashSet();
                 if (world.Titles.Values.FirstOrDefault(t => t.Key.StartsWith("b_") && sized.Contains(t.ProvinceId) && t.Parent is { } c
-                        && world.Governments.GetValueOrDefault(c.Key) != LoadedWorld.WildernessGovernment) is { Parent: { } town } sizedBarony)
+                        && world.Governments.GetValueOrDefault(c.Key) != LoadedWorld.WildernessGovernment
+                        && world.Holders.GetValueOrDefault(c.Key) is { } lord2 && world.Holders.Count(h => h.Value == lord2 && world.IsLand(h.Key)) >= 2) is { Parent: { } town } sizedBarony)
                 {
                     s = new WorldSurgery(world);
                     s.MakeWild([town.Key]);
@@ -321,7 +323,7 @@ internal static class WorldSurgeryChecks
                 else Console.WriteLine("  (no sized settlement in this world to clear)");
 
                 // A ruler whose only land it was, and their family: offered to leave with it.
-                var alone = rulers.Where(g => g.Count() == 1 && !world.Holders.Any(h => h.Value == g.Key && h.Key[0] != 'c' && h.Key[0] != 'b')
+                var alone = rulers.Where(g => g.Count() == 1 && !world.Holders.Any(h => h.Value == g.Key && !world.IsLand(h.Key))
                                               && !world.IsBookmarked(g.Key))
                     .Select(g => (Ruler: g.Key, County: g.First().Key)).FirstOrDefault(r => world.SpousesOf(r.Ruler).Count + world.ChildrenOf(r.Ruler).Count > 0);
                 if (alone.Ruler is not null)
